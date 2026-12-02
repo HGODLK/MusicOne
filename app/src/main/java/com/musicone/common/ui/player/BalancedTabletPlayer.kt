@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -33,7 +32,6 @@ internal fun BalancedTabletPlayer(
         Row(
             Modifier
                 .fillMaxSize()
-                .widthIn(max = 1_440.dp)
                 .padding(horizontal = 52.dp),
             horizontalArrangement = Arrangement.spacedBy(56.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -96,7 +94,8 @@ private fun TabletLyricsEntrance(
         else if (visible && motion.phase == MotionPhase.SHOWN) entrance.animateTo(1f, musicMotion(360))
     }
     // 歌词列表常驻，仅移动外层；预热时在遮罩后真实绘制，进入时保留原上滑效果；外层隔离避免文字绘制到左栏。
-    if (visible) Box(Modifier.fillMaxSize().clipToBounds().tabletLyricsTopFade().graphicsLayer {
+    // 顶部与底部同高渐隐，遮罩固定在视口，入场上滑与换曲滑动都不带着遮罩移动。
+    if (visible) Box(Modifier.fillMaxSize().clipToBounds().tabletLyricsTopFade(fadeBottom = true).graphicsLayer {
         translationY = if (prewarming) 0f else size.height * (1f - entrance.value)
     }) {
         PlayerSyncedLyrics(

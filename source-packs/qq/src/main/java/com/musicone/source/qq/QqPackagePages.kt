@@ -22,9 +22,19 @@ internal class QqPackagePages(private val auth: QqAuthentication) : SourceAuthen
         val pageCloseRetry = remember { QqPageCloseRetryGuard() }
         val qrController = remember(scope) {
             auth.qrController(scope, onChanged = { status, text, value ->
-                state = state.copy(working = status == PlatformQrLoginStatus.LOADING,
-                    qrStatus = status, qrMessage = text,
-                    qrImageBase64 = value?.imageBase64.orEmpty(), qrUrl = value?.url.orEmpty())
+                // 过期或失败时保留旧二维码底图供同位遮罩暗化展示，避免画面突然变白闪断
+                val keepPreviousImage = status == PlatformQrLoginStatus.EXPIRED || status == PlatformQrLoginStatus.FAILED
+                val nextImage = value?.imageBase64?.takeIf(String::isNotBlank)
+                    ?: if (keepPreviousImage) state.qrImageBase64 else ""
+                val nextUrl = value?.url?.takeIf(String::isNotBlank)
+                    ?: if (keepPreviousImage) state.qrUrl else ""
+                state = state.copy(
+                    working = status == PlatformQrLoginStatus.LOADING,
+                    qrStatus = status,
+                    qrMessage = text,
+                    qrImageBase64 = nextImage,
+                    qrUrl = nextUrl,
+                )
             }, onSuccess = {
                 state = state.copy(working = false, message = "登录成功", qrStatus = PlatformQrLoginStatus.SUCCESS,
                     qrMessage = "登录成功", qrImageBase64 = "", qrUrl = "")

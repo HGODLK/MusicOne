@@ -1,4 +1,5 @@
 #include "am_stretch.h"
+#include "am_yield.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -68,6 +69,7 @@ Stereo stretchByMap(const Track &X, double oStart, double oStop, const std::func
     res.ch.assign(2, std::vector<float>(std::max(0L, outLen)));
     const long block = 256;
     for (long o = 0; o < outLen; o += block) {
+        yieldPoint();
         long nb = std::min(block, outLen - o);
         long target = (long)std::llround(map((double)(o + nb + stretch.outputLatency())) - mi[0]) + stretch.inputLatency();
         long cnt = std::max(0L, target - supplied);

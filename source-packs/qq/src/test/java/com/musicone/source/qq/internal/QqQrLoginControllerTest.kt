@@ -168,4 +168,31 @@ class QqQrLoginControllerTest {
             assertEquals(2, creates)
         } finally { controller.stop() }
     }
+
+    @Test
+    fun 遵循服务端二维码有效期并在停止时释放连接() = runBlocking {
+        var now = 0L
+        val stopped = mutableListOf<String>()
+        val expired = CompletableDeferred<Unit>()
+        val controller = QqQrLoginController(
+            scope = this,
+            create = { _, _, _ -> challenge().copy(key = "qr-900", expiresInSeconds = 900L) },
+            check = {
+                now += 450_000L
+                PlatformQrResult(PlatformQrLoginStatus.WAITING_SCAN, "请扫码", "seed")
+            },
+            onChanged = { status, _, _ -> if (status == PlatformQrLoginStatus.EXPIRED) expired.complete(Unit) },
+            onSuccess = { _, _ -> fail("不能保存") },
+            onSecurity = { _, _ -> false },
+            onStop = { stopped += it.key },
+            pollIntervalMs = 1,
+            nowMillis = { now },
+        )
+        try {
+            controller.start(MusicSource.QQ, PlatformLoginMethod.QR_CODE, "device")
+            withTimeout(2_000) { expired.await() }
+            assertEquals(900_000L, now)
+            assertEquals(listOf("qr-900"), stopped)
+        } finally { controller.stop() }
+    }
 }

@@ -9,11 +9,11 @@ import kotlinx.coroutines.flow.filterNotNull
 
 /** QQ 音乐音源入口，业务页面复用宿主公共模板。 */
 class QqSourceEntry : SourceEntry, SourceMembershipProvider {
-    override val descriptor = SourceDescriptor(QQ_SOURCE_ID, "QQ音乐", SourceKind.MAIN, 4, "1.3",
+    override val descriptor = SourceDescriptor(QQ_SOURCE_ID, "QQ音乐", SourceKind.MAIN, 5, "1.4",
         setOf(SourceCapability.HOME, SourceCapability.SEARCH, SourceCapability.ACCOUNT, SourceCapability.PLAYBACK,
             SourceCapability.PLAYLIST, SourceCapability.ARTIST, SourceCapability.ALBUM, SourceCapability.RADIO,
             SourceCapability.LYRICS), false, true,
-        SourcePermissions(adjustLineOffset = true), SourcePresentation(0xFF31C27C, 0xFF09664C, "猜你喜欢", 275, 105,
+        SourcePermissions(adjustLineOffset = true), SourcePresentation(0xFF31C27C, 0xFF09664C, "猜你喜欢", 275, 168,
             listOf(0xFF09664C, 0xFFF4FAED, 0xFF9EE7B9, 0xFFF3FAED, 0xFF073D2F),
             listOf(0xFF0D624B, 0xFFF2F8E9, 0xFF8ED5B0, 0xFFEBF5DF, 0xFF133B2B)))
     override val implementedCapabilities get() = descriptor.capabilities
@@ -47,12 +47,13 @@ class QqSourceEntry : SourceEntry, SourceMembershipProvider {
         scope = jobs
         registration = environment.host.registerTask { close() }
         if (!environment.validationOnly) jobs.launch {
-            // 长时间没有请求时也提前续票；未到期只读本地时间，不联网。
+            // 冷启动避开首帧动画后先检查一次是否已超过保活周期，再进入定时轮询；未到期只读本地时间，不联网。
+            delay(QQ_STARTUP_TICKET_CHECK_DELAY_MS)
             while (true) {
-                delay(QQ_TICKET_CHECK_INTERVAL_MS)
                 try { auth.renewIfDue() }
                 catch (cancelled: CancellationException) { throw cancelled }
                 catch (_: Exception) { }
+                delay(QQ_TICKET_CHECK_INTERVAL_MS)
             }
         }
         if (!environment.validationOnly) jobs.launch {
@@ -84,5 +85,6 @@ class QqSourceEntry : SourceEntry, SourceMembershipProvider {
     }
 }
 
+private const val QQ_STARTUP_TICKET_CHECK_DELAY_MS = 3_000L
 private const val QQ_TICKET_CHECK_INTERVAL_MS = 5 * 60 * 1000L
 private const val QQ_RECOVERY_TICK_MS = 10_000L

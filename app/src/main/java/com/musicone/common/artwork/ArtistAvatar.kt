@@ -32,6 +32,8 @@ internal object ArtistAvatarCache {
         images.get(it) ?: ArtworkRepository.peek(it, 192) ?: ArtworkRepository.peek(it)
     }
     fun clear() = images.evictAll()
+    /** 诊断用：头像缓存当前占用字节数。 */
+    fun memoryCacheBytes(): Long = images.size().toLong() * 1024L
     suspend fun load(url: String?): Bitmap? {
         if (url.isNullOrBlank()) return null
         return peek(url) ?: ArtworkRepository.load(url, maxSide = 192)?.also { images.put(url, it) }

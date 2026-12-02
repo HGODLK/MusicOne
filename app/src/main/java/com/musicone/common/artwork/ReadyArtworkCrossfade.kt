@@ -8,8 +8,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable
 internal fun ReadyArtworkCrossfade(frame: PlayerArtworkFrame, durationMillis: Int, modifier: Modifier = Modifier,
@@ -41,7 +45,9 @@ internal fun ReadyArtworkCrossfade(frame: PlayerArtworkFrame, durationMillis: In
     var driven by remember { mutableStateOf(false) }
     val callbackScope = rememberCoroutineScope()
     val lastReported = remember { arrayOfNulls<ArtworkDisplayReport>(1) }
-    LaunchedEffect(Unit) {
+    // 封面渐变（含自然过渡跟随过渡时钟）最高 60 帧，只抽帧不改时长
+    val frameClock = rememberCappedUiFrameClock(TRANSITION_MAX_FPS)
+    LaunchedEffect(Unit) { withContext(frameClock) {
         // 切到新封面时立刻接管，从当前已经显示的透明度继续渐变，不等上一首的动画播完。
         snapshotFlow { Triple(latest, latestAdoptPreparedFrame, latestFrozen) }.collectLatest { (next, adopt, frozen) ->
             if (frozen) return@collectLatest
@@ -59,7 +65,7 @@ internal fun ReadyArtworkCrossfade(frame: PlayerArtworkFrame, durationMillis: In
                 val starts = layers.filter { it.opacity.floatValue > .001f }
                     .associate { it.frame to it.opacity.floatValue }.toMutableMap()
                 val total = starts.values.sum()
-                starts.entries.forEach { entry -> entry.setValue(entry.value / total) }
+                if (total > 0f) starts.entries.forEach { entry -> entry.setValue(entry.value / total) }
                 if (next !in starts) starts[next] = 0f
                 val transition = starts.map { (artwork, weight) -> ArtworkBlend(artwork, mutableFloatStateOf(weight)) }
                 Snapshot.withMutableSnapshot { layers = transition; settling = true }
@@ -96,6 +102,19 @@ internal fun ReadyArtworkCrossfade(frame: PlayerArtworkFrame, durationMillis: In
                 }
             }
         }
+    } }
+    // 回到前台兜底：若已不在渐变也未冻结，但图层仍停留在旧封面，直接收口到目标帧。
+    var resumeSignal by remember { mutableIntStateOf(0) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { resumeSignal++ }
+    LaunchedEffect(resumeSignal) {
+        if (resumeSignal == 0) return@LaunchedEffect
+        delay(ARTWORK_RESUME_REPAIR_DELAY_MS)
+        if (!latestFrozen && !settling && !driven && (layers.size != 1 || layers.single().frame != latest)) {
+            Snapshot.withMutableSnapshot {
+                layers = listOf(ArtworkBlend(latest, mutableFloatStateOf(1f)))
+                settling = false
+            }
+        }
     }
     Box(modifier.drawWithContent {
         drawContent()
@@ -127,6 +146,8 @@ internal fun ReadyArtworkCrossfade(frame: PlayerArtworkFrame, durationMillis: In
         }
     }
 }
+
+private const val ARTWORK_RESUME_REPAIR_DELAY_MS = 600L
 
 private data class ArtworkDisplayReport(val key: Any?, val frame: PlayerArtworkFrame)
 

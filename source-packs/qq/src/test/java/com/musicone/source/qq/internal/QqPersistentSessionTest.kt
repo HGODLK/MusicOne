@@ -119,5 +119,69 @@ class QqPersistentSessionTest {
         assertFalse(param.has("musicid"))
     }
 
+    @Test
+    fun 官方安卓统一链路微信账号续期同时携带数值musicid与微信公共头() {
+        val cookie = "musicid=123456; str_musicid=123456; musickey=W_X_old; openid=wx-open; unionid=wx-union; " +
+            "refresh_key=rk; refresh_token=wx-rt; loginType=1; tmeLoginMethod=3"
+        val param = qqCredentialRefreshParam(cookie)
+        assertEquals(123456L, param.getLong("musicid"))
+        assertEquals("123456", param.getString("str_musicid"))
+        assertEquals("wx-union", param.getString("unionid"))
+        assertFalse(param.has("access_token"))
+
+        val comm = qqCredentialRefreshComm("device", cookie)
+        assertEquals(1, comm.getInt("tmeLoginType"))
+        assertEquals(3, comm.getInt("tmeLoginMethod"))
+        assertEquals("wx-open", comm.getString("wxopenid"))
+        assertEquals("wx-rt", comm.getString("wxrefresh_token"))
+    }
+
+    @Test
+    fun 官方安卓QQ续期公共头附带psrf关联字段() {
+        val cookie = "musicid=123456; musickey=Q_H_L_old; openid=qq-open; access_token=qq-at; expired_at=88888; " +
+            "refresh_key=rk; refresh_token=qq-rt; loginType=2; tmeLoginMethod=3"
+        val comm = qqCredentialRefreshComm("device", cookie)
+        assertEquals(2, comm.getInt("tmeLoginType"))
+        assertEquals(3, comm.getInt("tmeLoginMethod"))
+        assertEquals("qq-at", comm.getString("psrf_qqaccess_token"))
+        assertEquals("qq-open", comm.getString("psrf_qqopenid"))
+        assertEquals("88888", comm.getString("psrf_access_token_expiresAt"))
+    }
+
+    @Test
+    fun 缺少keyExpiresIn时按官方6小时周期主动保活() {
+        val androidTicket = "musicid=123456; musickey=Q_H_L_ok; musickeyCreateTime=1000"
+        assertFalse(QqPersistentSession.shouldRefresh(androidTicket, nowSeconds = 1000 + 21_599))
+        assertTrue(QqPersistentSession.shouldRefresh(androidTicket, nowSeconds = 1000 + 21_600))
+
+        val withSuggested = "musicid=123456; musickey=Q_H_L_ok; musickeyCreateTime=1000; needRefreshKeyIn=7200"
+        assertFalse(QqPersistentSession.shouldRefresh(withSuggested, nowSeconds = 8_199))
+        assertTrue(QqPersistentSession.shouldRefresh(withSuggested, nowSeconds = 8_200))
+    }
+
+    @Test
+    fun 续期未返回创建时间时写入当前续期时间戳防止重复触发() {
+        val client = QqSmsLoginClient(
+            postJson = { _, _, _, _ ->
+                PlatformHttpResponse(
+                    200,
+                    """{"code":0,"phoneLogin":{"code":0,"data":{"musicid":123456,"musickey":"Q_H_L_new","refresh_key":"rk2"}}}""".toByteArray(),
+                    emptyMap(),
+                )
+            },
+            nowSeconds = { 50_000L },
+        )
+        val renewed = client.refreshCredential(
+            "device",
+            "musicid=123456; musickey=Q_H_L_old; refresh_key=rk1; musickeyCreateTime=1000; loginType=2; tmeLoginMethod=3",
+        )
+        val values = renewed.cookieValues()
+        assertEquals("Q_H_L_new", values["musickey"])
+        assertEquals("50000", values[QQ_REFRESHED_AT_KEY])
+        assertEquals("50000", values["musickeyCreateTime"])
+        assertEquals("3", values[QQ_LOGIN_METHOD_KEY])
+        assertFalse(QqPersistentSession.shouldRefresh(renewed, nowSeconds = 50_010L))
+    }
+
     private fun session(credential: String) = PlatformSession(MusicSource.QQ, credential, "device", account)
 }

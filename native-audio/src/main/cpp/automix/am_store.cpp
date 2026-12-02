@@ -19,6 +19,9 @@ PcmStore::PcmStore(int inRate, bool keepTail, double seconds) : inRate_(inRate),
     context_ = inRate == WORK_SR ? 0 : p_ * ((CONTEXT_FRAMES + p_ - 1) / p_);
     chunk_ = p_ * std::max(1L, ((long)inRate * 5) / p_);
     keepOut_ = (long)(seconds * WORK_SR) + (long)WORK_SR * 2L;
+    // 单次出块最多 (chunk + context) 个输入帧换算的输出，留两块余量
+    long blockOut = (chunk_ + context_) * q_ / p_ + 2;
+    cap_ = keepOut_ + 2 * blockOut;
 }
 
 void PcmStore::push(const float *interleaved, long frames) {
@@ -42,10 +45,7 @@ void PcmStore::emit(long endIn, bool last) {
     long skip = leftCtx * q_ / p_;
     long keep = last ? ((long)res.n() - skip) : ((endIn - nextIn_) * q_ / p_);
     keep = std::min(keep, (long)res.n() - skip);
-    if (keep > 0) {
-        L_.insert(L_.end(), res.L.begin() + skip, res.L.begin() + skip + keep);
-        R_.insert(R_.end(), res.R.begin() + skip, res.R.begin() + skip + keep);
-    }
+    if (keep > 0) append(res, skip, keep);
     if (keepTail_) dropBefore(outEnd() - keepOut_);
     // 留下新的左侧上下文
     long newStart = std::max(0L, endIn - context_);
@@ -58,16 +58,48 @@ void PcmStore::emit(long endIn, bool last) {
     nextIn_ = endIn;
 }
 
+void PcmStore::append(const Stereo &res, long from, long n) {
+    if ((long)L_.size() < cap_) { L_.resize((size_t)cap_); R_.resize((size_t)cap_); }
+    if (count_ + n > cap_) {
+        if (keepTail_) {
+            // 只丢追加后本来就会被 dropBefore 丢掉的最早数据（cap_ ≥ keepOut_）
+            long over = count_ + n - cap_;
+            long d = std::min(over, count_);
+            dropBefore(outStart_ + d);
+            if (n > cap_) { from += n - cap_; outStart_ += n - cap_ - count_; n = cap_; }
+        } else {
+            // 只解开头时超出预估：排回顺序后扩容兜底
+            linearize();
+            cap_ = count_ + n;
+            L_.resize((size_t)cap_);
+            R_.resize((size_t)cap_);
+        }
+    }
+    long w = (ring_ + count_) % cap_;
+    long first = std::min(n, cap_ - w);
+    std::copy(res.L.begin() + from, res.L.begin() + from + first, L_.begin() + w);
+    std::copy(res.R.begin() + from, res.R.begin() + from + first, R_.begin() + w);
+    if (n > first) {
+        std::copy(res.L.begin() + from + first, res.L.begin() + from + n, L_.begin());
+        std::copy(res.R.begin() + from + first, res.R.begin() + from + n, R_.begin());
+    }
+    count_ += n;
+}
+
 void PcmStore::dropBefore(long frame) {
     long n = std::max(0L, std::min(frame - outStart_, frames()));
     if (n == 0) return;
-    head_ += (size_t)n;
+    ring_ = (ring_ + n) % cap_;
+    count_ -= n;
     outStart_ += n;
-    if (head_ > L_.size() / 2) {
-        L_.erase(L_.begin(), L_.begin() + (long)head_);
-        R_.erase(R_.begin(), R_.begin() + (long)head_);
-        head_ = 0;
-    }
+    if (count_ == 0) ring_ = 0;
+}
+
+void PcmStore::linearize() {
+    if (ring_ == 0) return;
+    std::rotate(L_.begin(), L_.begin() + ring_, L_.end());
+    std::rotate(R_.begin(), R_.begin() + ring_, R_.end());
+    ring_ = 0;
 }
 
 void PcmStore::finish() {
@@ -84,23 +116,31 @@ Stereo PcmStore::slice(long start, long n) const {
     Stereo s;
     start = std::max(0L, std::min(start, frames()));
     n = std::max(0L, std::min(n, frames() - start));
-    size_t b = head_ + (size_t)start;
-    s.L.assign(L_.begin() + (long)b, L_.begin() + (long)(b + n));
-    s.R.assign(R_.begin() + (long)b, R_.begin() + (long)(b + n));
+    s.resize((size_t)n);
+    if (n == 0) return s;
+    long b = (ring_ + start) % cap_;
+    long first = std::min(n, cap_ - b);
+    std::copy(L_.begin() + b, L_.begin() + b + first, s.L.begin());
+    std::copy(R_.begin() + b, R_.begin() + b + first, s.R.begin());
+    if (n > first) {
+        std::copy(L_.begin(), L_.begin() + (n - first), s.L.begin() + first);
+        std::copy(R_.begin(), R_.begin() + (n - first), s.R.begin() + first);
+    }
     return s;
 }
 
 Stereo PcmStore::take() {
-    if (head_ > 0) {
-        L_.erase(L_.begin(), L_.begin() + (long)head_);
-        R_.erase(R_.begin(), R_.begin() + (long)head_);
-        head_ = 0;
-    }
+    // 原地排回顺序后截到有效长度：不再分配，容量只比数据多两块余量
+    linearize();
+    L_.resize((size_t)count_);
+    R_.resize((size_t)count_);
     Stereo s;
     s.L = std::move(L_);
     s.R = std::move(R_);
     L_.clear();
     R_.clear();
+    count_ = 0;
+    ring_ = 0;
     return s;
 }
 

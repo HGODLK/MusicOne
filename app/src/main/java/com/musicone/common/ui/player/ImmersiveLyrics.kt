@@ -103,6 +103,7 @@ internal fun ImmersiveLyrics(
     val lines = remember(track.id, onlineLines, track.retryable, lyricContent) {
         lyricDisplayLines(onlineLines, lyricContent).ifEmpty { listOf(TimedLyric(0L, if (track.retryable) "歌词加载失败，点击重试" else "暂无歌词")) }
     }
+    AutoMixLyricYieldRegistration(track.id, lines, track.timing.lineLeadMs, followPlayback, ready = true)
     val tapFocus = remember(track.id, lines) { LyricTapFocus() }
     val current by remember(lines, progressMs, tapFocus, track.timing) {
         derivedStateOf { tapFocus.line ?: activeLyric(lines, lyricDisplayPosition(progressMs(), track.timing)) }
@@ -389,6 +390,9 @@ internal fun ImmersiveLyrics(
             val listState = activePane.listState
             val trulyVisible = isLyricTargetTrulyVisible(listState, targetIndex)
             val closeDistance = shouldAnimateLyricScroll(listState.firstVisibleItemIndex, targetIndex)
+            MusicOneDiagnostics.event("歌词") {
+                "进度跳转 → 第 $targetIndex 句（${if (trulyVisible || closeDistance) "屏内近距滚动" else "双窗口交接"}）"
+            }
             follow = true
             if (trulyVisible || closeDistance) {
                 // 先启动短距滚动占住滚动权，再通知音频 seek，避免正常播放跟随抢占。
@@ -701,6 +705,8 @@ internal fun LyricListView(
     // 列表本身订阅焦点（重组只到这一层），由它登记真实焦点句。
     val presentedLine = pane.currentLine
     SideEffect { if (!freezeVisual) pane.playbackStep.presentEmphasis(presentedLine) }
+    // 屏外预建窗口逐帧放行歌词行；未放行的先用等高占位，窗口不可见，接用时一次补齐。
+    val rowAdmission = LocalLyricRowAdmission.current
     LazyColumn(
         state = pane.listState,
         modifier = modifier.fillMaxSize().lyricListHost(pane, LocalPhonePlayerTurn.current).then(fling.modifier),
@@ -715,6 +721,11 @@ internal fun LyricListView(
             key = { index, line -> "$index-${line.timeMs}" },
             contentType = { _, line -> lyricRowContent(line) },
         ) { index, line ->
+            if (rowAdmission?.admits(index) == false) {
+                androidx.compose.foundation.layout.Spacer(Modifier.fillMaxWidth()
+                    .height(LYRIC_ROW_PLACEHOLDER_HEIGHT))
+                return@itemsIndexed
+            }
             ImmersiveLyricLine(
                 sourceLine = line,
                 index = index,

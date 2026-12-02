@@ -38,7 +38,7 @@ class KugouListeningReporterTest {
     @Test fun pauseResumeSettlesOnlyNewRealSecondsAndNeverSeekPosition() = runBlocking {
         val client = Client()
         val owner = KugouAccountRequest(cookie, 0)
-        val reporter = KugouListeningReporter({ owner }, { assertEquals(owner, it) }, client) {}
+        val reporter = KugouListeningReporter({ owner }, { assertEquals(owner, it) }, client) { _, _ -> }
         reporter.onPlaybackSession(event(SourcePlaybackSessionEventType.START, 1))
         reporter.onPlaybackSession(event(SourcePlaybackSessionEventType.PROGRESS, 2, 1_900, position = 200_000))
         assertTrue(client.seconds.isEmpty())
@@ -51,7 +51,7 @@ class KugouListeningReporterTest {
 
     @Test fun duplicateAndReorderedEventsCannotReplayDurationOrEnd() = runBlocking {
         val client = Client()
-        val reporter = KugouListeningReporter({ KugouAccountRequest(cookie, 0) }, {}, client) {}
+        val reporter = KugouListeningReporter({ KugouAccountRequest(cookie, 0) }, {}, client) { _, _ -> }
         reporter.onPlaybackSession(event(SourcePlaybackSessionEventType.START, 1))
         reporter.onPlaybackSession(event(SourcePlaybackSessionEventType.PAUSE, 3, 5_000))
         reporter.onPlaybackSession(event(SourcePlaybackSessionEventType.PAUSE, 2, 6_000))
@@ -69,7 +69,7 @@ class KugouListeningReporterTest {
         var generation = 0L
         val reporter = KugouListeningReporter({ KugouAccountRequest(cookie, generation) }, {
             check(it.generation == generation)
-        }, client) {}
+        }, client) { _, _ -> }
         reporter.onPlaybackSession(event(SourcePlaybackSessionEventType.START, 1))
         generation++
         reporter.onPlaybackSession(event(SourcePlaybackSessionEventType.END, 2, 50_000))
@@ -79,7 +79,7 @@ class KugouListeningReporterTest {
 
     @Test fun unknownWriteResultIsNotRetriedAndCsccFailureDoesNotBlockGrade() = runBlocking {
         val client = Client().apply { failWrite = true; failPlayback = true }
-        val reporter = KugouListeningReporter({ KugouAccountRequest(cookie, 0) }, {}, client) {}
+        val reporter = KugouListeningReporter({ KugouAccountRequest(cookie, 0) }, {}, client) { _, _ -> }
         reporter.onPlaybackSession(event(SourcePlaybackSessionEventType.START, 1))
         reporter.onPlaybackSession(event(SourcePlaybackSessionEventType.PAUSE, 2, 5_000))
         reporter.onPlaybackSession(event(SourcePlaybackSessionEventType.END, 3, 7_000))
@@ -89,7 +89,7 @@ class KugouListeningReporterTest {
 
     @Test fun lateCatalogIdDoesNotCreateAnEndWithoutAConfirmedStart() = runBlocking {
         val client = Client()
-        val reporter = KugouListeningReporter({ KugouAccountRequest(cookie, 0) }, {}, client) {}
+        val reporter = KugouListeningReporter({ KugouAccountRequest(cookie, 0) }, {}, client) { _, _ -> }
         val start = event(SourcePlaybackSessionEventType.START, 1)
         reporter.onPlaybackSession(start.copy(track = track.copy(track = track.track.copy(opaqueData = emptyMap()))))
         reporter.onPlaybackSession(event(SourcePlaybackSessionEventType.END, 2, 5_000))
@@ -99,7 +99,7 @@ class KugouListeningReporterTest {
 
     @Test fun failedReadCanRetryAtEndBecauseNoDurationWriteWasSent() = runBlocking {
         val client = Client().apply { failQuery = true }
-        val reporter = KugouListeningReporter({ KugouAccountRequest(cookie, 0) }, {}, client) {}
+        val reporter = KugouListeningReporter({ KugouAccountRequest(cookie, 0) }, {}, client) { _, _ -> }
         reporter.onPlaybackSession(event(SourcePlaybackSessionEventType.START, 1))
         reporter.onPlaybackSession(event(SourcePlaybackSessionEventType.PAUSE, 2, 5_500))
         client.failQuery = false
@@ -110,7 +110,7 @@ class KugouListeningReporterTest {
     @Test fun guestAndForeignAccountDoNotSendDurationOrCreateCscc() = runBlocking {
         val client = Client()
         for (credential in listOf("", cookie.replace("userid=42", "userid=43"))) {
-            val reporter = KugouListeningReporter({ KugouAccountRequest(credential, 0) }, {}, client) {}
+            val reporter = KugouListeningReporter({ KugouAccountRequest(credential, 0) }, {}, client) { _, _ -> }
             reporter.onPlaybackSession(event(SourcePlaybackSessionEventType.START, 1))
             reporter.onPlaybackSession(event(SourcePlaybackSessionEventType.END, 2, 5_000))
         }

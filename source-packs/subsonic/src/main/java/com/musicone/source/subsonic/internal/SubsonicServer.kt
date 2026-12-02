@@ -26,6 +26,8 @@ internal data class SubsonicServer(
     val displayHost: String get() = baseUrl.substringAfter("://")
     val displayName: String get() = "$username@$displayHost"
     val supportsStructuredLyrics: Boolean get() = "songLyrics" in extensions
+    /** songLyrics v2：getLyricsBySongId 带 enhanced=true 时返回逐字 cueLine。版本以“名称@版本”记在 [extensions] 里。 */
+    val supportsWordLyrics: Boolean get() = "songLyrics@2" in extensions
 
     /** 每个请求都要附带的认证与协议参数。 */
     fun authParameters(): List<Pair<String, String>> = buildList {

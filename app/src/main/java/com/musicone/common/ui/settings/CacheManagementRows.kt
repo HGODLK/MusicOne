@@ -69,7 +69,7 @@ internal fun CachePlaylistControls(playlist: MusicPlaylist, state: MusicCacheSta
 @Composable
 internal fun CacheClearConfirmation(mode: CacheClearMode?, onDismiss: () -> Unit, onConfirm: (CacheClearMode) -> Unit) {
     if (mode == null) return
-    AlertDialog(onDismissRequest = onDismiss, title = { Text("${mode.title}？") },
+    UiScaledAlertDialog(onDismissRequest = onDismiss, title = { Text("${mode.title}？") },
         text = { Text(mode.description) },
         confirmButton = { TextButton(onClick = { onConfirm(mode); onDismiss() }) { Text("清除") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } })

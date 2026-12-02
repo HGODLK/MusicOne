@@ -91,6 +91,8 @@ val musiconeResidentLyricRefresh = providers.gradleProperty("musiconeResidentLyr
 val musiconeTrace = providers.gradleProperty("musiconeTrace").map(String::toBoolean).getOrElse(false)
 // 同一源码可关闭歌词宿主驱动做实机对照，原帧率设置及视觉效果不变。
 val musiconeLyricFrameDrive = providers.gradleProperty("musiconeLyricFrameDrive").map(String::toBoolean).getOrElse(true)
+// 内测诊断（帧耗时、内存、歌词与自然过渡事件，dumpsys 读取）：只在 -PmusiconeDiagnostics=true 时编入，公开发版默认剔除。
+val musiconeDiagnostics = providers.gradleProperty("musiconeDiagnostics").map(String::toBoolean).getOrElse(false)
 
 android {
     namespace = "com.musicone"
@@ -107,8 +109,11 @@ android {
         buildConfigField("boolean", "MUSICONE_TRACE", musiconeTrace.toString())
         buildConfigField("boolean", "MUSICONE_LYRIC_RESOURCE_PREPARE", musiconeLyricResourcePrepare.toString())
         buildConfigField("boolean", "MUSICONE_RESIDENT_LYRIC_REFRESH", musiconeResidentLyricRefresh.toString())
+        buildConfigField("boolean", "MUSICONE_DIAGNOSTICS", musiconeDiagnostics.toString())
         versionCode = 7
         versionName = "0.4.1-橙味芬达"
+        // 诊断包在版本名上带标识，避免和公开发版混淆。
+        if (musiconeDiagnostics) versionNameSuffix = "-诊断"
         manifestPlaceholders["musiconeTrace"] = musiconeTrace.toString()
         vectorDrawables.useSupportLibrary = true
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -198,7 +203,7 @@ listOf("debug", "sourceDebug", "debugRelease", "release").forEach { variant ->
     val taskSuffix = variant.replaceFirstChar(Char::uppercaseChar)
     val assetsDirectory = layout.buildDirectory.dir("generated/sourcePackAssets/$variant")
     val prepare = tasks.register<Sync>("prepare${taskSuffix}SourcePacks") {
-        listOf("qq", "kugou", "netease", "bilibili", "subsonic", "webdav").forEach { source ->
+        listOf("qq", "kugou", "bilibili", "subsonic", "webdav").forEach { source ->
             dependsOn(":source-packs:$source:$packageTask")
             from(rootProject.layout.projectDirectory.dir("source-packs/$source/build/outputs/source-packs/$packageVariant")) {
                 include("*.mscm", "*.mscp")

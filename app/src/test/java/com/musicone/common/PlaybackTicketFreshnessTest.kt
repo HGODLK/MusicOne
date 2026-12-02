@@ -72,6 +72,35 @@ class PlaybackTicketFreshnessTest {
         assertFalse(tracker.needsRenewal(1L, item.copy(previewUrl = "https://cdn.example.com/other.flac")))
     }
 
+    @Test fun reattachedPlayerWithoutKnownExpiryIsDueImmediatelyButKnownExpiryIsKept() {
+        var monotonicMs = 5_000L
+        val wallMs = 1_700_000_000_000L
+        val tracker = PlaybackTicketTracker(nowMs = { monotonicMs }, wallClockMs = { wallMs },
+            ttlMs = { 18 * 60_000L }, refreshLeadMs = 60_000L)
+        val item = track(source = MusicSource.KUGOU)
+        // 查不到到期时间：不能当成刚换的新票
+        tracker.record(1L, item, null, ageUnknown = true)
+        assertTrue(tracker.needsRenewal(1L, item))
+        // 查得到真实到期时间：按真实时间算，不受 ageUnknown 影响
+        tracker.record(1L, item, playbackSource(expiresAtEpochMs = wallMs + 10 * 60_000L), ageUnknown = true)
+        assertFalse(tracker.needsRenewal(1L, item))
+        monotonicMs += 9 * 60_000L
+        assertTrue(tracker.needsRenewal(1L, item))
+    }
+
+    @Test fun playbackRequestsEvictTheLeastRecentlyUsedAddressInsteadOfAnArbitraryOne() {
+        val playing = playbackSource(url = "https://cdn.example.com/playing-lru.flac")
+        SupplementalPlaybackRequests.remember(playing)
+        repeat(1_000) { index ->
+            SupplementalPlaybackRequests.remember(playbackSource(url = "https://cdn.example.com/lru-$index.flac"))
+            // 正在播的地址一直在被读取，不应被淘汰
+            if (index % 100 == 0) assertEquals(playing, SupplementalPlaybackRequests.resource(playing.url))
+        }
+        assertEquals(playing, SupplementalPlaybackRequests.resource(playing.url))
+        assertEquals(null, SupplementalPlaybackRequests.resource("https://cdn.example.com/lru-0.flac"))
+        assertEquals("https://cdn.example.com/lru-999.flac", SupplementalPlaybackRequests.resource("https://cdn.example.com/lru-999.flac")?.url)
+    }
+
     @Test fun trackerFallsBackToDefaultTtlAndSkipsLocalOrOfflineCache() {
         var monotonicMs = 0L
         val tracker = PlaybackTicketTracker(

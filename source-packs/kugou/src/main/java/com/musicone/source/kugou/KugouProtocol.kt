@@ -25,17 +25,41 @@ internal object KugouProtocol {
         return queryUrl(baseUrl, params + ("signature" to signature))
     }
 
+    fun signedAndroidUrl(baseUrl: String, params: Map<String, String>, data: ByteArray): String {
+        val digest = MessageDigest.getInstance("MD5")
+        val salt = androidSignKey.toByteArray(Charsets.UTF_8)
+        digest.update(salt)
+        digest.update(params.sortedSignaturePairs().toByteArray(Charsets.UTF_8))
+        digest.update(data)
+        digest.update(salt)
+        val signature = digest.digest().joinToString("") { "%02x".format(it.toInt() and 0xff) }
+        return queryUrl(baseUrl, params + ("signature" to signature))
+    }
+
+    fun trackerKey(hash: String, mid: String, userId: String): String =
+        md5(hash.lowercase() + liteKey + appId + mid + userId)
+
     fun loginKey(timestamp: Long): String = md5(appId + androidSignKey + clientVersion + timestamp)
 
     fun md5(value: String): String = MessageDigest.getInstance("MD5")
         .digest(value.toByteArray(Charsets.UTF_8))
         .joinToString("") { "%02x".format(it.toInt() and 0xff) }
 
-    fun randomDfid(): String = md5(System.nanoTime().toString()).uppercase().take(24)
+    fun calculateMid(guid: String): String =
+        BigInteger(1, MessageDigest.getInstance("MD5").digest(guid.toByteArray(Charsets.UTF_8))).toString()
+
+    fun isRegisteredDfid(value: String?): Boolean {
+        val trimmed = value?.trim().orEmpty()
+        return trimmed.isNotBlank() && trimmed != "-" && trimmed.length <= 512
+    }
+
+    /** 服务端尚未分配真实 dfid 时，基于稳定设备 mid 派生固定 24 位兜底 dfid，避免传 "-" 被高音质接口拒绝或每次随机漂移。 */
+    fun fallbackDfidForMid(mid: String): String =
+        md5("kugou-stable-dfid:$mid").uppercase().take(24)
 
     fun createDeviceCookie(): String {
         val guid = UUID.randomUUID().toString()
-        val mid = BigInteger(1, MessageDigest.getInstance("MD5").digest(guid.toByteArray())).toString()
+        val mid = calculateMid(guid)
         val chars = "1234567890ABCDEFGHIJKLMNOPQRSTUVWXYZ"
         fun random(length: Int) = buildString { repeat(length) { append(chars[Random.nextInt(chars.length)]) } }
         return mapOf(
@@ -63,7 +87,10 @@ internal fun String.requiredKugouSession(): KugouSession {
     if (token.isBlank() || userId.isBlank() || userId == "0" || mid.isBlank()) {
         throw PlatformApiException("请先登录酷狗音乐", 301)
     }
-    return KugouSession(this, token, userId, mid, values["dfid"].orEmpty().ifBlank(KugouProtocol::randomDfid))
+    // 优先使用服务端真实分配的持久 dfid；尚未拿到时使用基于稳定 mid 派生的 24 位固定值，绝不传 "-" 给取源与会员接口。
+    val dfid = values["dfid"].orEmpty().takeIf(KugouProtocol::isRegisteredDfid)
+        ?: KugouProtocol.fallbackDfidForMid(mid)
+    return KugouSession(this, token, userId, mid, dfid)
 }
 
 internal fun MusicTrack.kugouHashFor(quality: AudioQuality): String? = when (quality) {
@@ -129,7 +156,9 @@ internal fun hasCompleteKugouTrackList(embeddedCount: Int, declaredCount: Int): 
 internal fun JSONObject.requireKugouSuccess(message: String) {
     val status = optInt("status", 1)
     val errorCode = optInt("error_code", optInt("errcode", 0))
-    if (status !in 0..1 || errorCode != 0) throw PlatformApiException(optString("error").ifBlank { message })
+    if (status !in 0..1 || errorCode != 0) {
+        throw PlatformApiException(optString("error").ifBlank { message }, errorCode.takeIf { it != 0 })
+    }
 }
 
 internal fun kugouQueryUrl(baseUrl: String, params: Map<String, String>): String = baseUrl + "?" +

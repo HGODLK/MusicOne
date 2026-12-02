@@ -34,9 +34,16 @@ internal class LyricWindowMotion {
 
     // 单次与自然切歌保持原曲线；快切只更新连续运动目标，停手后从当前速度收束。
     fun request(scope: CoroutineScope, slot: Float, browsing: Boolean = false) {
-        if (requestedSlot == slot && this.browsing == browsing && animation?.isCancelled != true) return
+        if (requestedSlot == slot && this.browsing == browsing && animation?.isCancelled != true) {
+            RapidSwitchDiagnostics.note { "窗口运动：同槽 $slot 重复请求，忽略" }
+            return
+        }
         requestedSlot = slot
-        if (this.browsing && browsing && animation?.isActive == true) return
+        if (this.browsing && browsing && animation?.isActive == true) {
+            RapidSwitchDiagnostics.note { "窗口运动：流式滑动继续，目标改为槽 $slot" }
+            return
+        }
+        RapidSwitchDiagnostics.note { "窗口运动：${if (browsing) "开始流式滑动" else "单次滑动"} → 槽 $slot（上次浏览 ${this.browsing}）" }
         this.browsing = browsing
         val requestRevision = ++revision
         animation?.cancel()
@@ -70,10 +77,13 @@ internal class LyricWindowMotion {
         val target = -slot
         val phase = beginLyricTracePhase("MusicOne:track-window")
         try {
-            offset.animateTo(target,
-                musicSpring(210f, visibilityThreshold = visibilityThreshold),
-                initialVelocity = lyricWindowSettleVelocity(velocity, target - offset.value)) {
-                this@LyricWindowMotion.velocity = this.velocity
+            // 切歌歌词窗口入场期间，自然过渡分析暂停
+            AutoMixYieldGate.busyDuring {
+                offset.animateTo(target,
+                    musicSpring(210f, visibilityThreshold = visibilityThreshold),
+                    initialVelocity = lyricWindowSettleVelocity(velocity, target - offset.value)) {
+                    this@LyricWindowMotion.velocity = this.velocity
+                }
             }
             velocity = 0f
         } finally {

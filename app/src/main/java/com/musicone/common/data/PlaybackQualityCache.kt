@@ -25,7 +25,7 @@ internal class PlaybackQualityCache(private val context: Context) {
             .put("updated", System.currentTimeMillis())
             .toString()
         synchronized(this) {
-            preferences.edit().putString(key(track), value).apply()
+            preferences.edit().putString(key(track), value).saveOffMainThread()
             pruneLocked()
         }
     }
@@ -67,7 +67,7 @@ internal class PlaybackQualityCache(private val context: Context) {
             .sortedBy { it.second }
             .take(all.size - PLAYBACK_QUALITY_CACHE_LIMIT)
             .map { it.first }
-        preferences.edit().also { edit -> remove.forEach(edit::remove) }.apply()
+        preferences.edit().also { edit -> remove.forEach(edit::remove) }.saveOffMainThread()
     }
 }
 

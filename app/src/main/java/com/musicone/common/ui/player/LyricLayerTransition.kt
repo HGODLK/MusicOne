@@ -52,8 +52,13 @@ internal class LyricLayerTransitionController(
     val trackId: String,
     initialLine: Int,
 ) {
-    var state by mutableStateOf(LyricLayerTransitionState.NORMAL)
-        private set
+    private var stateValue by mutableStateOf(LyricLayerTransitionState.NORMAL)
+    var state: LyricLayerTransitionState
+        get() = stateValue
+        private set(value) {
+            stateValue = value
+            MusicOneDiagnostics.flag(DiagFlag.LYRIC_LAYER, value != LyricLayerTransitionState.NORMAL)
+        }
 
     var currentPane by mutableStateOf(
         newLyricWindowPane(1L, initialLine),
@@ -245,6 +250,7 @@ internal class LyricLayerTransitionController(
         positionHeld: (() -> Boolean)? = null,
     ): Job? {
         if (previewActive || trackFadeFrozen) return null
+        MusicOneDiagnostics.event("歌词") { "双窗口交接开始：目标第 $targetLine 句，用途 $purpose" }
         val req = ++requestId
         displayFallback = false
         val budget = LyricPreparationBudget()

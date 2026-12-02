@@ -2,6 +2,12 @@ package com.musicone.source.qq.internal
 
 import org.json.JSONObject
 
+internal const val QQ_LOGIN_METHOD_WECHAT = 1
+internal const val QQ_LOGIN_METHOD_QQ = 2
+internal const val QQ_LOGIN_METHOD_ANDROID_UNIFIED = 3
+internal const val QQ_LOGIN_METHOD_KEY = "tmeLoginMethod"
+internal const val QQ_REFRESHED_AT_KEY = "qq_refreshed_at"
+
 internal data class QqSmsLoginResult(
     val cookie: String,
     val account: MusicAccount,
@@ -12,21 +18,24 @@ internal data class QqCaptchaResult(
     val cookie: String,
 )
 
-internal class QqSmsLoginClient {
+internal class QqSmsLoginClient(
+    private val postJson: (url: String, body: String, cookie: String, headers: Map<String, String>) -> PlatformHttpResponse =
+        { url, body, cookie, headers -> PlatformHttp.postJson(url, body, cookie = cookie, headers = headers) },
+    private val nowSeconds: () -> Long = { System.currentTimeMillis() / 1_000L },
+) {
     fun refreshCredential(deviceId: String, cookie: String): String {
         val accountId = qqCredentialAccountId(cookie)
         if (accountId.isBlank() || qqCredentialMusicKey(cookie).isBlank()) {
             throw PlatformApiException("QQ 音乐缺少可续期的登录凭据", 301)
         }
-        val loginType = cookie.cookieValues()["loginType"]?.toIntOrNull()?.takeIf { it == 1 || it == 2 }
-            ?: if (qqCredentialMusicKey(cookie).startsWith("W_X")) 1 else 2
-        val response = request(
+        val values = cookie.cookieValues()
+        val loginType = qqCredentialLoginType(values, qqCredentialMusicKey(cookie))
+        val loginMethod = qqCredentialLoginMethod(values, loginType)
+        val response = requestWithComm(
             method = "Login",
             param = qqCredentialRefreshParam(cookie),
-            deviceId = deviceId,
-            login = true,
+            comm = qqCredentialRefreshComm(deviceId, cookie),
             cookie = cookie,
-            loginType = loginType,
         )
         response.body.throwIfQqSecurityVerificationRequired(response.cookie)
         if (response.body.optInt("code", 0) != 0) {
@@ -46,7 +55,12 @@ internal class QqSmsLoginClient {
             throw PlatformApiException("QQ 音乐续期返回了其他账号")
         }
         if (returnedId == null) data.put("musicid", accountId)
-        val refreshed = data.toQqSmsLoginResult(response.cookie).cookie
+        if (data.optInt("loginType", 0) !in listOf(1, 2)) data.put("loginType", loginType)
+        val refreshed = data.toQqSmsLoginResult(
+            baseCookie = response.cookie,
+            loginMethod = loginMethod,
+            refreshedAtSeconds = nowSeconds(),
+        ).cookie
         if (qqCredentialMusicKey(refreshed) != newKey) {
             throw PlatformApiException("QQ 音乐续期凭据不完整")
         }
@@ -95,7 +109,11 @@ internal class QqSmsLoginClient {
         response.body.throwIfQqSecurityVerificationRequired(response.cookie)
         val code = response.body.optInt("code", 0)
         if (code != 0) throw qqLoginError(response.body, "QQ 音乐登录失败")
-        return response.body.optJSONObject("data").orEmptyObject().toQqSmsLoginResult(response.cookie)
+        return response.body.optJSONObject("data").orEmptyObject().toQqSmsLoginResult(
+            baseCookie = response.cookie,
+            loginMethod = QQ_LOGIN_METHOD_ANDROID_UNIFIED,
+            refreshedAtSeconds = nowSeconds(),
+        )
     }
 
     private fun request(
@@ -106,25 +124,35 @@ internal class QqSmsLoginClient {
         cookie: String,
         loginType: Int = 0,
     ): QqLoginResponse {
+        val comm = qqAndroidLoginComm(deviceId, login).also { value ->
+            if (login) value.put("tmeLoginType", loginType)
+            if (loginType != 0) {
+                value.put("qq", qqCredentialAccountId(cookie))
+                value.put("authst", qqCredentialMusicKey(cookie))
+            }
+        }
+        return requestWithComm(method, param, comm, cookie)
+    }
+
+    private fun requestWithComm(
+        method: String,
+        param: JSONObject,
+        comm: JSONObject,
+        cookie: String,
+    ): QqLoginResponse {
         val requestKey = "phoneLogin"
         val body = JSONObject()
-            .put("comm", qqAndroidLoginComm(deviceId, login).also { comm ->
-                if (login) comm.put("tmeLoginType", loginType)
-                if (loginType != 0) {
-                    comm.put("qq", qqCredentialAccountId(cookie))
-                    comm.put("authst", qqCredentialMusicKey(cookie))
-                }
-            })
+            .put("comm", comm)
             .put(requestKey, JSONObject()
                 .put("module", "music.login.LoginServer")
                 .put("method", method)
                 .put("param", param))
-        val raw = PlatformHttp.postJson(
+        val raw = postJson(
             MUSIC_U_API,
             body.toString(),
-            cookie = cookie,
-            headers = mapOf(
-                "User-Agent" to "QQMusic 14090008(android 14)",
+            cookie,
+            mapOf(
+                "User-Agent" to QQ_ANDROID_USER_AGENT,
                 "Referer" to "https://y.qq.com/",
             ),
         )
@@ -143,13 +171,52 @@ internal class QqSmsLoginClient {
     }
 }
 
-/** 续期参数按登录类型区分，对照 L-1124/QQMusicApi：微信（1）不带 access_token/expired_in/musicid，QQ（2）不带 unionid/str_musicid。 */
+internal fun qqCredentialLoginType(values: Map<String, String>, musicKey: String): Int =
+    values["loginType"]?.toIntOrNull()?.takeIf { it == 1 || it == 2 }
+        ?: if (musicKey.startsWith("W_X")) 1 else 2
+
+internal fun qqCredentialLoginMethod(values: Map<String, String>, loginType: Int): Int =
+    values[QQ_LOGIN_METHOD_KEY]?.toIntOrNull()?.takeIf { it in 1..3 }
+        ?: if (loginType == 1) QQ_LOGIN_METHOD_WECHAT else QQ_LOGIN_METHOD_QQ
+
+/**
+ * 续期公共头对齐官方安卓客户端（CommonParamsHelper + PhoneLoginHelper / QQRefreshKey / WXLoginHelper）：
+ * 区分微信(1)、QQ(2)与手机/官方扫码统一链路(3)，并附带对应渠道的身份关联字段。
+ */
+internal fun qqCredentialRefreshComm(deviceId: String, cookie: String): JSONObject {
+    val values = cookie.cookieValues()
+    val accountId = qqCredentialAccountId(cookie)
+    val musicKey = qqCredentialMusicKey(cookie)
+    val loginType = qqCredentialLoginType(values, musicKey)
+    val loginMethod = qqCredentialLoginMethod(values, loginType)
+    val comm = qqAndroidLoginComm(deviceId, login = true)
+        .put("tmeLoginType", loginType)
+        .put("tmeLoginMethod", loginMethod)
+        .put("qq", accountId)
+        .put("authst", musicKey)
+    if (loginType == 2) {
+        values["access_token"]?.takeIf(String::isNotBlank)?.let { comm.put("psrf_qqaccess_token", it) }
+        values["openid"]?.takeIf(String::isNotBlank)?.let { comm.put("psrf_qqopenid", it) }
+        values["expired_at"]?.takeIf(String::isNotBlank)?.let { comm.put("psrf_access_token_expiresAt", it) }
+    } else {
+        values["openid"]?.takeIf(String::isNotBlank)?.let { comm.put("wxopenid", it) }
+        values["refresh_token"]?.takeIf(String::isNotBlank)?.let { comm.put("wxrefresh_token", it) }
+    }
+    return comm
+}
+
+/**
+ * 续期参数按登录类型与登录方式区分：
+ * - 官方安卓手机/扫码统一链路（tmeLoginMethod=3，对照 PhoneLoginHelper.B）不论 QQ/微信均带数值 musicid；
+ * - 历史独立微信扫码（tmeLoginMethod=1，对照 WXLoginHelper）不带 access_token/expired_in/musicid；
+ * - QQ 身份不带 unionid/str_musicid。
+ */
 internal fun qqCredentialRefreshParam(cookie: String): JSONObject {
     val values = cookie.cookieValues()
     val accountId = qqCredentialAccountId(cookie)
     val musicKey = qqCredentialMusicKey(cookie)
-    val loginType = values["loginType"]?.toIntOrNull()?.takeIf { it == 1 || it == 2 }
-        ?: if (musicKey.startsWith("W_X")) 1 else 2
+    val loginType = qqCredentialLoginType(values, musicKey)
+    val loginMethod = qqCredentialLoginMethod(values, loginType)
     val param = JSONObject()
         .put("openid", values["openid"].orEmpty())
         .put("refresh_token", values["refresh_token"].orEmpty())
@@ -164,13 +231,20 @@ internal fun qqCredentialRefreshParam(cookie: String): JSONObject {
     if (loginType != 2) {
         param.put("str_musicid", values["str_musicid"].orEmpty().ifBlank { accountId })
             .put("unionid", values["unionid"].orEmpty())
+        if (loginMethod == QQ_LOGIN_METHOD_ANDROID_UNIFIED) {
+            param.put("musicid", accountId.toLongOrNull() ?: 0L)
+        }
     }
     return param
 }
 
 private data class QqLoginResponse(val body: JSONObject, val cookie: String)
 
-internal fun JSONObject.toQqSmsLoginResult(baseCookie: String): QqSmsLoginResult {
+internal fun JSONObject.toQqSmsLoginResult(
+    baseCookie: String,
+    loginMethod: Int? = null,
+    refreshedAtSeconds: Long = 0L,
+): QqSmsLoginResult {
     val userId = listOf("musicid", "str_musicid", "musicId", "userid", "user_id", "uin")
         .firstNotNullOfOrNull { name -> opt(name)?.toString()?.takeIf { it.isNotBlank() && it != "0" } }
         ?: throw PlatformApiException("QQ 音乐没有返回账号标识")
@@ -185,6 +259,19 @@ internal fun JSONObject.toQqSmsLoginResult(baseCookie: String): QqSmsLoginResult
     val values = linkedMapOf<String, String>()
     credentialNames.forEach { name ->
         if (has(name) && !isNull(name)) opt(name)?.toString()?.takeIf(String::isNotBlank)?.let { values[name] = it }
+    }
+    val existingValues = baseCookie.cookieValues()
+    if (values["loginType"]?.toIntOrNull() !in listOf(1, 2)) {
+        existingValues["loginType"]?.toIntOrNull()?.takeIf { it == 1 || it == 2 }
+            ?.let { values["loginType"] = it.toString() }
+    }
+    val resolvedMethod = loginMethod?.takeIf { it in 1..3 }
+        ?: existingValues[QQ_LOGIN_METHOD_KEY]?.toIntOrNull()?.takeIf { it in 1..3 }
+    if (resolvedMethod != null) values[QQ_LOGIN_METHOD_KEY] = resolvedMethod.toString()
+    if (refreshedAtSeconds > 0L) {
+        values[QQ_REFRESHED_AT_KEY] = refreshedAtSeconds.toString()
+        val returnedCreateTime = values["musickeyCreateTime"]?.toLongOrNull() ?: 0L
+        if (returnedCreateTime <= 0L) values["musickeyCreateTime"] = refreshedAtSeconds.toString()
     }
     values["musicid"] = userId
     values["musickey"] = musicKey

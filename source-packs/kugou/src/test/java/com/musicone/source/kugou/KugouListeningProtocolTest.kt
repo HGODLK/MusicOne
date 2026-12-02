@@ -18,8 +18,9 @@ class KugouListeningProtocolTest {
     @Test fun gradeQueryAndReportUseExistingLiteIdentityWithoutInventedMembership() {
         val query = kugouGradeRequest(cookie, 1_234_000, null, null)
         val first = JSONObject(query.body)
-        assertEquals("userinfo.user.kugou.com", URI.create(query.url).host)
+        assertEquals("gateway.kugou.com", URI.create(query.url).host)
         assertEquals("/v2/get_grade_info", URI.create(query.url).path)
+        assertEquals("userinfo.user.kugou.com", query.headers["x-router"])
         assertFalse(first.has("d_sec")); assertFalse(first.has("diff_sec"))
         assertEquals("3116", first.getString("appid"))
         assertEquals(KugouProtocol.clientVersion, first.getString("clientver"))

@@ -561,6 +561,24 @@ class LyricPlaybackStepMotionTest {
         assertEquals(540f, actualScroll, .001f)
     }
 
+    @Test fun naturalStepScrollsListInWholePixelsWhileRowsMoveSmoothly() = checkMotion {
+        val deltas = ArrayList<Float>()
+        val natural = step(1, 137.3f) { deltas += it; it }
+        val positions = ArrayList<Float>()
+        repeat(150) { frame(8_333_333L); positions += screenY(1) }
+        assertTrue(natural.isCompleted)
+        // 列表只收到整像素，避免其内部把小数留到下一帧造成 1、2、1 的台阶
+        deltas.forEach { assertEquals(Math.round(it).toFloat(), it, 0f) }
+        assertEquals(137.3f, actualScroll + -motion.offsetPx(1) + 0f, .51f)
+        // 当前句屏幕位置的逐帧位移在峰值之后单调递减
+        val steps = positions.zipWithNext { a, b -> a - b }
+        val peak = steps.indices.maxBy { steps[it] }
+        for (i in peak + 1 until steps.size) {
+            if (steps[i] < .05f) break
+            assertTrue("第 $i 帧位移 ${steps[i]} 大于上一帧 ${steps[i - 1]}", steps[i] <= steps[i - 1] + .001f)
+        }
+    }
+
     @Test fun reversingVisibleSeekDoesNotLeaveRowCompensationOrOldOwnership() = checkMotion {
         val seek = scope.launch(start = CoroutineStart.UNDISPATCHED) {
             motion.move(3, (0..4).toList(), 360f, { delta -> actualScroll += delta; delta },

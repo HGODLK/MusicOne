@@ -22,13 +22,12 @@ internal class PhoneClockInkAnimation(initial: PhoneClockInk) {
 
 private data class ClockBackdropRange(val darkest: Color, val brightest: Color)
 
-/** 共用已解码封面和九色缓存，不增加图片请求或屏幕回读。 */
+/** 共用已解码封面和十六色缓存，不增加图片请求或屏幕回读。 */
 @Composable
 internal fun rememberPhoneClockInk(frame: PlayerArtworkFrame): PhoneClockInkAnimation {
     val colors = remember(frame) {
-        ArtworkColorFieldRepository.peek(frame.identity)
-            ?: ArtworkColorFieldRepository.prepare(frame.identity, frame.bitmap)
-            ?: ArtworkColorSampler.placeholder(frame.identity)
+        // 与背景实际绘制的收敛色场一致，读数范围才对得上。
+        ArtworkAtmosphereFieldRepository.resolve(frame.identity, frame.bitmap)
     }
     val dark = MaterialTheme.colorScheme.background.luminance() < .3f
     val customBackdrop = LocalSourceBackdropVisual.current != null

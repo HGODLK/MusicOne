@@ -148,7 +148,7 @@ internal fun BottomPlayerBar(
         // 退场动画结束后才放掉最后一首，退出途中内容不会变空。
         if (emptiedExit.leaving && !holdingEmptied) { delay(MiniExitMillis + 100L); emptiedExit.finish() }
     }
-    val screenWidthPx = with(density) { LocalConfiguration.current.screenWidthDp.dp.roundToPx() }
+    val screenWidthPx = windowWidthPx().toInt()
     val miniSlot: @Composable () -> Unit = {
         Box(Modifier.onSizeChanged { measurements.miniHeight = with(density) { it.height.toDp() } }
             .graphicsLayer { alpha = if (sourcePlayerOpening?.barParticipates == true) 1f - playerMotion.value else 1f }) {

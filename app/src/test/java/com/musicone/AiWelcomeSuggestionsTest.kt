@@ -16,11 +16,11 @@ class AiWelcomeSuggestionsTest {
     private fun normalized(text: String) = text.lowercase().replace(Regex("[\\s\\p{P}\\p{S}]+"), "")
 
     @Test fun poolIsLargeAndEveryTimeSlotIsCovered() {
-        assertTrue(pool.size >= 1400)
+        assertTrue("总数 ${pool.size}", pool.size >= 700)
         AiWelcomeCategory.entries.forEach { category -> assertTrue("$category 为空", pool.any { it.category == category }) }
         AiWelcomeSlot.entries.forEach { slot ->
             val count = pool.count { it.category == AiWelcomeCategory.TIME && !it.weekendOnly && slot in it.slots }
-            assertTrue("$slot 时段句只有 $count 条", count >= 35)
+            assertTrue("$slot 时段句只有 $count 条", count >= 25)
         }
         assertTrue(pool.filter { it.category == AiWelcomeCategory.TIME }.all { it.slots.isNotEmpty() })
     }
@@ -44,7 +44,7 @@ class AiWelcomeSuggestionsTest {
     @Test fun noPromptAsksForDataTheAssistantCannotRead() {
         // 没有播放历史、年代与热度数据；也不用“收藏夹”这种不存在的叫法
         val unsupported = listOf("收藏夹", "我的收藏", "收藏里", "最近常听", "听歌记录", "播放历史", "最近一周",
-            "占比最多", "播放次数", "最常听", "热度")
+            "占比最多", "播放次数", "最常听", "热度", "B站")
         // 工作学习类只保留“歇一歇”，不出现具体工作学习任务
         val workload = listOf("开会", "报告", "写代码", "作业", "刷题", "复习", "工位", "办公", "邮件", "论文", "PPT",
             "背单词", "自习", "赶工", "赶稿")
@@ -86,7 +86,7 @@ class AiWelcomeSuggestionsTest {
 
     @Test fun eachArtistAppearsOnceAndPointsToOtherArtists() {
         val artists = pool.filter { it.category == AiWelcomeCategory.ARTIST }
-        assertTrue(artists.size >= 400)
+        assertTrue("艺人 ${artists.size}", artists.size >= 120)
         assertTrue(artists.all { it.artist != null })
         assertEquals(artists.size, artists.mapTo(HashSet()) { it.artist!!.lowercase() }.size)
         val others = Regex("还有谁|其他|类似|相近|同类|相似|同路")

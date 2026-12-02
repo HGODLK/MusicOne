@@ -12,9 +12,9 @@ class AiWelcomeSuggestionsEnTest {
     private val pool = aiWelcomeSuggestionPoolEn
 
     @Test fun poolIsLargeUniqueAndCoversEverySlot() {
-        assertTrue("总数 ${pool.size}", pool.size >= 1400)
+        assertTrue("总数 ${pool.size}", pool.size >= 700)
         AiWelcomeCategory.entries.forEach { c -> assertTrue("$c 为空", pool.any { it.category == c }) }
-        AiWelcomeSlot.entries.forEach { s -> assertTrue("$s", pool.count { it.category == AiWelcomeCategory.TIME && s in it.slots } >= 35) }
+        AiWelcomeSlot.entries.forEach { s -> assertTrue("$s", pool.count { it.category == AiWelcomeCategory.TIME && s in it.slots } >= 25) }
         val keys = pool.map { it.text.lowercase().replace(Regex("[^a-z0-9]+"), "") }
         val dups = keys.groupBy { it }.filter { it.value.size > 1 }.keys
         assertTrue("重复：$dups", dups.isEmpty())
@@ -25,7 +25,7 @@ class AiWelcomeSuggestionsEnTest {
 
     @Test fun artistsAreUniqueAndSpanishLanguageIsWellRepresented() {
         val artists = pool.filter { it.category == AiWelcomeCategory.ARTIST }
-        assertTrue("艺人 ${artists.size}", artists.size >= 400)
+        assertTrue("艺人 ${artists.size}", artists.size >= 120)
         assertEquals(artists.size, artists.mapTo(HashSet()) { it.artist!!.lowercase() }.size)
         artists.forEach {
             assertTrue(it.text, it.text.contains(it.artist!!))

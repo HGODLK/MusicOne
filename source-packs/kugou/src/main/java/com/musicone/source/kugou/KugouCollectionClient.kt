@@ -123,7 +123,8 @@ internal class KugouCollectionClient(
             checkAccount()
             val data = response.optJSONObject("data") ?: error("酷狗未返回歌单歌曲")
             if (target.hasEmptySavedCopy(data, page)) throw KugouEmptySavedCollection()
-            data.requiredInfo()
+            // 自建歌单（含“我喜欢”）删空后首页会返回 count=0 且没有 info；收藏副本只有目录里本身就是 0 首时才认空
+            data.requiredInfo(allowEmpty = page == 1 && (target.savedOriginId() == null || target.playlist.count == 0))
         }, { row -> checkAccount(); accept(row) })
     }
 
@@ -276,7 +277,9 @@ internal fun kugouCollectionOrderData(entries: List<JSONObject>, orderedIds: Lis
     })
 }
 
-private fun JSONObject.requiredInfo(): List<JSONObject> {
+private fun JSONObject.requiredInfo(allowEmpty: Boolean = false): List<JSONObject> {
+    // 只有总数明确为 0 且 info 为 null 或缺失时才按空歌单处理，其他残缺响应照常报错
+    if (allowEmpty && opt("count")?.toString()?.toLongOrNull() == 0L && (!has("info") || isNull("info"))) return emptyList()
     val values = optJSONArray("info") ?: throw PlatformApiException("酷狗未返回完整歌单数据，请刷新重试")
     return (0 until values.length()).map { index -> values.optJSONObject(index)
         ?: throw PlatformApiException("酷狗歌单数据格式不完整，请刷新重试") }

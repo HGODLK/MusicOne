@@ -1,7 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <network-security-config>
     <!-- 用户可在 AI 其他服务中配置 HTTP 兼容接口，包括本机和局域网地址。 -->
-    <base-config cleartextTrafficPermitted="true" />
+    <!-- 自建服务器（Subsonic 等）常用自签名证书：信任用户在系统设置里自行安装的证书，接口、播放、封面同时生效。 -->
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+            <certificates src="user" />
+        </trust-anchors>
+    </base-config>
     <!-- 酷狗与网易云部分旧媒体地址仍返回 HTTP，按平台域名定向兼容。 -->
     <domain-config cleartextTrafficPermitted="true">
         <domain includeSubdomains="true">kugou.com</domain>

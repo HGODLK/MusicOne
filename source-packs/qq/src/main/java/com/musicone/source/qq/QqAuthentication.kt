@@ -52,7 +52,7 @@ internal class QqAuthentication(private val context: Context, private val onLogi
         data class Qr(val challenge: PlatformQrChallenge) : Pending
         data class Sms(val phone: String, val country: String, val credentialSeed: String) : Pending
     }
-    override val methods = listOf(SourceLoginMethod("qr", "QQ扫码"), SourceLoginMethod("wechat-qr", "微信扫码"), SourceLoginMethod("sms", "短信登录"))
+    override val methods = listOf(SourceLoginMethod("sms", "短信登录"), SourceLoginMethod("qr", "扫码登录"))
     fun session(): PlatformSession = preferences.readSession(MusicSource.QQ)
     // 查会员状态只直接读当前会话，不走 readSession，避免顺带触发权益层的后台刷新
     fun membershipSession(): Pair<String, Long>? {
@@ -93,7 +93,7 @@ internal class QqAuthentication(private val context: Context, private val onLogi
         }, onChanged = onChanged, onSuccess = { credential, account ->
             saveIfCurrent(checkNotNull(previous), credential, account)
             onSuccess(currentAccount())
-        }, onSecurity = onSecurity)
+        }, onSecurity = onSecurity, onStop = { adapter.closeQrSession(it.key) }, pollIntervalMs = 350L)
     }
 
     override suspend fun begin(methodId: String, input: Map<String, String>): SourceAuthChallenge = withContext(Dispatchers.IO) {
@@ -109,12 +109,15 @@ internal class QqAuthentication(private val context: Context, private val onLogi
             challenges[id] = Pending.Sms(phone, country, result.credentialSeed)
             SourceAuthChallenge(id, "sms", result.message)
         } else {
-            val method = when(methodId) { "qr" -> PlatformLoginMethod.QR_CODE; "wechat-qr" -> PlatformLoginMethod.WECHAT_QR_CODE; else -> error("不支持的登录方式") }
+            val method = when (methodId) {
+                "qr", "wechat-qr" -> PlatformLoginMethod.QR_CODE
+                else -> error("不支持的登录方式")
+            }
             val challenge = adapter.createQrCode(method, before.deviceId)
             currentCoroutineContext().ensureActive()
             check(session().credential == before.credential) { "账号已变化，请重试" }
             challenges[id] = Pending.Qr(challenge)
-            SourceAuthChallenge(id, methodId, challenge.scanMessage, challenge.url.takeIf(String::isNotBlank), challenge.imageBase64)
+            SourceAuthChallenge(id, "qr", challenge.scanMessage, challenge.url.takeIf(String::isNotBlank), challenge.imageBase64)
         }
     }
     override suspend fun continueAuthentication(challenge: SourceAuthChallenge, input: Map<String, String>): SourceAuthResult = withContext(Dispatchers.IO) {
@@ -221,7 +224,10 @@ internal class QqAuthentication(private val context: Context, private val onLogi
         revision.incrementAndGet()
         return SourceMigrationReceipt(session.migrationId, SourceMigrationStatus.IMPORTED)
     }
-    fun cancelChallenges() { challenges.clear() }
+    fun cancelChallenges() {
+        challenges.clear()
+        adapter.closeAllQrSessions()
+    }
     fun completeVerification(challenge: PlatformSecurityChallenge, result: PlatformSecurityVerificationResult): String {
         val credential = adapter.completeSecurityVerification(challenge, result)
         verificationCredential = mergePlatformCredentials(verificationCredential, credential)
@@ -239,5 +245,10 @@ internal class QqAuthentication(private val context: Context, private val onLogi
         }
         return credential
     }
-    fun close() { challenges.clear(); QqSessionRequestCoordinator.sessionChanged(""); QqEntitlements.forget(session().credential) }
+    fun close() {
+        challenges.clear()
+        adapter.closeAllQrSessions()
+        QqSessionRequestCoordinator.sessionChanged("")
+        QqEntitlements.forget(session().credential)
+    }
 }

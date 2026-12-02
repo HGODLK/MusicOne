@@ -115,7 +115,7 @@ internal fun PlaylistIntroduction(
         if (showDescription) PlaylistDescription(playlist.description, fixedLayout, playlist.isSourceAlbum)
     }
     if (backgroundDialogOpen) {
-        AlertDialog(
+        UiScaledAlertDialog(
             onDismissRequest = { backgroundDialogOpen = false },
             title = { Text("歌单背景") },
             text = { Text("可以重新裁剪一张图片，或恢复为“我的”页面使用的全局背景。") },

@@ -48,6 +48,7 @@ internal fun rememberRapidLyricHandoff(
             withFrameNanos { }
             withFrameNanos { }
         } while (!latestSettled(request))
+        RapidSwitchDiagnostics.note { "歌词收束就绪 ${request.trackId}" }
         switch.lyricsSettled(owner, request.token)
     }
     return motion

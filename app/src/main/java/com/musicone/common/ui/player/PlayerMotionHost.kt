@@ -66,6 +66,8 @@ internal fun PlayerMotionHost(
         if (phone && presentation != null) presentation.requestDismiss(close) else close()
     }
     BackHandler(enabled = motion.mounted, onBack = dismiss)
+    // 播放页（含音源自绘播放器）内不能出现下层页面残留焦点弹出的输入法
+    PlayerImeGuard(motion.mounted)
     if (sourcePlayer != null) {
         if (motion.mounted) com.musicone.sourceintegration.SourcePlayerMotionHost(motion, sourcePlayer, viewModel, dismiss,
             transitionBackdrop)

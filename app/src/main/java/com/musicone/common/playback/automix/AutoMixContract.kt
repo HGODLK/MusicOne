@@ -84,11 +84,15 @@ internal object AutoMixSession {
     /** 最近一次结束；手动切歌、拖进度等打断时为 INTERRUPTED，界面从当前所见状态走普通切歌收尾。 */
     val lastEnd: StateFlow<Pair<AutoMixPlan, AutoMixEnd>?> = mutableLastEnd.asStateFlow()
 
-    fun begin(transition: AutoMixTransition) { mutableActive.value = transition }
+    fun begin(transition: AutoMixTransition) {
+        mutableActive.value = transition
+        MusicOneDiagnostics.flag(DiagFlag.AUTOMIX_TRANSITION, true)
+    }
 
     fun end(reason: AutoMixEnd) {
         val current = mutableActive.value ?: return
         mutableActive.value = null
+        MusicOneDiagnostics.flag(DiagFlag.AUTOMIX_TRANSITION, false)
         mutableLastEnd.value = current.plan to reason
     }
 }

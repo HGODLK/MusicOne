@@ -54,6 +54,7 @@ internal fun JSONObject.parseQqPlaylistTrackPage(
     }
     val info = optJSONObject("dirinfo") ?: JSONObject()
     val songs = optJSONArray("songlist")
+        ?: org.json.JSONArray().takeIf { isEmptyQqPlaylistPage(offset) }
         ?: throw PlatformApiException("QQ 音乐没有返回歌单歌曲")
     // 转成旧版字段结构，复用原来的歌单详情解析逻辑
     val legacy = JSONObject().put("dissname", info.optString("title").ifBlank { info.optString("dissname") })
@@ -64,3 +65,8 @@ internal fun JSONObject.parseQqPlaylistTrackPage(
     return PlaylistTrackPage(detail, nextPlaylistTrackCursor(offset, songs.length(), detail.count,
         if (has("hasmore")) optInt("hasmore") != 0 else null))
 }
+
+/** 歌单（含“我喜欢”）删空后首页可能不带 songlist；只有总数明确为 0 时才按空歌单处理，其他残缺响应照常报错。 */
+private fun JSONObject.isEmptyQqPlaylistPage(offset: Int): Boolean =
+    offset == 0 && (!has("songlist") || isNull("songlist")) &&
+        opt("total_song_num")?.toString()?.toLongOrNull() == 0L

@@ -31,6 +31,7 @@ internal fun Modifier.lyricWindowFrameDrive(active: Boolean): Modifier {
         if (enabled) driver.register(owner) { time ->
             // 恢复原宿主提交保证；不新增时钟，也不重新组合或录制整页。
             if (BuildConfig.MUSICONE_LYRIC_FRAME_DRIVE) view.invalidate()
+            if (MusicOneDiagnostics.enabled) MusicOneDiagnostics.lyricFrameCallbacks.incrementAndGet()
             // 探针仅在 API 24+ 创建，此处显式判断供 Lint 识别。
             if (Build.VERSION.SDK_INT >= 24) probe?.onLyricFrame(time)
         }

@@ -21,5 +21,5 @@ internal fun LgHiResSettings() {
         system != null -> playbackOutputDescription(system, null, UsbAudioOutputSnapshot())
         else -> detail
     }
-    SettingsSwitchRow("LG Hi-Res 直通输出", description, enabled, LgHiResPreferences::setEnabled)
+    SettingsSwitchRow("LG Hi-Res 直通输出", if (enabled) withAudioEffectNote(description, rememberAudioEffectProcessing()) else description, enabled, LgHiResPreferences::setEnabled)
 }

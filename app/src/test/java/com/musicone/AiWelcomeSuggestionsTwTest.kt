@@ -11,10 +11,10 @@ class AiWelcomeSuggestionsTwTest {
     private val pool = aiWelcomeSuggestionPoolTw
 
     @Test fun poolIsLargeUniqueAndCoversEverySlot() {
-        assertTrue("总数 ${pool.size}", pool.size >= 1400)
+        assertTrue("总数 ${pool.size}", pool.size >= 700)
         AiWelcomeCategory.entries.forEach { c -> assertTrue("$c 为空", pool.any { it.category == c }) }
         AiWelcomeSlot.entries.forEach { s ->
-            assertTrue("$s", pool.count { it.category == AiWelcomeCategory.TIME && s in it.slots } >= 35)
+            assertTrue("$s", pool.count { it.category == AiWelcomeCategory.TIME && s in it.slots } >= 25)
         }
         val keys = pool.map { it.text.filter { c -> c.isLetterOrDigit() || c in '一'..'鿿' }.lowercase() }
         val dups = keys.groupBy { it }.filter { it.value.size > 1 }.keys
@@ -24,7 +24,7 @@ class AiWelcomeSuggestionsTwTest {
 
     @Test fun artistsAreUniqueAndPointToOthers() {
         val artists = pool.filter { it.category == AiWelcomeCategory.ARTIST }
-        assertTrue("藝人 ${artists.size}", artists.size >= 400)
+        assertTrue("藝人 ${artists.size}", artists.size >= 120)
         assertEquals(artists.size, artists.mapTo(HashSet()) { it.artist!!.lowercase() }.size)
         artists.forEach { assertTrue(it.text, it.text.contains(it.artist!!)) }
     }

@@ -17,7 +17,8 @@ import androidx.compose.ui.unit.sp
 internal fun PlayerCoverStage(track: MusicTrack, playing: Boolean, motion: PageMotion, modifier: Modifier, anchorsEnabled: Boolean = true) {
     val scale by rememberPlayerCoverScale(playing, motion)
     BoxWithConstraints(modifier, contentAlignment = Alignment.Center) {
-        val side = minOf(maxWidth, (maxHeight - 24.dp).coerceAtLeast(1.dp), 440.dp)
+        // 封面边长取左栏宽度的 2/3（以三星 Tab S8 Ultra 的比例为准），并受可用高度约束；不再写死 dp 上限，大屏随之放大。
+        val side = minOf(maxWidth * 2f / 3f, (maxHeight - 24.dp).coerceAtLeast(1.dp))
         val markSize = minOf(120f, side.value * .34f)
         Box(Modifier.size(side).graphicsLayer { scaleX = scale; scaleY = scale }) {
             PlayerArtwork(track, motion,

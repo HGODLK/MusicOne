@@ -82,8 +82,13 @@ internal class DesktopLyricsCoordinator(
                 }
             }
             launch {
-                combine(hasTrack, DesktopLyricsPresence.playerVisible) { track, player -> track && !player }
-                    .distinctUntilChanged().collect(window::setVisible)
+                combine(hasTrack, DesktopLyricsPresence.playerVisible) { track, player ->
+                    when {
+                        !track -> DesktopLyricsVisibility.HIDDEN
+                        player -> DesktopLyricsVisibility.COVERED
+                        else -> DesktopLyricsVisibility.SHOWN
+                    }
+                }.distinctUntilChanged().collect(window::setVisibility)
             }
             presentations.catch { error ->
                 Log.w(TAG, "播放快照读取失败：${error.javaClass.simpleName}")

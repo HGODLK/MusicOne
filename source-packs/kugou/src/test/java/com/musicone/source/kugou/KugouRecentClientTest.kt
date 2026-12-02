@@ -20,17 +20,14 @@ class KugouRecentClientTest {
         val client = KugouRecentClient(KugouContentClient(KugouContentTransport { request, sentCookie ->
             calls++
             assertEquals(cookie, sentCookie)
-            assertEquals("/playhistory/v1/get_songs", request.path)
+            assertEquals("/playhistory/youth/v1/get_songs", request.path)
             assertNull(request.router)
+            assertNull(request.body)
             assertFalse(request.publicCatalog)
-            val body = requireNotNull(request.body)
-            assertEquals("42", body.getString("userid"))
-            assertEquals("private-test-token", body.getString("token"))
-            assertEquals("app", body.getString("source_classify"))
-            assertEquals(1, body.getInt("to_subdivide_sr"))
-            assertFalse(body.has("page"))
-            assertFalse(body.has("pagesize"))
-            if (calls == 1) assertFalse(body.has("bp")) else assertEquals("opaque-$calls", body.getString("bp"))
+            assertEquals("42", request.query["userid"])
+            assertEquals("private-test-token", request.query["token"])
+            assertEquals("1", request.query["type"])
+            if (calls == 1) assertFalse("bp" in request.query) else assertEquals("opaque-$calls", request.query["bp"])
             response(((calls - 1) * 100 + 1..calls * 100).map { item(it, it.toLong(), pc = 9999) },
                 if (calls < 4) "opaque-${calls + 1}" else null)
         }))
@@ -42,6 +39,24 @@ class KugouRecentClientTest {
         assertTrue(result.collections.isEmpty())
         assertTrue(result.albums.isEmpty())
         assertTrue(result.radios.isEmpty())
+    }
+
+    @Test fun fallsBackToLegacyHistoryEndpointWhenYouthFirstPageFails() = runBlocking {
+        val paths = mutableListOf<String>()
+        val client = KugouRecentClient(KugouContentClient(KugouContentTransport { request, _ ->
+            paths += request.path
+            if (request.path == "/playhistory/youth/v1/get_songs") {
+                throw PlatformApiException("概念版播放历史暂不可用", 500)
+            }
+            val body = requireNotNull(request.body)
+            assertEquals("app", body.getString("source_classify"))
+            assertEquals(1, body.getInt("to_subdivide_sr"))
+            response(listOf(item(9, 100)))
+        }))
+        val result = client.snapshot(cookie, false)
+        assertEquals(listOf("/playhistory/youth/v1/get_songs", "/playhistory/v1/get_songs"), paths)
+        assertEquals(1, result.totalTracks)
+        assertEquals("kugou-hash-9", result.tracks.single().stableId)
     }
 
     @Test fun sortsByLastPlayedTimeAndDeduplicatesCloudSongWithoutSummingPlayCounts() = runBlocking {

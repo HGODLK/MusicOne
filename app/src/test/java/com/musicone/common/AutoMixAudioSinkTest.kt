@@ -109,6 +109,21 @@ class AutoMixAudioSinkTest {
         assertEquals(listOf("aborted:A 的输出格式与分析时不一致"), listener.events)
     }
 
+    @Test fun heldClipOutputIsDeliveredOnPositionQueriesWithoutNewInput() {
+        sink.arm(job())
+        feedA(0); feedA(50)
+        // 片段数据只被内层收下一半，之后不再有新输入（交接点上 B 还没出数据）
+        inner.acceptBytes = 10 * f.bytesPerFrame
+        feedA(100)
+        assertEquals(110, inner.frames)
+        assertTrue(sink.hasPendingData())
+        inner.acceptBytes = null
+        sink.getCurrentPositionUs(false)
+        assertEquals("查位置时续交压着的数据", 150, inner.frames)
+        inner.positionUs = 150_000L
+        assertEquals(150_000L, sink.getCurrentPositionUs(false))
+    }
+
     @Test fun halfWrittenBufferIsRetriedUnchangedEvenIfArmedMeanwhile() {
         inner.acceptBytes = 20 * f.bytesPerFrame
         val held = autoMixPcmBuffer(f, 50) { 0.1f }

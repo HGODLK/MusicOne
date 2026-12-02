@@ -62,4 +62,76 @@ class SubsonicLyricsParserTest {
         assertEquals(2_000L, parseStructuredLyrics(lrc)!!.single().startMs)
         assertNull(parseStructuredLyrics(JSONObject("""{"lyricsList":{}}""")))
     }
+
+    @Test fun parsesSquareBracketWordTimingsWrittenByLyrico() {
+        val line = parseLrc("[00:01.000]你[00:01.500]好[00:02.000]")!!.single()
+        assertEquals("你好", line.text)
+        assertEquals(listOf(1_000L, 1_500L), line.words.map { it.startMs })
+        assertEquals(listOf(500L, 500L), line.words.map { it.durationMs })
+    }
+
+    @Test fun leadingLineAndFirstWordTimesStayOneLine() {
+        val lines = parseLrc("[00:01.000][00:01.200]你[00:01.500]好[00:02.000]\n[00:03.000]下一句")!!
+        assertEquals(listOf(1_000L, 3_000L), lines.map { it.startMs })
+        assertEquals(listOf(1_200L, 1_500L), lines[0].words.map { it.startMs })
+        assertEquals(listOf(300L, 500L), lines[0].words.map { it.durationMs })
+    }
+
+    @Test fun sameTimeRomanizationAndTranslationBecomeSecondaryLines() {
+        val line = parseLrc("[00:01.000]你[00:01.500]好[00:02.000]\n[00:01.000]ni [00:01.500]hao[00:02.000]\n[00:01.000]hello")!!.single()
+        assertEquals("你好", line.text)
+        assertEquals("ni hao\nhello", line.translation)
+        assertEquals(2, line.words.size)
+    }
+
+    @Test fun vocalPrefixIsNotLyricText() {
+        val line = parseLrc("[00:01.000]v1:<00:01.000>你<00:01.500>好<00:02.000>")!!.single()
+        assertEquals("你好", line.text)
+        assertEquals(listOf("你", "好"), line.words.map { it.text })
+        assertEquals("你好", parseStructuredLyrics(JSONObject("""{"lyricsList":{"structuredLyrics":[
+            {"synced":true,"line":[{"start":1000,"value":"v2:你好"}]}]}}"""))!!.single().text)
+    }
+
+    @Test fun readsSongLyricsV2CuesKindsAndSkipsBackgroundVocals() {
+        val response = JSONObject("""{"lyricsList":{"structuredLyrics":[
+            {"kind":"main","lang":"eng","synced":true,
+             "agents":[{"id":"main","role":"main"},{"id":"main-bg","role":"bg"}],
+             "line":[{"start":1000,"value":"Hello world (ooh)"},{"start":3000,"value":"Plain"}],
+             "cueLine":[
+               {"index":0,"start":1000,"end":2600,"value":"(ooh)","agentId":"main-bg","cue":[{"start":2000,"value":"(ooh)","byteStart":0,"byteEnd":4}]},
+               {"index":0,"start":1000,"end":2600,"value":"Hello world","agentId":"main","cue":[
+                 {"start":1000,"value":"Hello ","byteStart":0,"byteEnd":5},
+                 {"start":1500,"end":2000,"value":"world","byteStart":6,"byteEnd":10}]}]},
+            {"kind":"translation","lang":"chi","synced":true,"line":[{"start":1000,"value":"你好世界"}]},
+            {"kind":"pronunciation","lang":"eng","synced":true,"line":[{"start":1000,"value":"heh-loh"}]}
+        ]}}""")
+        val lines = parseStructuredLyrics(response)!!
+        assertEquals(listOf("Hello world", "Plain"), lines.map { it.text })
+        assertEquals(listOf("Hello ", "world"), lines[0].words.map { it.text })
+        assertEquals(listOf(1_000L, 1_500L), lines[0].words.map { it.startMs })
+        assertEquals(listOf(500L, 500L), lines[0].words.map { it.durationMs })
+        assertEquals("heh-loh\n你好世界", lines[0].translation)
+        assertTrue(lines[1].words.isEmpty())
+    }
+
+    @Test fun serverSplitSquareBracketLineIsMergedBack() {
+        // Navidrome 不认方括号逐字，把 [行首][首字]字[..] 拆成两行同样文字、正文里留着时间标签。
+        val response = JSONObject("""{"lyricsList":{"structuredLyrics":[{"synced":true,"line":[
+            {"start":1000,"value":"你[00:01.500]好[00:02.000]"},{"start":1200,"value":"你[00:01.500]好[00:02.000]"},
+            {"start":3000,"value":"再[00:03.400]见[00:03.800]"}]}]}}""")
+        val lines = parseStructuredLyrics(response)!!
+        assertEquals(listOf(1_000L, 3_000L), lines.map { it.startMs })
+        assertEquals(listOf("你好", "再见"), lines.map { it.text })
+        assertEquals(listOf(1_200L, 1_500L), lines[0].words.map { it.startMs })
+        assertEquals(listOf(3_000L, 3_400L), lines[1].words.map { it.startMs })
+    }
+
+    @Test fun invalidCueOffsetsFallBackToCueValues() {
+        val response = JSONObject("""{"lyricsList":{"structuredLyrics":[{"kind":"main","synced":true,
+            "line":[{"start":0,"value":"ab"}],
+            "cueLine":[{"index":0,"value":"ab","cue":[{"start":0,"value":"a","byteStart":5,"byteEnd":9},{"start":300,"value":"b"}]}]}]}}""")
+        val line = parseStructuredLyrics(response)!!.single()
+        assertEquals("ab", line.text)
+        assertEquals(listOf(300L, 3_000L), line.words.map { it.durationMs })
+    }
 }

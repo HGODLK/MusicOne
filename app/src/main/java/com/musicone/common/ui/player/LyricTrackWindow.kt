@@ -12,6 +12,7 @@ internal class LyricWindow(presentation: LyricPresentation, val slot: Float = 0f
     val playback = LyricWindowPlayback(presentation.id)
     val ready = CompletableDeferred<Unit>()
     val preparationBudget = LyricPreparationBudget()
+    val rowAdmission = LyricRowAdmission()
     var displayFallback by mutableStateOf(false)
         private set
     fun recoverDisplay(epoch: LyricDrawEpoch?) {

@@ -4,6 +4,7 @@ import com.musicone.source.sdk.*
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.io.Writer
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -36,25 +37,13 @@ internal class KugouHomeSnapshotStore(private val directory: File, private val t
 
     @Synchronized fun save(state: KugouHomeState, check: () -> Unit = {}) {
         val account = requireNotNull(state.owner).accountId
-        val recent = state.recent
-        val root = JSONObject().put("schema", 1).put("account", account ?: JSONObject.NULL).put("day", state.dailyDate.orEmpty())
-            .put("homeDay", state.homeDate.orEmpty()).put("homeLoaded", state.homeLoaded).put("dailyLoaded", state.dailyLoaded).put("recentLoaded", state.recentLoaded)
-            .put("home", JSONArray(state.homeSections.map { section -> JSONObject().put("id", section.id).put("title", section.title)
-                .put("tracks", JSONArray(section.tracks.map(::writeTrack))).put("collections", JSONArray(section.collections.map(::writeCollection)))
-                .put("entities", JSONArray(section.entities.map { entity -> JSONObject().put("ref", writeRef(entity.reference))
-                    .put("description", entity.description).put("artwork", writeArtwork(entity.artwork)).put("attributes", JSONObject(entity.attributes)) }))
-                .put("payload", writePayload(section.payload)) }))
-            .put("daily", JSONArray(state.daily.map(::writeTrack)))
-            .put("recent", JSONObject().put("tracks", JSONArray(recent.tracks.map(::writeTrack))).put("totalTracks", recent.totalTracks)
-                .put("collections", JSONArray(recent.collections.map(::writeCollection))).put("totalCollections", recent.totalCollections)
-                .put("albums", JSONArray(recent.albums.map(::writeCollection))).put("totalAlbums", recent.totalAlbums)
-                .put("radios", JSONArray(recent.radios.map(::writeCollection))))
         directory.mkdirs()
         val target = file(account)
         val pending = File("${target.path}.pending")
         val backup = File("${target.path}.bak")
         try {
-            pending.writeText(root.toString())
+            // 逐首编码直接写进文件，不先在内存里拼出整份快照字符串（日推、最近播放加起来可能几千首）
+            pending.bufferedWriter(Charsets.UTF_8).use { writeSnapshot(it, state, account, check) }
             synchronized(publication) {
                 check()
                 if (target.exists()) {
@@ -65,6 +54,30 @@ internal class KugouHomeSnapshotStore(private val directory: File, private val t
                 backup.delete()
             }
         } finally { pending.delete() }
+    }
+
+    /** 与旧版整份 JSONObject 相同的结构，读取端不用改。 */
+    private fun writeSnapshot(out: Writer, state: KugouHomeState, account: String?, check: () -> Unit) {
+        val recent = state.recent
+        out.openObject(JSONObject().put("schema", 1).put("account", account ?: JSONObject.NULL).put("day", state.dailyDate.orEmpty())
+            .put("homeDay", state.homeDate.orEmpty()).put("homeLoaded", state.homeLoaded).put("dailyLoaded", state.dailyLoaded)
+            .put("recentLoaded", state.recentLoaded))
+        out.field("home", state.homeSections) { section -> JSONObject().put("id", section.id).put("title", section.title)
+            .put("tracks", JSONArray(section.tracks.map(::writeTrack))).put("collections", JSONArray(section.collections.map(::writeCollection)))
+            .put("entities", JSONArray(section.entities.map { entity -> JSONObject().put("ref", writeRef(entity.reference))
+                .put("description", entity.description).put("artwork", writeArtwork(entity.artwork)).put("attributes", JSONObject(entity.attributes)) }))
+            .put("payload", writePayload(section.payload)) }
+        check()
+        out.field("daily", state.daily, ::writeTrack)
+        check()
+        out.write(",\"recent\":")
+        out.openObject(JSONObject().put("totalTracks", recent.totalTracks).put("totalCollections", recent.totalCollections)
+            .put("totalAlbums", recent.totalAlbums))
+        out.field("tracks", recent.tracks, ::writeTrack)
+        out.field("collections", recent.collections, ::writeCollection)
+        out.field("albums", recent.albums, ::writeCollection)
+        out.field("radios", recent.radios, ::writeCollection)
+        out.write("}}")
     }
 
     private fun file(account: String?): File {
@@ -121,6 +134,23 @@ internal fun readTrack(v: JSONObject): SourceTrackDetails {
             line.array("words") { word -> SourceLyricWord(word.getLong("start"), word.getLong("duration"), word.getString("text")) },
             line.nullable("translation"), line.nullable("transliteration"), line.getInt("parser")) }, lyrics.nullable("plain")) },
         v.getString("local"), readPayload(v.getJSONObject("payload")), v.getString("artistsText"), v.getString("preview"), v.getJSONArray("aliases").stringList())
+}
+
+/** 写出对象的标量部分，不带结尾右括号，后面接着用 [field] 补数组。 */
+private fun Writer.openObject(head: JSONObject) {
+    val text = head.toString()
+    write(text, 0, text.length - 1)
+}
+
+private fun <T> Writer.field(name: String, items: List<T>, encode: (T) -> JSONObject) {
+    write(",")
+    write(JSONObject.quote(name))
+    write(":[")
+    items.forEachIndexed { index, item ->
+        if (index > 0) write(",")
+        write(encode(item).toString())
+    }
+    write("]")
 }
 
 private fun JSONObject.nullable(key: String): String? = if (isNull(key)) null else getString(key)

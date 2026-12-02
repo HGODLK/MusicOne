@@ -72,7 +72,7 @@ data class SourcePlayerSnapshot(
     val qualityChanging: Boolean,
     val errorMessage: String?,
     val favorite: Boolean = false,
-    /** 宿主封面 3×3 色场（ARGB，按行排列共 9 个）；封面取到色后更新，未取到时为 null。 */
+    /** 宿主封面 4×4 色场（ARGB，按行排列共 16 个，每格为该区域平均色）；封面取到色后更新，未取到时为 null。 */
     val artworkColors: List<Int>? = null,
 )
 

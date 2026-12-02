@@ -60,11 +60,14 @@ internal fun kugouGradeRequest(cookie: String, nowMs: Long, baselineSec: Long?, 
             // 按 3116 协议约定填固定默认值
             JSONObject().put("token", session.token).put("md5", KugouProtocol.md5("${baselineSec}${addedSec}00"))
         }
+    val dfid = values["dfid"].orEmpty().ifBlank { KugouProtocol.fallbackDfidForMid(session.mid) }
     body.put("p", KugouLoginCrypto.rawRsaEncrypt(proof.toString()))
         .put("appid", KugouProtocol.appId).put("clientver", KugouProtocol.clientVersion)
         .put("clienttime", time).put("key", KugouProtocol.loginKey(time))
-    return KugouGradeRequest(kugouQueryUrl("https://userinfo.user.kugou.com/v2/get_grade_info",
-        mapOf("dfid" to values["dfid"].orEmpty().ifBlank { "-" })), body.toString(), mapOf(
+    // 直连 https://userinfo.user.kugou.com 证书域名不匹配，经统一网关 + x-router 走 HTTPS 转发。
+    return KugouGradeRequest(kugouQueryUrl("https://gateway.kugou.com/v2/get_grade_info",
+        mapOf("dfid" to dfid)), body.toString(), mapOf(
+        "x-router" to "userinfo.user.kugou.com",
         "Content-Type" to "text/plain; charset=ISO-8859-1",
         "User-Agent" to "Android${android.os.Build.VERSION.RELEASE}-1070-${KugouProtocol.clientVersion}-201-0-get_user_grade_info",
         "KG-Rec" to "1", "KG-RC" to "1"))

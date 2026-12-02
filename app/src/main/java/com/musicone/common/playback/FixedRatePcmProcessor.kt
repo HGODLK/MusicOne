@@ -7,14 +7,15 @@ import androidx.media3.common.audio.BaseAudioProcessor
 import androidx.media3.common.util.UnstableApi
 import com.musicone.nativeaudio.NativePcmResampler
 import java.nio.ByteBuffer
-import java.nio.ByteOrder
 
-/** 立体声交错浮点重采样器（固定采样率输出层用）。 */
+/** 立体声交错浮点重采样器（固定采样率输出层用）。产出写进复用的 output，每块音频不新建数组。 */
 internal interface FixedRateResampler : AutoCloseable {
-    /** 转换 src 的前 frames 帧，返回本次产出（可能为空，转换器内部有延迟）。 */
-    fun convert(src: FloatArray, frames: Int): FloatArray
-    /** 冲出内部残留。 */
-    fun drain(): FloatArray
+    /** 最近一次产出所在的缓冲（复用，可能比产出长），下一次调用前有效。 */
+    val output: FloatArray
+    /** 转换 src 的前 frames 帧，返回产出帧数（可能为 0，转换器内部有延迟）。 */
+    fun convert(src: FloatArray, frames: Int): Int
+    /** 冲出内部残留，返回产出帧数。 */
+    fun drain(): Int
 }
 
 /** 原生转换器按浮点输入创建，输出小端交错 S32。 */
@@ -24,24 +25,20 @@ internal fun nativeFixedRateResampler(inputRate: Int, outputRate: Int): FixedRat
 private class NativeFixedRateResampler(inputRate: Int, outputRate: Int) : FixedRateResampler {
     private val native = NativePcmResampler(inputRate, outputRate, 2, C.ENCODING_PCM_FLOAT)
 
-    override fun convert(src: FloatArray, frames: Int): FloatArray {
-        if (frames <= 0) return EMPTY
-        val bytes = ByteBuffer.allocate(frames * 8).order(ByteOrder.LITTLE_ENDIAN)
-        for (i in 0 until frames * 2) bytes.putFloat(src[i])
-        return s32ToFloat(native.convert(bytes.array()))
-    }
+    override var output = FloatArray(0)
+        private set
 
-    override fun drain(): FloatArray = s32ToFloat(native.drain())
+    override fun convert(src: FloatArray, frames: Int): Int = if (frames <= 0) 0 else run(src, frames)
+
+    override fun drain(): Int = run(null, 0)
 
     override fun close() = native.close()
 
-    private fun s32ToFloat(bytes: ByteArray): FloatArray {
-        val b = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
-        return FloatArray(bytes.size / 4) { b.getInt(it * 4) / 2147483648f }
-    }
-
-    private companion object {
-        val EMPTY = FloatArray(0)
+    /** 浮点直进直出、写进复用缓冲；容量不够时按需放大并留出余量，避免反复扩容。 */
+    private fun run(src: FloatArray?, frames: Int): Int {
+        val need = native.maxOutputSamples(frames)
+        if (output.size < need) output = FloatArray(need + need / 4)
+        return native.convertFloat(src, frames, output) / 2
     }
 }
 
@@ -79,14 +76,16 @@ internal class FixedRatePcmProcessor(
         if (r == null) {
             write(scratch, frames)
         } else {
-            val out = r.convert(scratch, frames)
-            write(out, out.size / 2)
+            // 先转换再取缓冲：转换时缓冲可能被放大换新
+            val produced = r.convert(scratch, frames)
+            write(r.output, produced)
         }
     }
 
     override fun onQueueEndOfStream() {
-        val tail = resampler?.drain() ?: return
-        write(tail, tail.size / 2)
+        val r = resampler ?: return
+        val produced = r.drain()
+        write(r.output, produced)
     }
 
     override fun onFlush() {

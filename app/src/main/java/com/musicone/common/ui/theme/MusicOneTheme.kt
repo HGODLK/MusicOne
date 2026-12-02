@@ -31,6 +31,8 @@ private val MusicOneColors = lightColorScheme(
 fun MusicOneTheme(content: @Composable () -> Unit) {
     val context = androidx.compose.ui.platform.LocalContext.current
     ExperiencePreferences.initialize(context)
+    // 必须在首次用到内置字体家族之前，内置字体才能改走解压文件
+    BundledFontFiles.initialize(context)
     CustomFontStore.initialize(context)
     val dark = useDarkTheme(ExperiencePreferences.options.alwaysDark, androidx.compose.foundation.isSystemInDarkTheme())
     val fontMode = ExperiencePreferences.options.fontMode

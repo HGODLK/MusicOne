@@ -37,7 +37,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 
 /** 卡片内设置行的统一左右内边距；卡片自身再留 4dp，文字距卡片边缘共 16dp。 */
 internal val SettingsRowInset = 12.dp
@@ -155,10 +154,11 @@ internal fun SettingsMenuRow(title: String, value: String, options: List<Playbac
 internal fun SettingsEntryRow(title: String, subtitle: String, trailing: @Composable () -> Unit,
     enabled: Boolean = true, onClick: () -> Unit) {
     Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-        .padding(horizontal = SettingsRowInset, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f).padding(end = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(title, color = MaterialTheme.colorScheme.onSurface, fontSize = 15.sp)
-            Text(subtitle, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+        .padding(horizontal = SettingsRowInset, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        // 标题、说明字形与间距对齐开关行和选项行，避免同一张卡片里两种字重。
+        Column(Modifier.weight(1f).padding(end = 12.dp)) {
+            Text(title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         trailing()
     }

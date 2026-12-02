@@ -30,7 +30,9 @@ internal enum class AudioQuality(val label: String, val bitRate: Int) {
 internal data class PlaybackSource(val url: String, val requestedQuality: AudioQuality, val actualQuality: AudioQuality,
     val bitRate: Int, val format: String, val trial: Boolean, val actualFormat: String? = null,
     val verificationPending: Boolean = false, val requestHeaders: Map<String, String> = emptyMap(),
-    val cacheKey: String? = null, val mimeType: String? = null)
+    val cacheKey: String? = null, val mimeType: String? = null,
+    // 实际换票时间，复用的票据要按这个时间算有效期
+    val fetchedAtMs: Long = System.currentTimeMillis())
 internal data class LyricWord(val startMs: Long, val endMs: Long, val text: String)
 internal data class TimedLyric(val timeMs: Long, val text: String, val translation: String? = null,
     val words: List<LyricWord> = emptyList(), val parserVersion: Int = 0, val transliteration: String? = null)

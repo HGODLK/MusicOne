@@ -22,6 +22,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 internal class KugouPublicRoot(
     private val owner: KugouPackageState,
     private val home: KugouHomeController,
+    private val similarShelf: KugouSimilarShelfController,
     private val homeCollections: KugouHomeCollections,
     private val actions: KugouHomeActions,
     private val mutablePage: MutableStateFlow<SourcePageState>,
@@ -64,9 +65,9 @@ internal class KugouPublicRoot(
         SideEffect {
             if (active) {
                 rootPage = if (visible == "my") "my" else "home"
-                // 公共“我的”页面自带顶部标题，隐藏宿主页头避免重复
+                // 一级“我的”已通过 RootContent 与宿主共用单一页头，保持 atRoot=true 以允许横滑回首页
                 mutablePage.value = SourcePageState(rootPage,
-                    atRoot = rootPage != "my" && (openedPage == null || openedPageRoot != rootPage))
+                    atRoot = openedPage == null || openedPageRoot != rootPage)
             }
         }
         LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
@@ -123,12 +124,18 @@ internal class KugouPublicRoot(
         shelves: SourceHomeShelfComponents, rootUi: SourceRootPageUi, reportScroll: Boolean,
         visible: String, inset: Float, recentOpen: KugouRecentOpenRequest) {
         val snapshot by home.state.collectAsState()
+        val similarSnapshot by similarShelf.state.collectAsState()
         val player = owner.environment.host.playerState?.collectAsState()?.value ?: SourcePlayerState()
         fun open(request: SourcePageRequest) { openedPageRoot = visible; openedPage = request }
         val accountId = owner.account()?.userId
+        val currentOwner = KugouHomeOwner(accountId, owner.revision.get())
         val sameOwner = snapshot.owner != null && snapshot.owner?.accountId == accountId
         // 换号期间沿用原首页结构，但不显示上一账号的数据。
         val data = if (sameOwner) snapshot else KugouHomeState()
+        val similarData = if (similarSnapshot.owner?.accountId == accountId) similarSnapshot else KugouSimilarShelfState()
+        LaunchedEffect(currentOwner, data.recent.tracks) {
+            similarShelf.configure(currentOwner, data.recent.tracks.takeIf { sameOwner }.orEmpty())
+        }
         val daily = remember(accountId, sameOwner, data.dailyDate, data.daily) {
             homeCollections.collection("daily", data.dailyDate ?: kugouHomeDayKey(), data.daily.takeIf { sameOwner }.orEmpty())
         }
@@ -166,8 +173,9 @@ internal class KugouPublicRoot(
                 openCollection(collection)
             }
         }
-        KugouHomePage(data, components, shelves, rootUi, reportScroll, player, daily, recent, inset,
+        KugouHomePage(data, similarData, components, shelves, rootUi, reportScroll, player, daily, recent, inset,
             actions::radio, ::openDaily, ::openRecent,
+            { similarShelf.refresh(force = true) },
             { home.refreshRecommendations() }, ::openCollection,
             { if (it.stableId == recent.stableId && (!sameOwner || !data.recentLoaded)) {
                     if (accountId == null) open(SourcePageRequest.Authentication(KUGOU_SOURCE_ID))

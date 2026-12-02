@@ -50,6 +50,7 @@ class MainActivity : ComponentActivity() {
         launchWindow.prepare()
         PhonePlayerPreferences.initialize(this)
         AutoMixPreferences.initialize(this)
+        MusicOneDiagnostics.attachWindow(this)
         val playerFrameRate = PlayerFrameRatePolicy()
         val lyricFrames = LyricFrameDriver()
         val displayClock = checkNotNull(AndroidUiDispatcher.Main[MonotonicFrameClock])
@@ -66,7 +67,10 @@ class MainActivity : ComponentActivity() {
             CompositionLocalProvider(LocalLyricAnimationClock provides lyricClock,
                 LocalLyricFrameDriver provides lyricFrames,
                 LocalPlayerFrameRatePolicy provides playerFrameRate) {
-                MusicOneTheme { AppUpdateHost(updates) { com.musicone.sourceintegration.SourceBootstrap { MusicOneApp() } } }
+                // 界面大小放在最外层，主题、播放页和音源页面都按同一密度排版。
+                ProvideUiScale {
+                    MusicOneTheme { AppUpdateHost(updates) { com.musicone.sourceintegration.SourceBootstrap { MusicOneApp() } } }
+                }
             }
         }
     }

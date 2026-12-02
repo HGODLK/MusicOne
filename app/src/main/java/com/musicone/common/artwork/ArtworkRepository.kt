@@ -25,6 +25,8 @@ internal object ArtworkRepository {
     }
     private val locks = ConcurrentHashMap<String, Mutex>()
     fun clearMemory() { synchronized(cache) { cache.evictAll() }; ArtistAvatarCache.clear() }
+    /** 诊断用：内存缓存当前占用字节数。 */
+    fun memoryCacheBytes(): Long = synchronized(cache) { cache.size().toLong() * 1024L }
 
     fun peek(imageUrl: String?, maxSide: Int = MAX_ARTWORK_SIDE): Bitmap? {
         val source = imageUrl.normalizedArtworkUrl() ?: return null
@@ -111,6 +113,8 @@ internal object ArtworkRepository {
                 uri.host?.endsWith("y.qq.com") == true && uri.path.startsWith("/music/photo_new/")) {
                 setRequestProperty("Referer", "https://y.qq.com/")
             }
+            // 自建服务器音源（如反向代理后的 Subsonic）可能要求封面请求也带鉴权头。
+            com.musicone.sourceintegration.sourceRequestHeaders(imageUrl).forEach { (name, value) -> setRequestProperty(name, value) }
         }.getInputStream().use { input ->
             val bytes = input.readBytes()
             decodeArtwork(bytes, maxSide)?.also { MusicDiskCache.available()?.write("artwork:$cacheUrl", bytes) }

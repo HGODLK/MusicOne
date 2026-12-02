@@ -36,6 +36,10 @@ internal class AutoMixSinkJob(
     @Volatile var clip: FloatArray = clip
         private set
 
+    init {
+        if (MusicOneDiagnostics.enabled) MusicOneDiagnostics.trackWeak("自然过渡片段", this) { (it as AutoMixSinkJob).clip.size * 4L }
+    }
+
     /** 片段已全部送出：B 之后整首直通，十几 MB 的片段不再需要，及早让出内存给下一首的分析。 */
     fun releaseClip() { clip = FloatArray(0) }
     fun bSourceAt(clipFrame: Long): Double {
@@ -58,6 +62,8 @@ internal class AutoMixSinkJob(
 internal class AutoMixAudioSink(
     sink: AudioSink,
     private val seamlessFormatChange: () -> Boolean = { false },
+    /** 内层（固定采样率输出层）的现场，卡住时一并记录。 */
+    private val innerDiagnostics: () -> String = { "" },
 ) : ForwardingAudioSink(sink) {
     interface Listener {
         /** 片段第一帧已写出（播放线程）。 */
@@ -171,10 +177,40 @@ internal class AutoMixAudioSink(
     private fun pass(buffer: ByteBuffer, presentationTimeUs: Long, encodedAccessUnitCount: Int): Boolean {
         val consumed = super.handleBuffer(buffer, presentationTimeUs, encodedAccessUnitCount)
         passBuffer = if (consumed) null else buffer
+        if (consumed) lastInnerAcceptAtMs = SystemClock.elapsedRealtime()
         return consumed
     }
 
+    // —— 卡住诊断：播放线程写入、主线程只读，只为留现场 ——
+    @Volatile private var handleCalls = 0L
+    @Volatile private var rejectedCalls = 0L
+    @Volatile private var lastHandleAtMs = 0L
+    @Volatile private var lastEmitAtMs = 0L
+    @Volatile private var lastInnerAcceptAtMs = 0L
+    @Volatile private var lastPts = 0L
+    @Volatile private var innerPending = false
+
+    /** 卡住时的现场（主线程调用；字段可能差一两块数据，只用于排查）。 */
+    fun diagnostics(): String {
+        val now = SystemClock.elapsedRealtime()
+        fun ago(at: Long) = if (at == 0L) "从未" else "${now - at}ms 前"
+        val current = job
+        val switchStart = current?.let { it.frames - (it.format.sampleRate * XFADE_S).toLong() }
+        return "输出端：阶段 $phase 片段 $clipFrame/${current?.frames} 交叉起点 $switchStart 读B位置 $readFrame " +
+            "B队列 ${queue.start}..${queue.end} 预算 $budget 待交 ${pending?.remaining()} 半块重试=${passBuffer != null} " +
+            "流偏移 ${streamOffsetUs}us B首块 ${bFirstMediaUs}us A=${pcm?.label} B=${bPcm?.label} 转换器=${converter != null} " +
+            "待退直通=$exitPassBPending；收数据 $handleCalls 次（拒收 $rejectedCalls），最近收 ${ago(lastHandleAtMs)} pts ${lastPts}us，" +
+            "最近产出 ${ago(lastEmitAtMs)}，内层最近收下 ${ago(lastInnerAcceptAtMs)}，内层有待播=$innerPending；${innerDiagnostics()}"
+    }
+
     override fun handleBuffer(buffer: ByteBuffer, presentationTimeUs: Long, encodedAccessUnitCount: Int): Boolean {
+        handleCalls++
+        lastHandleAtMs = SystemClock.elapsedRealtime()
+        lastPts = presentationTimeUs
+        return handleBufferInternal(buffer, presentationTimeUs, encodedAccessUnitCount).also { if (!it) rejectedCalls++ }
+    }
+
+    private fun handleBufferInternal(buffer: ByteBuffer, presentationTimeUs: Long, encodedAccessUnitCount: Int): Boolean {
         if (!flushPending()) return false
         if (exitPassBPending) exitPassB()
         passBuffer?.let { held ->
@@ -274,6 +310,8 @@ internal class AutoMixAudioSink(
         budget = 0L
         readFrame = -1L
         queue.clear()
+        PlaybackDiagnosticsFile.append(TAG, "A 已送完，开始接 B：片段 $clipFrame/${current.frames} 流偏移 ${streamOffsetUs}us " +
+            "A=${current.format.label} B=${bPcm?.label}")
         resetConverter()
     }
 
@@ -318,6 +356,8 @@ internal class AutoMixAudioSink(
                 val bSource = current.bSourceAt(clipFrame)
                 readFrame = ((bSource + (current.bOriginUs - bFirstMediaUs) / 1e6) * out.sampleRate).roundToLong().coerceAtLeast(queue.start)
                 budget = 0L
+                PlaybackDiagnosticsFile.append(TAG, "片段进入与实时 B 交叉：B 原曲 ${"%.3f".format(bSource)}s，读B位置 $readFrame，" +
+                    "B队列 ${queue.start}..${queue.end}，B原点 ${current.bOriginUs}us，实时B首块 ${bFirstMediaUs}us")
             }
         }
         if (readFrame >= 0) {
@@ -341,7 +381,7 @@ internal class AutoMixAudioSink(
                         val differs = converter != null || b != out
                         exitAfterClip = differs && seamlessFormatChange()
                         if (differs && !exitAfterClip) {
-                            Log.i(TAG, "片段放完：A 是 ${out.label}，B 是 ${b.label}，当前输出不能中途换格式（比特完美／USB 独占／LG 原生等）；" +
+                            PlaybackDiagnosticsFile.append(TAG, "片段放完：A 是 ${out.label}，B 是 ${b.label}，当前输出不能中途换格式（比特完美／USB 独占／LG 原生等）；" +
                                 "B 本首由自然过渡层转成 A 的格式播放，这首播完前不安排下一次过渡")
                         }
                     }
@@ -368,7 +408,7 @@ internal class AutoMixAudioSink(
         // 两首格式完全一致时，队列读平后输出就是 B 的原始样本与时间戳，可以无缝退回纯转发，下一次过渡才能接管
         if (phase == Phase.PASS_B && converter == null && b == out && readFrame == queue.end) {
             leavePassB()
-            Log.i(TAG, "片段放完：A、B 同为 ${b.label}，自然过渡层不再处理，B 原样往下交")
+            PlaybackDiagnosticsFile.append(TAG, "片段放完：A、B 同为 ${b.label}，自然过渡层不再处理，B 原样往下交")
         }
         // 转换数据已全部交给内层才能换格式；没交完的等下一次 handleBuffer 开头
         if (exitPassBPending && pending == null) exitPassB()
@@ -405,7 +445,7 @@ internal class AutoMixAudioSink(
                 .onFailure { Log.w(TAG, "片段放完后按 B 的格式配置内层失败", it) }
         }
         leavePassB()
-        Log.i(TAG, "片段放完：A 是 $aLabel，B 是 $bLabel，已把 B 的真实格式交给固定采样率输出层（不重建 AudioTrack），" +
+        PlaybackDiagnosticsFile.append(TAG, "片段放完：A 是 $aLabel，B 是 $bLabel，已把 B 的真实格式交给固定采样率输出层（不重建 AudioTrack），" +
             "自然过渡层不再处理，下一首可以照常过渡")
     }
 
@@ -459,6 +499,7 @@ internal class AutoMixAudioSink(
         out.flip()
         pending = out
         pendingPts = pts
+        lastEmitAtMs = SystemClock.elapsedRealtime()
         flushPending()
     }
 
@@ -467,6 +508,7 @@ internal class AutoMixAudioSink(
         super.handleBuffer(out, pendingPts, 1)
         if (out.hasRemaining()) return false
         pending = null
+        lastInnerAcceptAtMs = SystemClock.elapsedRealtime()
         return true
     }
 
@@ -475,6 +517,10 @@ internal class AutoMixAudioSink(
     }
 
     override fun getCurrentPositionUs(sourceEnded: Boolean): Long {
+        // 渲染器每轮都会查位置（播放线程）：顺手续交压着的片段数据，不能只等下一块输入。
+        // 交接点上 A 已送完、B 的解码器还没出数据时没有下一块输入；压着的数据交不出去，AudioTrack 播空、进度停住，
+        // 而 hasPendingData 一直为真让渲染器保持就绪，播放器就以为还在播（自然过渡后开头卡住、歌词来回跳）。
+        flushPending()
         val position = super.getCurrentPositionUs(sourceEnded)
         if (clocking && position != AudioSink.CURRENT_POSITION_NOT_SET) {
             clockClipUs = (position - ptsAtClip0).coerceAtLeast(0L)
@@ -483,7 +529,11 @@ internal class AutoMixAudioSink(
         return position
     }
 
-    override fun hasPendingData(): Boolean = pending != null || super.hasPendingData()
+    override fun hasPendingData(): Boolean {
+        val inner = super.hasPendingData()
+        innerPending = inner
+        return pending != null || inner
+    }
 
     override fun playToEndOfStream() {
         if (!flushPending()) return
@@ -560,7 +610,7 @@ internal class AutoMixAudioSink(
     }
 
     private fun abort(reason: String) {
-        Log.w(TAG, "自然过渡接管取消：$reason")
+        PlaybackDiagnosticsFile.append(TAG, "自然过渡接管取消：$reason", Log.WARN)
         val wasActive = active
         // 由下面按真实原因回调一次；不能让 endPhase 再按“失效”回调，否则“已错过切入点”时控制器保不住分析结果
         pendingJob = null

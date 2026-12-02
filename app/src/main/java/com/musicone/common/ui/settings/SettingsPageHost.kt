@@ -71,8 +71,9 @@ internal fun SettingsPageHost(navigation: SettingsNavigation, state: PlatformSet
                         SettingsDestination.SETTINGS -> SettingsHomeScreen(state,
                             navigation::back, navigation::openSources, bottomInset, navigation::openCachedMusic,
                             navigation::openLibrary, navigation::openSupplemental, navigation::openAiAssistant,
-                            navigation::openCustomFonts)
+                            navigation::openCustomFonts, navigation::openAudioEffects)
                         SettingsDestination.CUSTOM_FONTS -> CustomFontSettingsScreen(navigation::backPage, bottomInset)
+                        SettingsDestination.AUDIO_EFFECTS -> AudioEffectSettingsScreen(navigation::backPage, bottomInset)
                         SettingsDestination.AI_ASSISTANT -> aiController?.let {
                             AiAssistantRoute(it, navigation::backPage, bottomInset)
                         }

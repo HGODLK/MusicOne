@@ -1,6 +1,8 @@
 #include "am_dsp.h"
+#include "am_yield.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cstring>
 #include <map>
 #include <memory>
@@ -8,6 +10,20 @@
 #include <numeric>
 
 namespace automix {
+
+thread_local MixYield *tlsMixYield = nullptr;
+
+void yieldSlow(const char *stage) {
+    MixYield *y = tlsMixYield;
+    if (!y || !y->fn) return;
+    int64_t now = std::chrono::duration_cast<std::chrono::nanoseconds>(
+        std::chrono::steady_clock::now().time_since_epoch()).count();
+    if (now - y->lastNs < y->intervalNs) return;
+    y->fn(y->ctx, stage);
+    // 钩子可能阻塞了一段时间，间隔从返回时重新计算
+    y->lastNs = std::chrono::duration_cast<std::chrono::nanoseconds>(
+        std::chrono::steady_clock::now().time_since_epoch()).count();
+}
 
 Stereo Stereo::slice(long i0, long i1) const {
     Stereo out;
@@ -236,6 +252,7 @@ const Plan &planFor(int n) {
 }  // namespace
 
 void rfft(const double *x, int n, cplx *out) {
+    yieldPoint();
     if (n == 1) { out[0] = x[0]; return; }
     int h = n / 2;
     std::vector<cplx> a(h);
@@ -250,6 +267,7 @@ void rfft(const double *x, int n, cplx *out) {
 }
 
 void irfft(const cplx *in, int n, double *out) {
+    yieldPoint();
     int h = n / 2;
     std::vector<cplx> a(h);
     for (int k = 0; k < h; ++k) {
@@ -399,6 +417,7 @@ void sosfilt(const Sos &sos, double *x, size_t n) {
     for (const auto &s : sos) {
         double s0 = 0, s1 = 0;
         for (size_t i = 0; i < n; ++i) {
+            if ((i & 16383) == 0) yieldPoint();
             double xi = x[i];
             double y = s[0] * xi + s0;
             s0 = s[1] * xi - s[4] * y + s1;
@@ -413,6 +432,7 @@ static void sosfiltZi(const Sos &sos, double *x, size_t n, const std::vector<std
         const auto &s = sos[k];
         double s0 = zi[k][0], s1 = zi[k][1];
         for (size_t i = 0; i < n; ++i) {
+            if ((i & 16383) == 0) yieldPoint();
             double xi = x[i];
             double y = s[0] * xi + s0;
             s0 = s[1] * xi - s[4] * y + s1;
@@ -456,12 +476,16 @@ vecd sosfiltfilt(const Sos &sos, const vecd &x) {
     for (auto &v : z) { v[0] *= y0; v[1] *= y0; }
     sosfiltZi(sos, ext.data(), ext.size(), z);
     std::reverse(ext.begin(), ext.end());
-    return vecd(ext.begin() + edge, ext.begin() + edge + n);
+    // 原地挪掉两端延拓再返回，避免结果与延拓缓冲同时驻留
+    std::copy(ext.begin() + edge, ext.begin() + edge + n, ext.begin());
+    ext.resize(n);
+    return ext;
 }
 
 void lfilter2(const double b[3], const double a[3], double *x, size_t n) {
     double s0 = 0, s1 = 0;
     for (size_t i = 0; i < n; ++i) {
+        if ((i & 16383) == 0) yieldPoint();
         double xi = x[i];
         double y = b[0] * xi + s0;
         s0 = b[1] * xi - a[1] * y + s1;
@@ -484,6 +508,7 @@ void medianFilter1d(const double *x, double *y, long n, long stride, int size) {
     long lo = size / 2;
     std::vector<double> win(size);
     for (long i = 0; i < n; ++i) {
+        if ((i & 2047) == 0) yieldPoint();
         for (int k = 0; k < size; ++k) win[k] = x[reflectIndex(i - lo + k, n) * stride];
         std::nth_element(win.begin(), win.begin() + size / 2, win.end());
         y[i * stride] = win[size / 2];
@@ -500,6 +525,7 @@ vecd uniformFilter1d(const vecd &x, int size) {
     long n = (long)x.size(), lo = size / 2;
     vecd y(n);
     for (long i = 0; i < n; ++i) {
+        if ((i & 16383) == 0) yieldPoint();
         double s = 0;
         for (int k = 0; k < size; ++k) s += x[reflectIndex(i - lo + k, n)];
         y[i] = s / size;
@@ -517,6 +543,7 @@ vecd minimumFilter1d(const vecd &x, int size) {
     auto val = [&](long j) { return x[reflectIndex(j, n)]; };
     long next = -lo;
     for (long i = 0; i < n; ++i) {
+        if ((i & 16383) == 0) yieldPoint();
         long end = i - lo + size - 1;
         while (next <= end) {
             double v = val(next);
@@ -582,6 +609,7 @@ vecd resamplePoly(const vecd &x, int up, int down) {
     long lenH = (long)hp.size();
     vecd y(nOut);
     for (long kk = 0; kk < nOut; ++kk) {
+        if ((kk & 8191) == 0) yieldPoint();
         long k = kk + nPreRemove;
         long m = k * down;
         long r = m % up, q = m / up;

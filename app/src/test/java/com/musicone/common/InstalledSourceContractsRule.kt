@@ -23,7 +23,7 @@ class InstalledSourceContractsRule : ExternalResource() {
         }
         val constructor = SourcePackageController::class.java.getDeclaredConstructor(Context::class.java).apply { isAccessible = true }
         val controller = constructor.newInstance(context)
-        val instances = listOf("qq", "kugou", "netease", "bilibili").associate { name ->
+        val instances = listOf("qq", "kugou", "bilibili").associate { name ->
             val relative = "source-packs/$name/src/main/assets/musicone-source.json"
             val file = listOf(File(relative), File("../$relative")).first { it.isFile }
             val manifest = SourceManifest.parse(file.readText())
@@ -77,7 +77,6 @@ class InstalledSourceContractsRule : ExternalResource() {
             val preferred = when {
                 preferredId == "HIGHER" -> "EXHIGH"
                 preferredId == "DOLBY" && name == "kugou" -> "HI_RES"
-                preferredId == "DOLBY" && name == "netease" -> "LOSSLESS"
                 else -> preferredId
             }
             val order = listOf("STANDARD", "EXHIGH", "LOSSLESS", "HI_RES", "DOLBY")

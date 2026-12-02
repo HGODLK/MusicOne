@@ -44,6 +44,7 @@ internal fun ImmersiveLyricLine(
     readingAnchor: PhoneLyricsReadingAnchor? = null,
     readingPane: LyricWindowPane? = null,
 ) {
+    if (MusicOneDiagnostics.enabled) SideEffect { MusicOneDiagnostics.lyricRowCompositions.incrementAndGet(); DiagnosticsLyricMotion.composed() }
     val line = remember(sourceLine) { lyricKeepKoreanWords(sourceLine) }
     val ink = LocalContentColor.current
     val systemDensity = LocalDensity.current

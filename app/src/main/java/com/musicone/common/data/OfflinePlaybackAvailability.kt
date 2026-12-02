@@ -48,7 +48,7 @@ internal class OfflinePlaybackAvailability private constructor(context: Context)
             supplementalIndex.unregisterOnSharedPreferenceChangeListener(listener)
             revisions.cancel()
         }
-    }.conflate()
+    }.throttleLatest(RESCAN_INTERVAL_MS)
 
     val state = offlineAvailabilityStates(
         musicNetworkChanges(context),
@@ -58,6 +58,8 @@ internal class OfflinePlaybackAvailability private constructor(context: Context)
     ).stateIn(scope, SharingStarted.WhileSubscribed(5_000), OfflinePlaybackAvailabilityState(online = context.hasMusicNetwork()))
 
     companion object {
+        // 连续缓存变动时整库重扫最多每秒一次，最后一次变动一定会补扫
+        private const val RESCAN_INTERVAL_MS = 1_000L
         @Volatile private var instance: OfflinePlaybackAvailability? = null
         fun get(context: Context): OfflinePlaybackAvailability = instance ?: synchronized(this) {
             instance ?: OfflinePlaybackAvailability(context.applicationContext).also { instance = it }

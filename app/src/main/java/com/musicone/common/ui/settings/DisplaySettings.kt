@@ -24,11 +24,6 @@ internal fun DisplaySettings(onOpenCustomFonts: () -> Unit = {}) {
         SettingsGroup("歌词") {
             LyricDisplayContentSettings()
             LyricFontSizeSettings()
-            if (showBlurSettings) {
-                DisplaySetting("关闭未播放歌词模糊", "歌词保持清晰，不虚化未播放行", options.disableLyricBlur) {
-                    ExperiencePreferences.update(options.copy(disableLyricBlur = it))
-                }
-            }
             DisplaySetting("关闭逐字歌词渐亮", "改为整行同步高亮", !options.verbatimLyricAnimation) {
                 ExperiencePreferences.update(options.copy(verbatimLyricAnimation = !it))
             }
@@ -54,6 +49,7 @@ internal fun DisplaySettings(onOpenCustomFonts: () -> Unit = {}) {
             ScreenOnSetting()
         }
         SettingsGroup("外观与动效") {
+            UiScaleSettings()
             AppFontSettings(onOpenCustomFonts)
             AnimationFrameRateSettings()
             DisplaySetting("始终使用深色模式", "开启后固定深色，关闭则跟随系统", options.alwaysDark) {
@@ -63,8 +59,14 @@ internal fun DisplaySettings(onOpenCustomFonts: () -> Unit = {}) {
                 DisplaySetting("关闭模糊效果", "改用纯色背景，减少性能消耗", options.disableBlur) {
                     ExperiencePreferences.update(options.copy(disableBlur = it))
                 }
-                DisplaySetting("关闭播放控件及顶部模糊", "播放控件与顶栏改用纯色渐隐，不影响歌词模糊", options.disablePlayerControlsBlur) {
-                    ExperiencePreferences.update(options.copy(disablePlayerControlsBlur = it))
+                // 总开关已关闭全部模糊，两个子项收起（保存的选择不改，关闭总开关后恢复）。
+                SettingsReveal(!options.disableBlur) {
+                    DisplaySetting("关闭未播放歌词模糊", "歌词保持清晰，不虚化未播放行", options.disableLyricBlur) {
+                        ExperiencePreferences.update(options.copy(disableLyricBlur = it))
+                    }
+                    DisplaySetting("关闭播放控件及顶部模糊", "播放控件与顶栏改用纯色渐隐，不影响歌词模糊", options.disablePlayerControlsBlur) {
+                        ExperiencePreferences.update(options.copy(disablePlayerControlsBlur = it))
+                    }
                 }
             }
             DisplaySetting("减弱动态效果", "减少界面位移和背景流动动画", options.reduceMotion) {
@@ -105,12 +107,16 @@ internal fun DisplaySettings(onOpenCustomFonts: () -> Unit = {}) {
 /** 随上级开关出现的设置项：高度展开、淡入并略微下滑；收起时反过来，下方设置项平滑上移。 */
 @Composable
 internal fun SettingsReveal(visible: Boolean, content: @Composable () -> Unit) {
-    AnimatedVisibility(visible,
-        enter = expandVertically(musicMotion(300)) + fadeIn(musicMotion(240)) + slideInVertically(musicMotion(300)) { -it / 5 },
-        exit = shrinkVertically(musicMotion(260)) + fadeOut(musicMotion(180)) + slideOutVertically(musicMotion(260)) { -it / 5 }) {
+    AnimatedVisibility(visible, enter = SettingsRevealEnter, exit = SettingsRevealExit) {
         Column { content() }
     }
 }
+
+/** 设置项展开／收起的统一过渡，列表项增删等同类场景复用。 */
+internal val SettingsRevealEnter =
+    expandVertically(musicMotion(300)) + fadeIn(musicMotion(240)) + slideInVertically(musicMotion(300)) { -it / 5 }
+internal val SettingsRevealExit =
+    shrinkVertically(musicMotion(260)) + fadeOut(musicMotion(180)) + slideOutVertically(musicMotion(260)) { -it / 5 }
 
 @Composable
 private fun DisplaySetting(title: String, subtitle: String, checked: Boolean, onChange: (Boolean) -> Unit) =

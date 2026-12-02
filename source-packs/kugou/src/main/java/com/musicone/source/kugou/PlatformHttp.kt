@@ -15,7 +15,8 @@ internal data class PlatformHttpResponse(
     val bytes: ByteArray,
     val headers: Map<String, List<String>>,
 ) {
-    val text: String get() = bytes.toString(StandardCharsets.UTF_8)
+    // 同一响应常被多处取 text，只解码一次（大歌单分页一页就有几百 KB）
+    val text: String by lazy(LazyThreadSafetyMode.NONE) { bytes.toString(StandardCharsets.UTF_8) }
 
     fun cookies(): Map<String, String> = buildMap {
         headers.entries.filter { it.key.equals("Set-Cookie", ignoreCase = true) }
@@ -53,7 +54,30 @@ internal object PlatformHttp {
         cookie: String = "",
         headers: Map<String, String> = emptyMap(),
         followRedirects: Boolean = true,
-    ): PlatformHttpResponse = request("GET", url, null, cookie, headers, followRedirects)
+        connectTimeoutMs: Int = DEFAULT_CONNECT_TIMEOUT_MS,
+        readTimeoutMs: Int = DEFAULT_READ_TIMEOUT_MS,
+    ): PlatformHttpResponse = request(
+        "GET", url, null, cookie, headers, followRedirects, connectTimeoutMs, readTimeoutMs,
+    )
+
+    fun postRaw(
+        url: String,
+        body: ByteArray,
+        contentType: String,
+        cookie: String = "",
+        headers: Map<String, String> = emptyMap(),
+        connectTimeoutMs: Int = DEFAULT_CONNECT_TIMEOUT_MS,
+        readTimeoutMs: Int = DEFAULT_READ_TIMEOUT_MS,
+    ): PlatformHttpResponse = request(
+        method = "POST",
+        url = url,
+        body = body,
+        cookie = cookie,
+        headers = mapOf("Content-Type" to contentType) + headers,
+        followRedirects = true,
+        connectTimeoutMs = connectTimeoutMs,
+        readTimeoutMs = readTimeoutMs,
+    )
 
     fun postJson(
         url: String,
@@ -72,6 +96,35 @@ internal object PlatformHttp {
         connectTimeoutMs = connectTimeoutMs,
         readTimeoutMs = readTimeoutMs,
     )
+
+    /** 发送 gzip 压缩后的 JSON 请求体（用于酷狗概念版首页聚合推荐等网关接口）。 */
+    fun postGzipJson(
+        url: String,
+        body: String,
+        cookie: String = "",
+        headers: Map<String, String> = emptyMap(),
+        connectTimeoutMs: Int = DEFAULT_CONNECT_TIMEOUT_MS,
+        readTimeoutMs: Int = DEFAULT_READ_TIMEOUT_MS,
+    ): PlatformHttpResponse {
+        val compressed = java.io.ByteArrayOutputStream().apply {
+            java.util.zip.GZIPOutputStream(this).use { out ->
+                out.write(body.toByteArray(StandardCharsets.UTF_8))
+            }
+        }.toByteArray()
+        return request(
+            method = "POST",
+            url = url,
+            body = compressed,
+            cookie = cookie,
+            headers = mapOf(
+                "Content-Type" to "application/json; charset=utf-8",
+                "Content-Encoding" to "gzip",
+            ) + headers,
+            followRedirects = true,
+            connectTimeoutMs = connectTimeoutMs,
+            readTimeoutMs = readTimeoutMs,
+        )
+    }
 
     fun postForm(
         url: String,
@@ -231,7 +284,7 @@ internal object PlatformHttp {
             }
             val status = connection.responseCode
             val bytes = (if (status in 200..399) connection.inputStream else connection.errorStream)
-                ?.use { it.readBytes() }
+                ?.use { it.readResponse(connection.contentLengthLong) }
                 ?: ByteArray(0)
             if (status !in 200..399) throw PlatformApiException("平台请求失败（$status）", status)
             val platformHeaders: Map<String?, List<String>> = connection.headerFields
@@ -246,6 +299,26 @@ internal object PlatformHttp {
 
     const val DEFAULT_USER_AGENT = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 MusicOne/0.1"
 }
+
+/**
+ * 已知长度时直接按长度分配一次读满，避免 readBytes 逐次翻倍扩容再整体拷贝；
+ * 长度未知、被压缩或异常时退回普通读取。
+ */
+private fun java.io.InputStream.readResponse(length: Long): ByteArray {
+    if (length <= 0 || length > MAX_PRESIZED_RESPONSE) return readBytes()
+    val buffer = ByteArray(length.toInt())
+    var offset = 0
+    while (offset < buffer.size) {
+        val read = read(buffer, offset, buffer.size - offset)
+        if (read < 0) return buffer.copyOf(offset)
+        offset += read
+    }
+    // 声明长度偏小时把剩余内容接上，不截断响应
+    val rest = readBytes()
+    return if (rest.isEmpty()) buffer else buffer + rest
+}
+
+private const val MAX_PRESIZED_RESPONSE = 64L * 1024 * 1024
 
 internal fun String.urlEncoded(): String = URLEncoder.encode(this, StandardCharsets.UTF_8.name())
 

@@ -10,10 +10,12 @@ struct PcmResampler {
     int channels = 0;
     int inputBytes = 0;
     bool packed24 = false;
+    bool floatInput = false;
     std::vector<uint8_t> input;
     std::vector<int32_t> unpacked;
     std::vector<double> filtered;
     std::vector<int32_t> output;
+    std::vector<float> floatOutput;
     ~PcmResampler() { swr_free(&context); }
 };
 
@@ -39,6 +41,7 @@ Java_com_musicone_nativeaudio_NativePcmResampler_nativeCreate(
     resampler->channels = channels;
     resampler->inputBytes = bytes;
     resampler->packed24 = bytes == 3;
+    resampler->floatInput = encoding == 4;
     AVChannelLayout layout;
     av_channel_layout_default(&layout, channels);
     const int result = swr_alloc_set_opts2(&resampler->context, &layout, AV_SAMPLE_FMT_DBL,
@@ -101,6 +104,61 @@ Java_com_musicone_nativeaudio_NativePcmResampler_nativeConvert(
     if (result && outputBytes > 0) env->SetByteArrayRegion(result, 0, outputBytes,
         reinterpret_cast<const jbyte *>(resampler->output.data()));
     return result;
+}
+
+static jint failFloatConversion(JNIEnv *env, const char *message) {
+    env->ThrowNew(env->FindClass("java/lang/IllegalStateException"), message);
+    return -1;
+}
+
+/** 送入 frames 帧（input 为空时冲出残留）最多产出的样本数（帧数 × 声道数）。 */
+extern "C" JNIEXPORT jint JNICALL
+Java_com_musicone_nativeaudio_NativePcmResampler_nativeMaxOutputSamples(
+        JNIEnv *env, jobject, jlong handle, jint frames) {
+    auto *resampler = reinterpret_cast<PcmResampler *>(handle);
+    if (!resampler) return failFloatConversion(env, "PCM 转换器已释放");
+    const int capacity = swr_get_out_samples(resampler->context, std::max(0, static_cast<int>(frames)));
+    if (capacity < 0) return failFloatConversion(env, "PCM 输出容量计算失败");
+    return capacity * resampler->channels;
+}
+
+/**
+ * 浮点进、浮点出（仅限按浮点创建的转换器）：结果直接写进调用方的数组，不新建 Java 数组，
+ * 也不经过 S32 量化。返回写入的样本数；input 为空时冲出内部残留。
+ */
+extern "C" JNIEXPORT jint JNICALL
+Java_com_musicone_nativeaudio_NativePcmResampler_nativeConvertFloat(
+        JNIEnv *env, jobject, jlong handle, jfloatArray input, jint frames, jfloatArray output) {
+    auto *resampler = reinterpret_cast<PcmResampler *>(handle);
+    if (!resampler) return failFloatConversion(env, "PCM 转换器已释放");
+    if (!resampler->floatInput) return failFloatConversion(env, "转换器不是浮点输入");
+    const int inFrames = input ? std::max(0, static_cast<int>(frames)) : 0;
+    const uint8_t *in = nullptr;
+    if (input) {
+        if (inFrames == 0) return 0;
+        const int samples = inFrames * resampler->channels;
+        if (env->GetArrayLength(input) < samples) return failFloatConversion(env, "PCM 输入长度不足");
+        resampler->input.resize(static_cast<size_t>(samples) * sizeof(float));
+        env->GetFloatArrayRegion(input, 0, samples, reinterpret_cast<jfloat *>(resampler->input.data()));
+        if (env->ExceptionCheck()) return -1;
+        in = resampler->input.data();
+    }
+    const int capacity = swr_get_out_samples(resampler->context, inFrames);
+    if (capacity < 0) return failFloatConversion(env, "PCM 输出容量计算失败");
+    if (env->GetArrayLength(output) < capacity * resampler->channels) return failFloatConversion(env, "PCM 输出缓冲不足");
+    resampler->filtered.resize(static_cast<size_t>(capacity) * resampler->channels);
+    auto *filtered = reinterpret_cast<uint8_t *>(resampler->filtered.data());
+    const int converted = swr_convert(resampler->context, &filtered, capacity, input ? &in : nullptr, inFrames);
+    if (converted < 0) return failFloatConversion(env, "PCM 兼容转换失败");
+    const int samples = converted * resampler->channels;
+    resampler->floatOutput.resize(samples);
+    for (int i = 0; i < samples; ++i) {
+        double value = resampler->filtered[i];
+        if (!std::isfinite(value)) value = 0;
+        resampler->floatOutput[i] = static_cast<float>(std::max(-1.0, std::min(1.0, value)));
+    }
+    if (samples > 0) env->SetFloatArrayRegion(output, 0, samples, resampler->floatOutput.data());
+    return samples;
 }
 
 extern "C" JNIEXPORT jboolean JNICALL

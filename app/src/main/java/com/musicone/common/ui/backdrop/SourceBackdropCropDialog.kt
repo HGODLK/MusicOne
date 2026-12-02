@@ -70,7 +70,7 @@ internal fun SourceBackdropCropDialog(
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
-    ) {
+    ) { ProvideUiScale {
         BoxWithConstraints(
             Modifier.fillMaxSize().background(Color.Black.copy(alpha = .94f)).padding(horizontal = 16.dp),
         ) {
@@ -123,7 +123,7 @@ internal fun SourceBackdropCropDialog(
                 }
             }
         }
-    }
+    } }
 }
 
 @Composable

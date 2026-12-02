@@ -26,16 +26,20 @@ private data class LyricTextRasterKey(
     val visibleRanges: List<TextRange>?,
 )
 
-private class LyricTextRasterCache(private val maxRetainedBytes: Long) {
+private class LyricTextRasterCache(private val maxRetainedBytes: Long, private val kind: String) {
     private val entries = LinkedHashMap<LyricTextRasterKey, ImageBitmap>(8, .75f, true)
     private var retainedBytes = 0L
 
     @Synchronized
     fun getOrCreate(key: LyricTextRasterKey, draw: (ImageBitmap) -> Unit): ImageBitmap {
         entries[key]?.let { return it }
+        val started = if (MusicOneDiagnostics.enabled) System.nanoTime() else 0L
         val bitmap = ImageBitmap(key.bounds.width, key.bounds.height)
         playbackTrace("MusicOne:lyric-raster-miss") { draw(bitmap) }
+        // 生成后立即请求渲染线程提前上传纹理：提前准备的后续句、词段到切句时不再集中上传
+        try { bitmap.asAndroidBitmap().prepareToDraw() } catch (_: RuntimeException) { }
         val bytes = key.bounds.width.toLong() * key.bounds.height * 4L
+        if (MusicOneDiagnostics.enabled) MusicOneDiagnostics.rasterMiss(kind, bytes, System.nanoTime() - started)
         if (bytes <= maxRetainedBytes) {
             entries[key] = bitmap
             retainedBytes += bytes
@@ -50,16 +54,23 @@ private class LyricTextRasterCache(private val maxRetainedBytes: Long) {
     }
 
     @Synchronized
+    fun retainedBytes(): Long = retainedBytes
+
+    @Synchronized
     fun preparationCandidates(): List<ImageBitmap> {
         val recent = entries.values.toList().asReversed()
         return lyricRasterPreparationIndices(recent.map { it.width.toLong() * it.height * 4L }).map(recent::get)
     }
 }
 
-private val lyricTextRasterCache = LyricTextRasterCache(maxRetainedBytes = 8L * 1024L * 1024L)
+private val lyricTextRasterCache = LyricTextRasterCache(maxRetainedBytes = 8L * 1024L * 1024L, kind = "正文")
 
 // 注音按音节整首歌复用，单独限额，不挤占正文位图。
-private val lyricRubyRasterCache = LyricTextRasterCache(maxRetainedBytes = 4L * 1024L * 1024L)
+private val lyricRubyRasterCache = LyricTextRasterCache(maxRetainedBytes = 4L * 1024L * 1024L, kind = "注音")
+
+/** 诊断用：两块位图缓存当前保留的字节数。 */
+internal fun lyricTextRasterRetainedBytes(): Long = lyricTextRasterCache.retainedBytes()
+internal fun lyricRubyRasterRetainedBytes(): Long = lyricRubyRasterCache.retainedBytes()
 
 /** 仅向系统提交现有位图的准备请求，不录制或输出画面，也不宣称 GPU 已完成。 */
 internal suspend fun prepareCachedLyricRasters() {

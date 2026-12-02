@@ -6,6 +6,7 @@
 //      B 在片段末尾同理已是原样 B；
 //   3. 片段至少延长到底鼓增强退完、A 的实时输入结束之后，限幅只作用于混合后比任一单轨更响的部分。
 #include "am_mix.h"
+#include "am_yield.h"
 
 #include <algorithm>
 #include <cstdarg>
@@ -174,11 +175,13 @@ struct VoxClock {
         phi.resize(n); T.resize(n); o.resize(n); aSrc.resize(n); bSrc.resize(n);
         double p = phiStart;
         for (long i = 0; i < n; ++i) {
+            if ((i & 16383) == 0) yieldPoint();
             phi[i] = p;
             T[i] = Tof(p);
             p += T[i] / 60 * DT;
         }
         for (long i = 0; i < n; ++i) {
+            if ((i & 16383) == 0) yieldPoint();
             o[i] = (double)i * DT;
             aSrc[i] = c.d + pa * phi[i];
             bSrc[i] = info.b_db + pb * phi[i];
@@ -203,6 +206,34 @@ struct Split3 {
         high.assign(x, x + n);
         sosfilt(hp, high.data(), n);
         sosfilt(hp, high.data(), n);
+    }
+};
+
+/** Split3 的逐样本版本：与 run 的整段级联滤波逐位一致，但不需要整段的低频、高频缓冲。 */
+struct Split3Stream {
+    std::vector<const Section *> lpSec, hpSec;
+    std::vector<std::array<double, 2>> lpZ, hpZ;
+    explicit Split3Stream(const Split3 &sp) {
+        for (int k = 0; k < 2; ++k) {
+            for (auto &s : sp.lp) lpSec.push_back(&s);
+            for (auto &s : sp.hp) hpSec.push_back(&s);
+        }
+        lpZ.assign(lpSec.size(), {0.0, 0.0});
+        hpZ.assign(hpSec.size(), {0.0, 0.0});
+    }
+    static double cascade(const std::vector<const Section *> &sec, std::vector<std::array<double, 2>> &z, double v) {
+        for (size_t k = 0; k < sec.size(); ++k) {
+            const auto &s = *sec[k];
+            double y = s[0] * v + z[k][0];
+            z[k][0] = s[1] * v - s[4] * y + z[k][1];
+            z[k][1] = s[2] * v - s[5] * y;
+            v = y;
+        }
+        return v;
+    }
+    void step(double x, double &low, double &high) {
+        low = cascade(lpSec, lpZ, x);
+        high = cascade(hpSec, hpZ, x);
     }
 };
 
@@ -415,6 +446,7 @@ Stereo take(const Track &x, const std::function<double(double)> &srcOf, size_t n
     Stereo out;
     out.resize(n);
     for (size_t i = 0; i < n; ++i) {
+        if ((i & 16383) == 0) yieldPoint();
         long idx = (long)nround(srcOf((double)i / sr) * sr);
         if (idx >= 0 && idx < x.total) {
             long j = idx - x.offset;
@@ -429,6 +461,7 @@ void limit(Stereo &out, double sr, const Stereo *partA, const Stereo *partB) {
     size_t n = out.n();
     vecd need(n);
     for (size_t i = 0; i < n; ++i) {
+        if ((i & 16383) == 0) yieldPoint();
         double m = std::max(std::fabs(out.L[i]), std::fabs(out.R[i]));
         double v = std::min(1.0, 0.98 / std::max(m, 1e-9));
         if (partA && partB) {
@@ -440,6 +473,7 @@ void limit(Stereo &out, double sr, const Stereo *partA, const Stereo *partB) {
     int win = (int)(0.005 * sr);
     vecd g = uniformFilter1d(minimumFilter1d(need, 2 * win + 1), win + 1);
     for (size_t i = 0; i < n; ++i) {
+        if ((i & 16383) == 0) yieldPoint();
         float k = (float)std::min(g[i], need[i]);
         out.L[i] *= k;
         out.R[i] *= k;
@@ -479,6 +513,7 @@ std::vector<vecd> roomIr(double sr) {
     std::normal_distribution<double> nd(0.0, 1.0);
     std::vector<vecd> ir(2, vecd(n));
     for (long i = 0; i < n; ++i) {
+        if ((i & 16383) == 0) yieldPoint();
         double t = i / sr;
         double env = t < predelay ? 0.0 : std::exp(-6.91 * (t - predelay) / rt60);
         env *= std::max(0.0, std::min(1.0, (t - predelay) / 0.04));
@@ -562,6 +597,7 @@ void recedeVocal(Stereo &a, double sr, double o0, double o1, double oEnd) {
     }
     vecd sendOut(n, 0.0);
     for (long i = 0; i < n; ++i) {
+        if ((i & 16383) == 0) yieldPoint();
         long k = i + pad;
         if (k >= outLen - pad) break;   // istft 去掉两端 nperseg/2 后不足 n 的部分补零
         double nv = norm[k] > 1e-10 ? norm[k] : 1.0;
@@ -684,7 +720,9 @@ MixResult automix(MixInput &in, const MixOptions &opt) {
     long na = xa.total;
     long s0 = std::max(0L, (long)(na - WINDOW_S * sr));
     Analysis A = analyze(xa.slice(s0, na), sr, s0 / sr, na / sr);
+    yieldPoint("分析 A");
     Analysis B = analyze(xb.slice(0, (long)(WINDOW_S * sr)), sr, 0.0, xb.total / sr);
+    yieldPoint("分析 B");
     if (A.bars.empty() || B.beats.empty() || A.bpm <= 0 || B.bpm <= 0) {
         r.branch = "无节拍";
         r.log.push_back("节拍不足，不做过渡");
@@ -693,8 +731,10 @@ MixResult automix(MixInput &in, const MixOptions &opt) {
     Info info = plan(A, B);
     std::string dbNote;
     std::tie(info.b_db, dbNote) = pickBDownbeat(xb, B, info);
+    yieldPoint("B 首拍");
     VoxResult va = voxDetect(*in.head, in.embA, in.framesA, s0 / sr);
     VoxResult vb = voxDetect(*in.head, in.embB, in.framesB, 0.0);
+    yieldPoint("人声区间");
     optd aVend = va.runs.empty() ? optd() : optd(va.runs.back().second);
     optd bVstart = vb.runs.empty() ? optd() : optd(vb.runs.front().first);
     info.a_norm_db = TARGET_LUFS - A.bodyLufs;
@@ -711,6 +751,7 @@ MixResult automix(MixInput &in, const MixOptions &opt) {
 
     double xDrum = lastDrumDownbeat(xa, A, info.last_db);
     std::optional<CutPlan> cut = drumCutPlan(A, B, info, aVend, vb.runs, xDrum);
+    yieldPoint("鼓点衔接方案");
     if (cut) {
         double bIn = cut->cue ? *cut->cue + 4 * 60 / B.bpm : info.b_db;
         auto ka = localKeys(xa, cut->x - KEY_SPAN, cut->x);
@@ -802,6 +843,7 @@ MixResult automix(MixInput &in, const MixOptions &opt) {
         }
     }
     double hiRel = bHiRel(xb, info, bVstart);
+    yieldPoint("B 前奏高频");
     info.b_sparse = hiRel < SPARSE_HI_REL_DB;
     const std::vector<int> defaultBars{4, 3, 2, 1};
     std::optional<Sched> sch = schedule(info, aVend, bVstart, info.cut ? std::vector<int>{*info.cut} : defaultBars, (bool)info.cut);
@@ -818,6 +860,7 @@ MixResult automix(MixInput &in, const MixOptions &opt) {
     r.clarityA = ca;
     r.clarityB = cb;
     bool clear = std::min(ca, cb) >= CLEAR_MIN && (ca + cb) / 2 >= CLEAR_MEAN;
+    yieldPoint("鼓点清晰度");
     std::string why = "人声空窗不足或速度差过大";
     if (sch && !clear) { sch.reset(); why = "鼓点不够明确"; }
     LOG(fmt("鼓点清晰度 A 结尾 %.2f，B 开头 %.2f → %s", ca, cb, clear ? "可以对拍" : "不对拍"));
@@ -945,6 +988,7 @@ MixResult automix(MixInput &in, const MixOptions &opt) {
                 long n = (long)(total * sr);
                 Stereo a = take(xa, [&](double o) { return o + clip0; }, n, sr);
                 Stereo b = take(xb, [&](double o) { return o - bOff; }, n, sr);
+                yieldPoint("渲染取样");
                 Gain ga({{0, 0, Curve::Lin}, {tFade, 0, Curve::Out}, {tEnd, -60, Curve::End}});
                 Gain gb({{0, -60, Curve::Lin}, {tIn, -60, Curve::In}, {tIn + FADE_IN_S, 0, Curve::End}});
                 Stereo out, partA, partB;
@@ -952,6 +996,7 @@ MixResult automix(MixInput &in, const MixOptions &opt) {
                 partA.resize(n);
                 partB.resize(n);
                 for (long i = 0; i < n; ++i) {
+                    if ((i & 16383) == 0) yieldPoint();
                     double o = i / sr;
                     double rb = 1.0;
                     if (!opt.faithful && o > rampStart) rb = std::pow(10.0, -(info.b_norm_db - info.a_norm_db) / 20 * std::min(1.0, (o - rampStart) / (total - rampStart)));
@@ -964,6 +1009,7 @@ MixResult automix(MixInput &in, const MixOptions &opt) {
                     out.R[i] = partA.R[i] + partB.R[i];
                 }
                 limit(out, sr, opt.faithful ? nullptr : &partA, opt.faithful ? nullptr : &partB);
+                yieldPoint("限幅");
                 r.clip = std::move(out);
                 r.total = total;
                 r.enter = tIn;
@@ -1014,6 +1060,7 @@ MixResult automix(MixInput &in, const MixOptions &opt) {
                 long n = (long)(total * sr);
                 Stereo a = take(xa, [&](double o) { return o + clip0; }, n, sr);
                 Stereo b = take(xb, [&](double o) { return o - bOff; }, n, sr);
+                yieldPoint("渲染取样");
                 Gain ga({{0, 0, Curve::Lin}, {tIn, 0, Curve::Out}, {aEnd - clip0, -60, Curve::End}});
                 Gain gb({{0, -60, Curve::Lin}, {std::max(bOff, 0.0), -60, Curve::In}, {std::max(bOff, 0.0) + paA, 0, Curve::End}});
                 Gain sendEnv({{0, -60, Curve::Lin}, {tIn - paA, -60, Curve::In}, {tIn - 0.5 * paA, 0, Curve::Lin}, {aEnd - clip0, 0, Curve::End}});
@@ -1022,6 +1069,7 @@ MixResult automix(MixInput &in, const MixOptions &opt) {
                 send.resize(n);
                 double an = std::pow(10.0, info.a_norm_db / 20);
                 for (long i = 0; i < n; ++i) {
+                    if ((i & 16383) == 0) yieldPoint();
                     double o = i / sr;
                     if (o < bOff) { b.L[i] = 0; b.R[i] = 0; }
                     double s = sendEnv(o) * (opt.faithful ? an : 1.0);
@@ -1029,11 +1077,13 @@ MixResult automix(MixInput &in, const MixOptions &opt) {
                     send.R[i] = (float)(s * a.R[i]);
                 }
                 Stereo echo = echoTail(send, sr, pbB);
+                yieldPoint("回声尾");
                 Stereo out, partA, partB;
                 out.resize(n);
                 partA.resize(n);
                 partB.resize(n);
                 for (long i = 0; i < n; ++i) {
+                    if ((i & 16383) == 0) yieldPoint();
                     double o = i / sr;
                     double rb = 1.0;
                     if (!opt.faithful && o > rampStart) rb = std::pow(10.0, -(info.b_norm_db - info.a_norm_db) / 20 * std::min(1.0, (o - rampStart) / (total - rampStart)));
@@ -1046,6 +1096,7 @@ MixResult automix(MixInput &in, const MixOptions &opt) {
                     out.R[i] = partA.R[i] + partB.R[i];
                 }
                 limit(out, sr, opt.faithful ? nullptr : &partA, opt.faithful ? nullptr : &partB);
+                yieldPoint("限幅");
                 r.clip = std::move(out);
                 r.total = total;
                 r.enter = std::max(bOff, 0.0);
@@ -1238,10 +1289,12 @@ MixResult automix(MixInput &in, const MixOptions &opt) {
     LOG(fmt("片段从 A %.2fs 开始", r.clipStartA));
     printLabels(r, labels);
     if (!opt.render) return r;
+    yieldPoint("决策完成");
 
     // ———— 音频 ————
     long n = (long)(total * sr);
     Stereo a = stretchByMap(xa, 0.0, total, [&](double u) { return clk.at(clk.aSrc, u); });
+    yieldPoint("A 变速");
     a.L.resize(n, 0.f);
     a.R.resize(n, 0.f);
     double aGain = opt.faithful ? std::pow(10.0, info.a_norm_db / 20) : 1.0;
@@ -1258,6 +1311,7 @@ MixResult automix(MixInput &in, const MixOptions &opt) {
         }
     }
     for (long i = 0; i < n; ++i) {
+        if ((i & 16383) == 0) yieldPoint();
         double o = i / sr;
         if (o > aCut) { a.L[i] = 0; a.R[i] = 0; }
         else { a.L[i] = (float)(a.L[i] * aGain); a.R[i] = (float)(a.R[i] * aGain); }
@@ -1267,11 +1321,13 @@ MixResult automix(MixInput &in, const MixOptions &opt) {
     {
         long k0 = (long)nround(ob0 * sr), k1 = (long)nround((hand + 0.3) * sr);
         Stereo seg = stretchByMap(xb, ob0, hand + 0.3, [&](double u) { return std::max(bFrom, clk.at(clk.bSrc, u)); });
+        yieldPoint("B 变速");
         long m = std::min((long)seg.n(), k1 - k0);
         for (long i = 0; i < m && k0 + i < n; ++i) { b.L[k0 + i] = seg.L[i]; b.R[k0 + i] = seg.R[i]; }
         Stereo dry = take(xb, [&](double o) { return clk.at(clk.bSrc, o); }, n, sr);
         double bGain = opt.faithful ? std::pow(10.0, info.b_norm_db / 20) : std::pow(10.0, (info.b_norm_db - info.a_norm_db) / 20);
         for (long i = 0; i < n; ++i) {
+            if ((i & 16383) == 0) yieldPoint();
             double o = i / sr;
             double x = std::max(0.0, std::min(1.0, (o - hand) / 0.05));
             double cw = std::cos(M_PI * x / 2), sw = std::sin(M_PI * x / 2);
@@ -1285,6 +1341,7 @@ MixResult automix(MixInput &in, const MixOptions &opt) {
         }
     }
     if (recede) recedeVocal(a, sr, t0, t0 + fs, t0 + L + aTail + 1.0);
+    yieldPoint("人声后退");
     if (sparse) {
         double fsv = fs, vxv = vx;
         lowpassSweep(a, sr, [&](long i) {
@@ -1318,41 +1375,57 @@ MixResult automix(MixInput &in, const MixOptions &opt) {
         }
     }
     double dipMax = 1 - std::pow(10.0, PRESENCE_DIP_DB / 20);
-    vecd lo, hi;
+    // 低频、高频由因果滤波得到，逐样本现算（与整段滤波逐位一致）；只有中频要整段做双向带通
     for (int ch = 0; ch < 2; ++ch) {
-        const vecf &ac = ch ? a.R : a.L;
-        const vecf &bc = ch ? b.R : b.L;
-        vecd x(ac.begin(), ac.end());
-        sp.run(x.data(), x.size(), lo, hi);
+        vecf &ac = ch ? a.R : a.L;
+        vecf &bc = ch ? b.R : b.L;
         vecd oa(n);
-        for (long i = 0; i < n; ++i) {
-            double u = i / sr - t0;
-            double mid = x[i] - lo[i] - hi[i];
-            oa[i] = GaLo(u) * lo[i] + GaMid(u) * mid + GaHi(u) * hi[i];
+        {
+            Split3Stream st(sp);
+            for (long i = 0; i < n; ++i) {
+                if ((i & 16383) == 0) yieldPoint();
+                double x = ac[i], lo, hi;
+                st.step(x, lo, hi);
+                double u = i / sr - t0;
+                double mid = x - lo - hi;
+                oa[i] = GaLo(u) * lo + GaMid(u) * mid + GaHi(u) * hi;
+            }
         }
-        vecd xb2(bc.begin(), bc.end());
-        sp.run(xb2.data(), xb2.size(), lo, hi);
+        vecf().swap(ac);   // A 这一声道之后不再用，及早释放
         vecd mid(n);
-        for (long i = 0; i < n; ++i) mid[i] = xb2[i] - lo[i] - hi[i];
-        if (info.punch_g && pI1 > pI0) {
-            const vecf &kc = ch ? kick.R : kick.L;
-            for (long i = pI0; i < pI1; ++i) lo[i] += punchExtra(i / sr - t0) * kc[i - pI0];
+        {
+            Split3Stream st(sp);
+            for (long i = 0; i < n; ++i) {
+                if ((i & 16383) == 0) yieldPoint();
+                double x = bc[i], lo, hi;
+                st.step(x, lo, hi);
+                mid[i] = x - lo - hi;
+            }
         }
         vecd bp = sosfiltfilt(bpSos, mid);
+        yieldPoint("频段混合声道");
+        const vecf *kc = info.punch_g && pI1 > pI0 ? (ch ? &kick.R : &kick.L) : nullptr;
         vecf &dst = ch ? out.R : out.L;
+        Split3Stream st(sp);
         for (long i = 0; i < n; ++i) {
+            if ((i & 16383) == 0) yieldPoint();
+            double lo, hi;
+            st.step(bc[i], lo, hi);
             double u = i / sr - t0;
+            if (kc && i >= pI0 && i < pI1) lo += punchExtra(u) * (*kc)[i - pI0];
             double dip = dipMax * std::max(0.0, std::min(1.0, 1 - (u - fs) / std::max((vbT - fs) / 2, 1e-3)));
             double m2 = mid[i] - dip * bp[i];
-            double ob = GbLo(u) * lo[i] + GbMid(u) * m2 + GbHi(u) * hi[i];
+            double ob = GbLo(u) * lo + GbMid(u) * m2 + GbHi(u) * hi;
             dst[i] = (float)(oa[i] + ob);
             if (!opt.faithful) {
                 (ch ? partA.R : partA.L)[i] = (float)oa[i];
                 (ch ? partB.R : partB.L)[i] = (float)ob;
             }
         }
+        vecf().swap(bc);
     }
     limit(out, sr, opt.faithful ? nullptr : &partA, opt.faithful ? nullptr : &partB);
+    yieldPoint("限幅");
     r.clip = std::move(out);
     return r;
 }

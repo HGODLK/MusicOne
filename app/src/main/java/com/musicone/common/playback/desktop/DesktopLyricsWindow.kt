@@ -6,6 +6,8 @@ import android.graphics.PixelFormat
 import android.graphics.Rect
 import android.hardware.display.DisplayManager
 import android.hardware.input.InputManager
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
 import android.view.Display
 import android.view.Gravity
@@ -13,7 +15,10 @@ import android.view.WindowInsets
 import android.view.WindowManager
 import androidx.annotation.RequiresApi
 
-/** 只负责窗口的添加、移除、位置和触摸属性；内容由 [DesktopLyricsView] 绘制。 */
+/** 桌面歌词窗口的显示状态：显示、被应用播放页遮住（保留窗口）、没有歌曲（移除窗口）。 */
+internal enum class DesktopLyricsVisibility { SHOWN, COVERED, HIDDEN }
+
+/** 只负责窗口的添加、移除、位置和触摸属性；内容由 [DesktopLyricsRenderer] 在渲染线程绘制。 */
 @RequiresApi(31)
 internal class DesktopLyricsWindow(context: Context, togglePlay: () -> Unit) {
     // 窗口上下文能给出正确的显示区域，并随旋转、分屏更新。
@@ -42,7 +47,9 @@ internal class DesktopLyricsWindow(context: Context, togglePlay: () -> Unit) {
     private var reduceMotion = false
     private var fps = DesktopLyricsView.DESKTOP_MAX_FPS
     private var attached = false
-    private var visible = false
+    private var visibility = DesktopLyricsVisibility.HIDDEN
+    private val main = Handler(Looper.getMainLooper())
+    private val detachLater = Runnable { if (visibility == DesktopLyricsVisibility.HIDDEN) detach() }
     private val safe = Rect()
 
     val density: Float get() = windowContext.resources.displayMetrics.density
@@ -54,20 +61,41 @@ internal class DesktopLyricsWindow(context: Context, togglePlay: () -> Unit) {
         this.fps = fps
         view.applyStyle(style, reduceMotion, fps)
         relayout()
-        if (visible) attach()
+        if (visibility == DesktopLyricsVisibility.SHOWN) attach()
     }
 
     fun present(snapshot: SystemPlaybackPresentation?) {
         if (snapshot == null) view.suspendContent() else view.present(snapshot)
     }
 
-    fun setVisible(value: Boolean) {
-        if (visible == value) return
-        visible = value
-        if (value) attach() else if (attached) {
-            view.animate().cancel()
-            view.animate().alpha(0f).setDuration(180L).setInterpolator(DesktopLyricsView.EASING)
-                .withEndAction { if (!visible) detach() }.start()
+    /**
+     * 播放页遮住时立即清空画面并改为不可触摸，窗口保留，避免在入场动画中途移除窗口、退场时又重建；
+     * 没有歌曲时淡出后再移除窗口。
+     */
+    fun setVisibility(value: DesktopLyricsVisibility) {
+        if (visibility == value) return
+        val previous = visibility
+        visibility = value
+        main.removeCallbacks(detachLater)
+        when (value) {
+            DesktopLyricsVisibility.SHOWN -> {
+                if (attached) {
+                    measure()
+                    commit()
+                }
+                attach()
+            }
+            DesktopLyricsVisibility.COVERED -> if (attached) {
+                view.hideNow()
+                measure()
+                commit()
+            }
+            DesktopLyricsVisibility.HIDDEN -> if (attached) {
+                if (previous == DesktopLyricsVisibility.COVERED) detach() else {
+                    view.fadeOut()
+                    main.postDelayed(detachLater, DesktopLyricsRenderer.HIDE_MS + DETACH_MARGIN_MS)
+                }
+            }
         }
     }
 
@@ -75,7 +103,6 @@ internal class DesktopLyricsWindow(context: Context, togglePlay: () -> Unit) {
         if (style == null) return
         if (!attached) {
             measure()
-            view.alpha = 0f
             try {
                 manager.addView(view, params)
                 attached = true
@@ -85,8 +112,7 @@ internal class DesktopLyricsWindow(context: Context, togglePlay: () -> Unit) {
                 return
             }
         }
-        view.animate().cancel()
-        view.animate().alpha(1f).setDuration(220L).setInterpolator(DesktopLyricsView.EASING).start()
+        view.show()
     }
 
     private fun detach() {
@@ -97,10 +123,10 @@ internal class DesktopLyricsWindow(context: Context, togglePlay: () -> Unit) {
     }
 
     fun dismiss() {
-        visible = false
-        view.animate().cancel()
+        visibility = DesktopLyricsVisibility.HIDDEN
+        main.removeCallbacks(detachLater)
         detach()
-        view.clear()
+        view.release()
     }
 
     private fun relayout() {
@@ -132,8 +158,14 @@ internal class DesktopLyricsWindow(context: Context, togglePlay: () -> Unit) {
         params.height = view.desiredHeight(value)
         params.x = desktopLyricsOrigin(config.fractionX, safe.left, safe.right, params.width)
         params.y = desktopLyricsOrigin(config.fractionY, safe.top, safe.bottom, params.height)
-        params.flags = if (config.locked) BASE_FLAGS or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE else BASE_FLAGS
-        params.alpha = if (config.locked) passThroughAlpha else 1f
+        // 被播放页遮住时窗口透明且不接收触摸，系统合成直接跳过它。
+        val covered = visibility == DesktopLyricsVisibility.COVERED
+        params.flags = if (config.locked || covered) BASE_FLAGS or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE else BASE_FLAGS
+        params.alpha = when {
+            covered -> 0f
+            config.locked -> passThroughAlpha
+            else -> 1f
+        }
     }
 
     private val availableDp: Float get() = safe.width() / density
@@ -175,6 +207,8 @@ internal class DesktopLyricsWindow(context: Context, togglePlay: () -> Unit) {
 
     private companion object {
         const val TAG = "MusicOneDesktopLyrics"
+        // 移除窗口稍晚于淡出结束，留出最后一帧提交的时间。
+        const val DETACH_MARGIN_MS = 40L
         const val BASE_FLAGS = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
             WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED
     }

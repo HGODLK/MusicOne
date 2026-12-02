@@ -7,7 +7,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class PlayerAtmosphereFrameClockTest {
-    @Test fun flowStaysAtEightAndCrossfadeFollowsTheGlobalSetting() = runBlocking {
+    @Test fun flowStaysAtEightAndCrossfadeFollowsTheGlobalSettingCappedAtTransitionMax() = runBlocking {
         for (rate in AnimationFrameRate.entries) {
             val upstream = BroadcastFrameClock()
             val clock = PlayerAtmosphereFrameClock(upstream) { rate }
@@ -26,7 +26,8 @@ class PlayerAtmosphereFrameClockTest {
             frames.clear()
             val blend = launch(start = CoroutineStart.UNDISPATCHED) { clock.crossfade { awaitCancellation() } }
             second(120)
-            assertEquals(if (rate.fps > 0) rate.fps else 120, frames.size)
+            // 换色期间跟随全局设置，但最高 TRANSITION_MAX_FPS；不限帧时同样按上限
+            assertEquals(if (rate.fps > 0) minOf(rate.fps, TRANSITION_MAX_FPS) else TRANSITION_MAX_FPS, frames.size)
             blend.cancelAndJoin()
             frames.clear()
             second(240)
@@ -53,7 +54,8 @@ class PlayerAtmosphereFrameClockTest {
             }
         }
         second(0)
-        assertEquals(120, frames)
+        // 全局 120 帧时换色仍被限到 TRANSITION_MAX_FPS
+        assertEquals(TRANSITION_MAX_FPS, frames)
         rate = AnimationFrameRate.FPS_30
         second(120)
         assertEquals(30, frames)

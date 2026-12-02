@@ -8,12 +8,30 @@
 
 #include "am_mix.h"
 #include "am_store.h"
+#include "am_thread.h"
+#include "am_yield.h"
 
 #include <cstring>
 
 using namespace automix;
 
 namespace {
+
+/** 混音检查点回调到 Java 钩子；钩子返回 false 时提前退出后台模式。 */
+struct JavaYield {
+    JNIEnv *env;
+    jobject hook;
+    jmethodID method;
+    BackgroundThreadScope *background;
+    bool hurried = false;
+};
+
+void onJavaYield(void *ctx, const char *) {
+    auto *y = static_cast<JavaYield *>(ctx);
+    jboolean stay = y->env->CallBooleanMethod(y->hook, y->method);
+    if (y->env->ExceptionCheck()) { y->env->ExceptionClear(); return; }
+    if (!stay && y->background->active()) { y->background->restore(); y->hurried = true; }
+}
 
 jfloatArray toInterleaved(JNIEnv *env, const Stereo &s) {
     jfloatArray out = env->NewFloatArray((jsize)(s.n() * 2));
@@ -132,7 +150,17 @@ extern "C" JNIEXPORT jobject JNICALL
 Java_com_musicone_nativeaudio_automix_AutoMixNative_nativeMix(
         JNIEnv *env, jobject, jlong aStore, jlong aTotal, jlong bStore, jlong bTotal,
         jfloatArray embA, jint framesA, jfloatArray embB, jint framesB, jbyteArray head, jint outRate,
-        jobject result) {
+        jobject hook, jboolean background, jobject result) {
+    // 整段（含最后的重采样）都在后台模式与检查点作用域内
+    BackgroundThreadScope bg(background == JNI_TRUE);
+    JavaYield javaYield{env, hook, nullptr, &bg};
+    MixYield yield;
+    if (hook) {
+        javaYield.method = env->GetMethodID(env->GetObjectClass(hook), "checkpoint", "()Z");
+        if (javaYield.method) { yield.fn = onJavaYield; yield.ctx = &javaYield; }
+        else env->ExceptionClear();
+    }
+    MixYieldScope yieldScope(&yield);
     VoxHead voxHead;
     {
         jsize n = env->GetArrayLength(head);
@@ -166,7 +194,7 @@ Java_com_musicone_nativeaudio_automix_AutoMixNative_nativeMix(
     opt.render = true;
     opt.faithful = false;
     MixResult r = automix::automix(in, opt);
-    std::string log;
+    std::string log = bg.note() + (javaYield.hurried ? "（临近切入点，中途恢复全速）" : "") + "\n";
     for (auto &l : r.log) { log += l; log += '\n'; }
     __android_log_print(ANDROID_LOG_INFO, "MusicOneAutoMix", "%s", log.c_str());
 

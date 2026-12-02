@@ -19,7 +19,7 @@ private data class ArtworkAtmospherePalette(
     val colors: IntArray,
 )
 
-/** 单通道混合九个采样色，切歌期间不再同时绘制两套全屏色场；换色沿屏幕视觉纵向错开扫动。 */
+/** 单通道混合十六个采样色，切歌期间不再同时绘制两套全屏色场；换色沿屏幕视觉纵向错开扫动。 */
 @Composable
 internal fun ArtworkAtmosphereTransition(
     frame: PlayerArtworkFrame,
@@ -31,9 +31,8 @@ internal fun ArtworkAtmosphereTransition(
     val palette = remember(frame) {
         ArtworkAtmospherePalette(
             frame.identity,
-            ArtworkColorFieldRepository.peek(frame.identity)
-                ?: ArtworkColorFieldRepository.prepare(frame.identity, frame.bitmap)
-                ?: ArtworkColorSampler.placeholder(frame.identity),
+            // 背景用亮度收敛后的色场，避免个别极端色团在整体中显得突兀。
+            ArtworkAtmosphereFieldRepository.resolve(frame.identity, frame.bitmap),
         )
     }
     val latest by rememberUpdatedState(palette)

@@ -24,7 +24,8 @@ internal data class CurrentTrackTheme(val identity: TrackThemeIdentity? = null, 
 internal fun TrackThemeIdentity?.sharesThemeOwner(other: TrackThemeIdentity?): Boolean =
     this != null && other != null && sourceId == other.sourceId
 
-internal val LocalCurrentTrackTheme = staticCompositionLocalOf { CurrentTrackTheme() }
+// 每次换歌都会换值，只有当前曲目标记两处读取；用可追踪的局部值，避免静态值一变整棵界面（含被播放页盖住的底页）全部重组。
+internal val LocalCurrentTrackTheme = compositionLocalOf { CurrentTrackTheme() }
 
 /** 只对当前播放曲目解析一次主题色，列表和队列直接复用结果，避免重复调用音源扩展。 */
 @Composable

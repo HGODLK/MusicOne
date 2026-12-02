@@ -20,8 +20,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalDensity
 import kotlin.math.abs
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.input.pointer.util.VelocityTracker
@@ -121,7 +119,7 @@ internal fun rememberRootPageEdgeHandoff(navigation: RootPageNavigation, enabled
 internal fun Modifier.rootPageEdgeSwipe(state: ScrollableState): Modifier {
     val handoff = LocalRootPageEdgeHandoff.current ?: return this
     // 根分页器铺满窗口宽度，货架自身可能更窄，跟手比例按窗口宽度算。
-    val windowWidth = with(LocalDensity.current) { LocalConfiguration.current.screenWidthDp.dp.toPx() }
+    val windowWidth = windowWidthPx()
     val width by rememberUpdatedState(windowWidth)
     // 货架随根页面一起平移，本地坐标里手指位移会被抵消；拖动阶段一律换算到窗口坐标。
     val coordinates = remember { arrayOfNulls<LayoutCoordinates>(1) }

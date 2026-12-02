@@ -19,9 +19,23 @@ internal fun kugouPlaybackApiError(response: JSONObject, message: String): Platf
     val data = response.optJSONObject("data")
     val code = response.optInt("error_code", response.optInt("errcode",
         data?.let { it.optInt("error_code", it.optInt("errcode", 0)) } ?: 0)).takeIf { it != 0 }
-    if (code in setOf(301, 401, 403, 429, 20_028, 34_351)) {
-        return KugouPlaybackBlocked(if (code == 20_028 || code == 34_351)
-            "酷狗音乐需要账号安全验证，请在官方客户端完成后重试" else "酷狗音乐请求受限，请检查登录状态后重试", code)
+    if (code in KUGOU_AUTH_EXPIRED_CODES) {
+        return KugouPlaybackBlocked(
+            message = "酷狗音乐登录状态已失效（$code），请重新登录",
+            code = code,
+            sessionExpired = true,
+        )
+    }
+    if (code in setOf(403, 429, 20_028, 34_351)) {
+        return KugouPlaybackBlocked(
+            message = if (code == 20_028 || code == 34_351) {
+                "酷狗音乐需要账号安全验证，请在官方客户端完成后重试"
+            } else {
+                "酷狗音乐请求受限，请稍后重试"
+            },
+            code = code,
+            sessionExpired = false,
+        )
     }
     if (response.optInt("status", -1) == 3 && code == null) return TrackUnavailableException("歌曲暂无版权")
     return KugouPlaybackFailure(KugouPlaybackFailureReason.SERVER_NO_URL,
@@ -33,7 +47,14 @@ internal enum class KugouPlaybackFailureReason { SERVER_NO_URL, URL_REJECTED, QU
 internal class KugouPlaybackFailure(val reason: KugouPlaybackFailureReason, message: String, code: Int? = null) :
     PlatformApiException(message, code)
 
-internal class KugouPlaybackBlocked(message: String, code: Int?) : PlatformApiException(message, code)
+internal class KugouPlaybackBlocked(
+    message: String,
+    code: Int?,
+    val sessionExpired: Boolean = false,
+) : PlatformApiException(message, code)
+
+/** 仅服务端明确返回的登录失效码才触发续期或过期状态，风控与限流不计入。 */
+internal val KUGOU_AUTH_EXPIRED_CODES = setOf(301, 401, 20_017, 20_018, 35_005)
 
 internal fun kugouPreferredPlaybackFailure(previous: Exception?, current: Exception): Exception =
     // 备用接口只返回“没地址”时，保留前面主接口给出的更具体错误原因

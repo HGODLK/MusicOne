@@ -4,12 +4,14 @@ import com.musicone.source.sdk.*
 import com.musicone.source.subsonic.internal.*
 
 /**
- * 优先用 OpenSubsonic 的 getLyricsBySongId（带时间轴、可含多语言）；
+ * 优先用 OpenSubsonic 的 getLyricsBySongId（带时间轴、可含多语言）；服务器支持 songLyrics v2
+ * 且设置里没关掉逐字时带 enhanced=true，拿逐字时间与翻译／读音分轨。
  * 不支持时退回旧接口 getLyrics，文本是 LRC 才使用，纯文本不伪造同步。
  */
 internal class SubsonicLyricService(
     private val requests: SubsonicRequests,
     private val client: SubsonicClient,
+    private val settings: SubsonicSettingsStore,
 ) : SourceLyricProvider {
     override val parserVersion = SUBSONIC_LYRIC_PARSER_VERSION
 
@@ -28,7 +30,8 @@ internal class SubsonicLyricService(
 
     private fun structuredLyrics(server: SubsonicServer, songId: String): List<ParsedLyricLine>? {
         if (!server.supportsStructuredLyrics) return null
-        return try { parseStructuredLyrics(client.get(server, "getLyricsBySongId", listOf("id" to songId))) }
+        val parameters = listOf("id" to songId) + if (server.supportsWordLyrics && settings.wordLyrics) listOf("enhanced" to "true") else emptyList()
+        return try { parseStructuredLyrics(client.get(server, "getLyricsBySongId", parameters)) }
         catch (error: SubsonicApiException) { if (error.code == 40) throw error else null }
     }
 

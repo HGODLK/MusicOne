@@ -2,10 +2,10 @@ package com.musicone
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -70,9 +70,10 @@ internal fun PlayerQueueSelectionBar(selection: PlaylistMultiSelection, queue: L
     onRemove: (List<MusicTrack>) -> Unit) {
     val menu = LocalMainSourcePlaylistSongMenu.current
     var anchor by remember { mutableStateOf(Rect.Zero) }
+    // 占位高度与底栏同步展开、收起（与歌单页多选栏同一写法），列表随之收短，不会先空出一截
     AnimatedVisibility(selection.active,
-        enter = slideInVertically(musicMotion(260)) { it } + fadeIn(musicMotion(200)),
-        exit = slideOutVertically(musicMotion(200)) { it } + fadeOut(musicMotion(160))) {
+        enter = expandVertically(musicMotion(260), expandFrom = Alignment.Top) + fadeIn(musicMotion(200)),
+        exit = shrinkVertically(musicMotion(200), shrinkTowards = Alignment.Top) + fadeOut(musicMotion(160))) {
         val selected = queue.filter { selection.key(it) in selection.ids }
         val enabled = selected.isNotEmpty() && menu?.busy != true
         Row(Modifier.fillMaxWidth().background(Color(0xFF2D3034)).padding(horizontal = 12.dp, vertical = 6.dp),

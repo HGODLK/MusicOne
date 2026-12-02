@@ -110,6 +110,21 @@ class QqPlaylistPagingTest {
         assertNull(data.parseQqPlaylistTrackPage(shell, false, 1_500).next)
     }
 
+    @Test fun emptiedPlaylistWithoutSonglistReadsAsEmptyButMalformedPagesStillFail() {
+        val empty = { JSONObject().put("dirinfo", JSONObject().put("title", "我喜欢")).put("total_song_num", 0) }
+        listOf(empty(), empty().put("songlist", JSONObject.NULL)).forEach { data ->
+            val page = data.parseQqPlaylistTrackPage(shell, false, 0)
+            assertTrue(page.playlist.tracks.isEmpty())
+            assertEquals(0, page.playlist.count)
+            assertNull(page.next)
+        }
+        // 总数非 0、续页或 songlist 格式异常时仍要报错，不能把残缺响应当成空歌单
+        listOf(empty().put("total_song_num", 3) to 0, empty() to 100, empty().put("songlist", "invalid") to 0)
+            .forEach { (data, offset) ->
+                assertThrows(PlatformApiException::class.java) { data.parseQqPlaylistTrackPage(shell, false, offset) }
+            }
+    }
+
     @Test fun favoritesReadAll1462SongsAndKeepBothMidAndNumericIdentities() {
         val offsets = mutableListOf<Int>()
         val total = 1_462

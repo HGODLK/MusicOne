@@ -24,10 +24,13 @@ internal data class CacheUsage(val ordinary: Long = 0, val protected: Long = 0, 
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 internal class MusicDiskCache private constructor(private val context: Context) {
     private val preferences = context.getSharedPreferences("music_cache", Context.MODE_PRIVATE)
-    private val index = MusicCacheIndex(context.getSharedPreferences("music_cache_resources", Context.MODE_PRIVATE))
+    private val worker = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    // 索引改动合并约半秒再整份写一次；批量清理结束时仍立即落盘
+    private val index: MusicCacheIndex = MusicCacheIndex(context.getSharedPreferences("music_cache_resources", Context.MODE_PRIVATE)) {
+        worker.launch { delay(INDEX_FLUSH_DELAY_MS); synchronized(this@MusicDiskCache) { this@MusicDiskCache.index.flush() } }
+    }
     private val root = File(context.filesDir, "managed_cache").apply { mkdirs() }
     private val auxiliary = File(root, "images_and_feed").apply { mkdirs() }
-    private val worker = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val refreshNotifications = CacheRefreshNotifications()
     // audioRevision 实际包含图片等所有缓存变动，供管理页刷新总占用。
     val audioRevision = refreshNotifications.cacheRevision
@@ -65,7 +68,9 @@ internal class MusicDiskCache private constructor(private val context: Context) 
                     if (atomic.compareAndSet(current, next)) break
                 }
             }
-            audioChanged()
+            // 每写完一个分片只通知占用变化；离线可播只在整首写完（finishWrite／读完关流）时才会变，
+            // 不能每个分片都触发一次离线索引整库重扫（下载一首 FLAC 会连续扫几十次）。
+            cacheChanged()
         }
         override fun onSpanRemoved(cache: Cache, span: CacheSpan) {
             audioBytes[span.key]?.addAndGet(-span.length)
@@ -257,6 +262,19 @@ internal class MusicDiskCache private constructor(private val context: Context) 
         audioChanged()
     }
 
+    /**
+     * 播放卡住恢复前丢弃这首歌可能已写坏的缓存（调用方先停掉播放器，在 IO 线程调用）：
+     * 撤下“正在播放”的占用后安排删除，读取方关流时由释放回调删掉；最多等 [waitMs]，
+     * 等不到就留到之后释放时再删，期间这首不再写入新缓存。
+     */
+    suspend fun discardForRecovery(key: String, waitMs: Long = 2_000L) {
+        if (activeKey == key) activeKey = null
+        removeAudio(key)
+        withTimeoutOrNull(waitMs) {
+            while (synchronized(this@MusicDiskCache) { key in pendingClear || key in removing }) delay(50)
+        }
+    }
+
     @Synchronized fun usage(): CacheUsage {
         val entries = resources()
         val protected = protectedCacheKeys(entries, limits.value)
@@ -366,7 +384,7 @@ internal class MusicDiskCache private constructor(private val context: Context) 
         }
         val files = files().map { file -> CacheResource("file:${file.name}", file.length(),
             index.auxiliaryOrder("file:${file.name}", file.lastModified() * 1_000)) }
-        index.flush()
+        index.flushSoon()
         return audioEntries + files
     }
 
@@ -405,7 +423,7 @@ internal class MusicDiskCache private constructor(private val context: Context) 
             temporary.writeBytes(bytes)
             if (temporary.renameTo(target)) auxiliaryBytes += bytes.size - oldSize else temporary.delete()
             index.auxiliaryOrder(resource)
-            index.flush()
+            index.flushSoon()
         }
         cacheChanged()
     }
@@ -447,6 +465,7 @@ internal class MusicDiskCache private constructor(private val context: Context) 
     }
 
     companion object {
+        private const val INDEX_FLUSH_DELAY_MS = 500L
         @Volatile private var instance: MusicDiskCache? = null
         fun get(context: Context): MusicDiskCache = instance ?: synchronized(this) {
             instance ?: MusicDiskCache(context.applicationContext).also { instance = it }

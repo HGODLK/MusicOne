@@ -55,8 +55,9 @@ internal fun rememberSourcePlayerAudioInfo(): State<SourcePlayerAudioInfo?> {
     val system by PlaybackOutputStatus.system.collectAsState()
     val lg by PlaybackOutputStatus.lg.collectAsState()
     val usb by UsbAudioOutputStatus.current.collectAsState()
-    val output = remember(system, lg, usb) {
-        playbackOutputDescription(system, lg, usb).takeIf { it != "等待播放" }
+    val effects = rememberAudioEffectProcessing()
+    val output = remember(system, lg, usb, effects) {
+        playbackOutputDescription(system, lg, usb).takeIf { it != "等待播放" }?.let { withAudioEffectNote(it, effects) }
     }
     return rememberUpdatedState(remember(audio, output) { sourcePlayerAudioInfo(audio, output) })
 }

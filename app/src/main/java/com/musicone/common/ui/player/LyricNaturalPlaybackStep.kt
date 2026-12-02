@@ -12,7 +12,12 @@ internal fun lyricNaturalStepTravel(layout: LazyListLayoutInfo, target: Int): Fl
 }
 
 internal suspend fun runLyricNaturalListStep(pane: LyricWindowPane, current: Int,
-    entrance: LyricEntrancePlaybackScroll? = null, stillFollowing: () -> Boolean) {
+    entrance: LyricEntrancePlaybackScroll? = null, stillFollowing: () -> Boolean) =
+    MusicOneDiagnostics.during(DiagFlag.LYRIC_STEP) { lyricNaturalListStep(pane, current, entrance, stillFollowing) }
+
+private suspend fun lyricNaturalListStep(pane: LyricWindowPane, current: Int,
+    entrance: LyricEntrancePlaybackScroll?, stillFollowing: () -> Boolean) {
+    MusicOneDiagnostics.event("歌词") { "切句 → 第 $current 句${if (entrance != null) "（入场中）" else ""}" }
     val list = pane.listState
     val lease = pane.listHost.scrollLease()
     val canScroll = { lease() && (entrance == null || entrance.canScroll()) }
@@ -50,7 +55,8 @@ internal suspend fun runLyricNaturalPlaybackStep(
     stillFollowing: () -> Boolean,
     canScroll: () -> Boolean = { true },
     scroll: suspend (suspend ((Float) -> Float) -> Unit) -> Unit,
-) {
+) = MusicOneDiagnostics.during(DiagFlag.LYRIC_STEP) {
+    MusicOneDiagnostics.event("歌词") { "跨句跟随 → 第 $current 句" }
     scroll { scrollBy ->
         try {
             if (motion.move(current, visibleIndices, travel, scrollBy, canScroll)) motion.completeStep(current)

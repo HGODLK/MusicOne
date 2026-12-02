@@ -30,7 +30,11 @@ internal class PlaybackTicketTracker(
 
     @Volatile private var active: ActiveTicket? = null
 
-    fun record(generation: Long, track: MusicTrack, source: PlaybackSource?) {
+    /**
+     * [ageUnknown] 表示这条地址不是刚换的票、也查不到它的真实到期时间（如重新接上一个早已在跑的播放器），
+     * 此时不能当成从现在起的新票，按已到期记，下次回前台或点播放时重新换票。
+     */
+    fun record(generation: Long, track: MusicTrack, source: PlaybackSource?, ageUnknown: Boolean = false) {
         val url = source?.url?.takeIf(String::isNotBlank) ?: track.previewUrl
         if (track.source == MusicSource.LOCAL || url.isBlank() || offlinePlaybackKey(url) != null) {
             active = null
@@ -38,7 +42,7 @@ internal class PlaybackTicketTracker(
         }
         val now = nowMs()
         val validForMs = source?.expiresAtEpochMs?.let { (it - wallClockMs()).coerceAtLeast(0L) }
-            ?: ttlMs(track.source).coerceAtLeast(0L)
+            ?: if (ageUnknown) 0L else ttlMs(track.source).coerceAtLeast(0L)
         val expiresAt = if (now > Long.MAX_VALUE - validForMs) Long.MAX_VALUE else now + validForMs
         active = ActiveTicket(generation, track.id, track.source, url, now, expiresAt)
     }

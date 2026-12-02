@@ -12,7 +12,8 @@ internal class KugouSourceDiscovery(
     private val dailyClient: KugouDailyClient = KugouDailyClient(),
     private val recentClient: KugouRecentClient = KugouRecentClient(),
     private val reporter: KugouRecentReporter = KugouRecentReporter(),
-    private val recentChanged: (String) -> Unit = {},
+    private val similarClient: KugouSimilarClient = KugouSimilarClient(),
+    private val recentChanged: (String, SourceTrackDetails?) -> Unit = { _, _ -> },
 ) : SourceDiscovery, SourceDailyRecommendations, SourceHomeSectionPresentation, SourceMySectionPresentation {
     override val showRecentInMy = false
     override val supportsRecent = true
@@ -29,10 +30,12 @@ internal class KugouSourceDiscovery(
                 vip).asKugouHomeBatch()
             currentCoroutineContext().ensureActive()
             owner.check(session)
-            val recommendations = if (cursor.page == 1) client.recommendations(session.cookie, vip) else null
+            val recommendationShelves = if (cursor.page == 1) {
+                client.recommendationShelves(session.cookie, vip, KUGOU_HOME_OFFICIAL_SHELF_LIMIT)
+            } else emptyList()
             currentCoroutineContext().ensureActive()
             owner.check(session)
-            SourcePage(playlists.homeSections(account?.userId, { remember(it, session) }, recommendations), null)
+            SourcePage(playlists.homeSections(account?.userId, { remember(it, session) }, recommendationShelves), null)
         }
     }
 
@@ -46,14 +49,36 @@ internal class KugouSourceDiscovery(
         }
     }
 
+    override suspend fun similar(track: SourceTrackDetails, request: SourceCursorRequest): SourcePage<SourceTrackDetails> {
+        val owner = state()
+        return owner.request { session ->
+            val account = owner.account()
+            val vip = owner.verifiedVipAccess(session)
+            val items = similarClient.similarTracks(
+                seed = KugouSourceMapping.track(track),
+                cookie = session.cookie,
+                vip = vip,
+                count = request.limit.coerceAtLeast(1),
+            ).map { KugouSourceMapping.track(it, account?.userId) }
+            SourcePage(items, null)
+        }
+    }
+
+    override suspend fun similarSection(track: SourceTrackDetails, request: SourceCursorRequest): SourceHomeSection {
+        val page = similar(track, request)
+        return SourceHomeSection("similar:${track.stableId}", kugouSimilarShelfTitle(track), page.items)
+    }
+
     override suspend fun reportPlayed(track: SourceTrackDetails, playedMs: Long) {
         if (playedMs <= 0) return
         val owner = state()
         owner.request { session ->
             owner.check(session)
-            reporter.report(track, session.cookie)
+            reporter.report(track, session.cookie) { target, cookie ->
+                owner.api.resolveMixSongId(KugouSourceMapping.track(target), cookie)
+            }
             owner.check(session)
-            recentChanged(session.cookie.requiredKugouSession().userId)
+            recentChanged(session.cookie.requiredKugouSession().userId, track)
         }
     }
 
@@ -69,8 +94,10 @@ internal class KugouSourceDiscovery(
         return SourcePage(recentSnapshot().tracks, null)
     }
 
-    override fun homePresentation(section: SourceHomeSection) = SourceHomePresentation(section.id,
-        recommendation = section.id == "kugou.personal-recommendations")
+    override fun homePresentation(section: SourceHomeSection) = SourceHomePresentation(
+        section.id,
+        recommendation = isKugouHomeRecommendationSection(section),
+    )
 }
 
 internal data class KugouHomeCursor(val page: Int, val pageSize: Int, val account: String) {

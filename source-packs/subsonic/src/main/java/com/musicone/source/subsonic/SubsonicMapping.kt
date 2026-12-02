@@ -28,7 +28,7 @@ private fun collectionStableId(serverKey: String, kind: SubsonicCollectionKind, 
 /** 封面统一用 600px；token 与 salt 固定在账号里，同一封面的地址保持不变，便于图片缓存。 */
 internal class SubsonicArtworkUrls(private val client: SubsonicClient) {
     fun cover(server: SubsonicServer, coverArt: String): String? =
-        coverArt.takeIf(String::isNotBlank)?.let { client.url(server, "getCoverArt", listOf("id" to it, "size" to "600")) }
+        coverArt.takeIf(String::isNotBlank)?.let { client.coverUrl(server, listOf("id" to it, "size" to "600")) }
 }
 
 /** 封面带主题色渐变和首字兜底，没有封面或加载失败时仍有可辨认的占位。 */

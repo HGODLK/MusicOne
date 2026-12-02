@@ -1,12 +1,12 @@
 package com.musicone
 
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.withFrameNanos
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.delay
 
-/** 背景九色场的错开量占过渡窗口的比例；原切歌是 137ms / 900ms，长窗口按比例放大。 */
+/** 背景十六色场的错开量占过渡窗口的比例；原切歌是 137ms / 900ms，长窗口按比例放大。 */
 internal const val AUTOMIX_ATMOSPHERE_STAGGER_FRACTION = .15f
 
 private const val AUTOMIX_PAUSED_POLL_MS = 100L
@@ -19,7 +19,8 @@ internal fun MusicTrack.sameAutoMixEntry(other: MusicTrack): Boolean = id == oth
  */
 @Composable
 internal fun autoMixArtworkTrack(track: MusicTrack): MusicTrack {
-    val active by AutoMixSession.active.collectAsState()
+    // 与 visualTrack 一致随前台生命周期收集，避免后台自然过渡起止时在旧歌曲上空跑目标切换
+    val active by AutoMixSession.active.collectAsStateWithLifecycle()
     val plan = active?.plan ?: return track
     return if (track.sameAutoMixEntry(plan.from)) plan.to else track
 }
@@ -43,10 +44,10 @@ internal fun autoMixInitialArtworkBlend(frame: PlayerArtworkFrame): List<Artwork
     return listOf(ArtworkBlendSnapshot(fromFrame, 1f - progress), ArtworkBlendSnapshot(frame, progress))
 }
 
-/** 途中才挂载的背景从上一首的九色场出发，按当前进度直接画出。 */
+/** 途中才挂载的背景从上一首的十六色场出发，按当前进度直接画出。 */
 internal fun autoMixInitialAtmosphereSweep(identity: ArtworkIdentity, colors: IntArray): AtmosphereSweep? {
     val drive = autoMixVisualDriveFor(identity) ?: return null
-    val fromColors = ArtworkColorFieldRepository.peek(drive.transition.plan.from.artworkIdentity()) ?: return null
+    val fromColors = ArtworkAtmosphereFieldRepository.peek(drive.transition.plan.from.artworkIdentity()) ?: return null
     val base = averageArtworkColor(fromColors)
     return AtmosphereSweep(fromColors, base, base, colors, TrackTransitionDirection.NEXT, settled = false,
         drive = drive, resumeFromStart = false)

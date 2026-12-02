@@ -46,6 +46,9 @@ internal class SubsonicLoginPage(
         var address by remember { mutableStateOf("") }
         var username by remember { mutableStateOf("") }
         var password by remember { mutableStateOf("") }
+        var advanced by remember { mutableStateOf(false) }
+        var alternate by remember { mutableStateOf("") }
+        var headers by remember { mutableStateOf("") }
         var working by remember { mutableStateOf(false) }
         var message by remember { mutableStateOf<String?>(null) }
         fun reload() { servers = auth.servers(); currentKey = auth.current()?.key; if (servers.isEmpty()) managing = false }
@@ -91,6 +94,18 @@ internal class SubsonicLoginPage(
                                 enabled = !working, label = { Text("密码") }, singleLine = true,
                                 visualTransformation = PasswordVisualTransformation(),
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))
+                            // 反向代理鉴权和内外网地址在登录前就可能需要，收在“高级选项”里，平时不占位置。
+                            PageButton(ui, if (advanced) "收起高级选项" else "高级选项：备用地址、请求头", primary = false, enabled = !working) {
+                                advanced = !advanced
+                            }
+                            AnimatedVisibility(advanced, enter = fadeIn(motion()) + expandVertically(motion()),
+                                exit = fadeOut(motion()) + shrinkVertically(motion())) {
+                                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                    PageField(ui, "备用地址（可选），例如外网域名", alternate, !working) { alternate = it; message = null }
+                                    OutlinedTextField(headers, { headers = it; message = null }, Modifier.fillMaxWidth(), enabled = !working,
+                                        label = { Text("自定义请求头（可选），每行一个“名称: 值”") }, minLines = 2)
+                                }
+                            }
                         }
                     }
                     message?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
@@ -99,8 +114,8 @@ internal class SubsonicLoginPage(
                         working = true; message = null
                         scope.launch {
                             try {
-                                auth.connect(address, username, password)
-                                password = ""; address = ""; username = ""
+                                auth.connect(address, username, password, alternate, headers)
+                                password = ""; address = ""; username = ""; alternate = ""; headers = ""; advanced = false
                                 reload()
                                 auth.loginCompleted()
                             } catch (cancelled: CancellationException) { throw cancelled }
@@ -108,7 +123,7 @@ internal class SubsonicLoginPage(
                             finally { working = false }
                         }
                     }
-                    Text("密码只用于生成登录令牌，仅当服务器不支持令牌登录时才会保存。局域网 http 地址可直接使用；暂不支持自签名 https 证书。",
+                    Text("密码只用于生成登录令牌，仅当服务器不支持令牌登录时才会保存。局域网 http 地址可直接使用；自签名 https 证书需先在系统设置中安装为用户证书。",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
@@ -131,7 +146,7 @@ internal class SubsonicLoginPage(
 }
 
 @Composable
-private fun PageGroup(ui: SourceComponentScope?, title: String, content: @Composable () -> Unit) {
+internal fun PageGroup(ui: SourceComponentScope?, title: String, content: @Composable () -> Unit) {
     if (ui != null) ui.SettingsGroup(title) { content() }
     else Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(title, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
@@ -147,14 +162,14 @@ private fun ServerRow(ui: SourceComponentScope?, title: String, subtitle: String
 }
 
 @Composable
-private fun PageButton(ui: SourceComponentScope?, title: String, primary: Boolean, enabled: Boolean, onClick: () -> Unit) {
+internal fun PageButton(ui: SourceComponentScope?, title: String, primary: Boolean, enabled: Boolean, onClick: () -> Unit) {
     if (ui != null) ui.ActionButton(title, enabled, primary, Modifier.fillMaxWidth(), onClick)
     else if (primary) Button(onClick, Modifier.fillMaxWidth(), enabled) { Text(title) }
     else OutlinedButton(onClick, Modifier.fillMaxWidth(), enabled) { Text(title) }
 }
 
 @Composable
-private fun PageField(ui: SourceComponentScope?, label: String, value: String, enabled: Boolean, onChange: (String) -> Unit) {
+internal fun PageField(ui: SourceComponentScope?, label: String, value: String, enabled: Boolean, onChange: (String) -> Unit) {
     if (ui != null) ui.FormField(label, value, enabled, onChange)
     else OutlinedTextField(value, onChange, Modifier.fillMaxWidth(), enabled = enabled, label = { Text(label) }, singleLine = true)
 }
