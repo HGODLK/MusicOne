@@ -55,6 +55,7 @@ add_library(musicone-automix SHARED
     automix/am_stretch.cpp
     automix/am_mix.cpp
     automix/am_store.cpp
+    automix/am_thread.cpp
     automix/am_jni.cpp
 )
 target_include_directories(musicone-automix PRIVATE

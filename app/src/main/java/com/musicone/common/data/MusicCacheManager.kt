@@ -93,7 +93,8 @@ internal class MusicCacheManager private constructor(private val context: Contex
         scope.launch { previewRevision.debounce(250).collect {
             if (it > 0) { directory.save(mutable.value.playlists); refreshStatuses() }
         } }
-        scope.launch { disk.audioRevision.debounce(250).collect { refreshStatuses() } }
+        // 慢速下载时分片间隔可能超过防抖时长，再限一次频率，避免每个分片都重算全部歌单状态
+        scope.launch { disk.audioRevision.debounce(250).throttleLatest(1_000).collect { refreshStatuses() } }
         scope.launch { MusicLibraryStore.get(context).state.collect { library ->
             mutable.update { old -> old.copy(playlists = replaceCacheProviderPlaylists(old.playlists, MusicSource.LOCAL, library.playlists)) }
             refreshStatuses()

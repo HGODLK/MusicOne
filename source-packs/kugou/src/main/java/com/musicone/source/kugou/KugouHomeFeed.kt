@@ -14,17 +14,28 @@ internal fun KugouHomePlaylistPage.asKugouHomeBatch(): KugouHomePlaylistPage {
     return copy(playlists = selected, nextPage = null, metadata = metadata.filterKeys { it in ids })
 }
 
-/** 把首页推荐数据拆成单曲推荐货架和推荐歌单卡片两组分区。 */
+/** 把首页推荐数据拆成多组单曲推荐货架和推荐歌单卡片两类分区。 */
 internal fun KugouHomePlaylistPage.homeSections(
     account: String?,
     remember: (MusicPlaylist) -> MusicPlaylist,
     recommendations: KugouHomeRecommendations? = null,
+): List<SourceHomeSection> = homeSections(account, remember, listOfNotNull(recommendations))
+
+internal fun KugouHomePlaylistPage.homeSections(
+    account: String?,
+    remember: (MusicPlaylist) -> MusicPlaylist,
+    recommendationShelves: List<KugouHomeRecommendations>,
 ): List<SourceHomeSection> = buildList {
-    if (recommendations != null && recommendations.tracks.isNotEmpty()) {
-        add(SourceHomeSection("kugou.personal-recommendations", recommendations.title,
+    val usedSectionIds = mutableSetOf<String>()
+    recommendationShelves.filter { it.tracks.isNotEmpty() }.forEachIndexed { index, recommendations ->
+        val baseId = if (index == 0) KUGOU_HOME_RECOMMENDATION_SECTION_ID
+            else "$KUGOU_HOME_RECOMMENDATION_SECTION_ID.${recommendations.cardId}"
+        val sectionId = if (usedSectionIds.add(baseId)) baseId else "$baseId.$index"
+        add(SourceHomeSection(sectionId, recommendations.title,
             tracks = recommendations.tracks.map { KugouSourceMapping.track(it, account) },
             payload = SourcePayload("musicone.home-section", 1, JSONObject().put("layout", "track-shelf")
                 .put("recommendation", true)
+                .put("cardId", recommendations.cardId)
                 .put("pageSizes", JSONArray(recommendations.tracks.chunked(3).map { it.size })).toString())))
     }
     playlists.forEach { playlist ->
@@ -37,3 +48,9 @@ internal fun KugouHomePlaylistPage.homeSections(
             payload = SourcePayload("musicone.home-section", 1, "{\"layout\":\"collection-card\"}")))
     }
 }
+
+internal const val KUGOU_HOME_RECOMMENDATION_SECTION_ID = "kugou.personal-recommendations"
+
+internal fun isKugouHomeRecommendationSection(section: SourceHomeSection): Boolean =
+    section.id == KUGOU_HOME_RECOMMENDATION_SECTION_ID ||
+        section.id.startsWith("$KUGOU_HOME_RECOMMENDATION_SECTION_ID.")

@@ -29,9 +29,13 @@ internal class KugouContentClient(
     private val transport: KugouContentTransport = KugouContentTransport { request, cookie ->
         runInterruptible(Dispatchers.IO) {
             val values = cookie.cookieValues()
+            val mid = values["KUGOU_API_MID"].orEmpty().ifBlank { "-" }
+            val dfid = values["dfid"].orEmpty().ifBlank {
+                if (mid == "-") "-" else KugouProtocol.fallbackDfidForMid(mid)
+            }
             val params = linkedMapOf(
-                "dfid" to values["dfid"].orEmpty().ifBlank { "-" },
-                "mid" to values["KUGOU_API_MID"].orEmpty().ifBlank { "-" },
+                "dfid" to dfid,
+                "mid" to mid,
                 "uuid" to "-", "appid" to KugouProtocol.appId,
                 "clientver" to KugouProtocol.clientVersion,
                 "clienttime" to (System.currentTimeMillis() / 1_000).toString(),

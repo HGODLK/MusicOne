@@ -67,12 +67,26 @@ internal class QqPersistentSession(
     }
 
     companion object {
+        // 对齐官方安卓客户端 UserManager.refreshTokenRunnable（21600000ms = 6 小时）的保底主动保活间隔
+        internal const val PROACTIVE_REFRESH_INTERVAL_SECONDS = 6 * 3_600L
+
         fun shouldRefresh(credential: String, nowSeconds: Long = System.currentTimeMillis() / 1_000L): Boolean {
             val values = credential.cookieValues()
-            val created = values["musickeyCreateTime"]?.toLongOrNull() ?: return false
-            val lifetime = values["keyExpiresIn"]?.toLongOrNull() ?: return false
-            if (created <= 0L || lifetime <= 0L) return false
-            return nowSeconds >= created + lifetime - 600L
+            val created = values["musickeyCreateTime"]?.toLongOrNull()?.takeIf { it > 0L }
+            val refreshedAt = values[QQ_REFRESHED_AT_KEY]?.toLongOrNull()?.takeIf { it > 0L }
+            val anchor = maxOf(created ?: 0L, refreshedAt ?: 0L)
+            if (anchor <= 0L) return false
+
+            var nextRefreshAt = anchor + PROACTIVE_REFRESH_INTERVAL_SECONDS
+            val lifetime = values["keyExpiresIn"]?.toLongOrNull()?.takeIf { it > 0L }
+            if (created != null && lifetime != null) {
+                nextRefreshAt = minOf(nextRefreshAt, created + lifetime - 600L)
+            }
+            val suggested = values["needRefreshKeyIn"]?.toLongOrNull()?.takeIf { it > 0L }
+            if (created != null && suggested != null) {
+                nextRefreshAt = minOf(nextRefreshAt, created + suggested)
+            }
+            return nowSeconds >= nextRefreshAt
         }
     }
 }

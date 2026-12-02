@@ -10,6 +10,7 @@ internal class SubsonicCatalogService(
     private val urls: SubsonicArtworkUrls,
     private val home: SubsonicHomeFeed,
     private val daily: SubsonicDailyStore,
+    private val settings: SubsonicSettingsStore,
 ) : SourceDiscovery, SourceDailyRecommendations, SourceHomeSectionPresentation, SourceSearch {
     override val supportsRecent = true
     override val kinds = setOf(SourceSearchKind.TRACK, SourceSearchKind.ALBUM, SourceSearchKind.ARTIST)
@@ -37,7 +38,7 @@ internal class SubsonicCatalogService(
 
     /** 开始播放时上报“正在播放”；计入播放次数在播放会话里达到时长后再提交。 */
     override suspend fun reportPlayed(track: SourceTrackDetails, playedMs: Long) {
-        if (playedMs <= 0) return
+        if (playedMs <= 0 || !settings.scrobble) return
         val ref = track.subsonicRef()
         requests.forServer(ref.serverKey) { server ->
             client.get(server, "scrobble", listOf("id" to ref.id, "submission" to "false")); Unit

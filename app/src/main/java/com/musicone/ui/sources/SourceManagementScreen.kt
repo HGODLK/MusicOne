@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
+import com.musicone.UiScaledAlertDialog
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -104,7 +105,7 @@ internal fun SourceManagementScreen(
             }
         }
     }
-    removing?.let { source -> AlertDialog(
+    removing?.let { source -> UiScaledAlertDialog(
         onDismissRequest = { removing = null }, title = { Text("移除${source.name ?: source.id}？") },
         text = { Text((if (controller.isPlayingSource(source.id)) "正在播放的歌曲会停止。" else "") +
             if (source.kind == SourceKind.MAIN) "确认后立即停用，歌曲置灰；本次运行期间可撤销。下次启动时删除音源包和登录数据，保留歌曲资料及队列。"
@@ -114,7 +115,7 @@ internal fun SourceManagementScreen(
             removing = null
         }) { Text("移除") } }, dismissButton = { TextButton(onClick = { removing = null }) { Text("取消") } },
     ) }
-    error?.let { text -> AlertDialog(onDismissRequest = { error = null }, title = { Text("音源操作失败") },
+    error?.let { text -> UiScaledAlertDialog(onDismissRequest = { error = null }, title = { Text("音源操作失败") },
         text = { Text(text) }, confirmButton = { TextButton(onClick = { error = null }) { Text("知道了") } }) }
 }
 

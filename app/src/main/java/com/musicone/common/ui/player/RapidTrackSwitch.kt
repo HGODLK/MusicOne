@@ -67,7 +67,12 @@ internal class RapidTrackSwitch(
     fun request(next: Boolean) {
         val previous = mutablePresentation.value
         val inputMs = nowMs()
+        RapidSwitchDiagnostics.note {
+            "点击${if (next) "下一首" else "上一首"}：阶段 ${previous?.phase ?: "无"}，距上次直切 ${lastDirectInputMs?.let { "${inputMs - it}ms" } ?: "无记录"}，" +
+                "歌词等待方 ${lyricSettlements.value.size}，前台 ${presentationActive.value}"
+        }
         if (previous == null && waitForSingleLyrics() && lyricSettlements.value.isNotEmpty()) {
+            RapidSwitchDiagnostics.note { "首击走单次交接（等歌词收束）" }
             val target = neighbor(null, next, true) ?: return
             preview(target, if (next) TrackTransitionDirection.NEXT else TrackTransitionDirection.PREVIOUS, false)
             return
@@ -78,9 +83,14 @@ internal class RapidTrackSwitch(
             // 直切内部会清理旧请求，识别窗口必须在直切返回后记录。
             direct(next)
             lastDirectInputMs = inputMs
+            RapidSwitchDiagnostics.note { "首击直切完成，开始 ${RAPID_TRACK_SETTLE_DELAY_MS}ms 连切识别" }
             return
         }
-        val target = neighbor(previous?.track, next, previous == null) ?: return
+        val target = neighbor(previous?.track, next, previous == null) ?: run {
+            RapidSwitchDiagnostics.note { "连切取不到相邻歌曲，忽略" }
+            return
+        }
+        RapidSwitchDiagnostics.note { "进入/继续浏览 → ${target.id}（有歌词 ${target.lyrics.isNotEmpty()}）" }
         val direction = if (next) TrackTransitionDirection.NEXT else TrackTransitionDirection.PREVIOUS
         preview(target, direction, true)
     }
@@ -136,9 +146,11 @@ internal class RapidTrackSwitch(
             val final = mutablePresentation.value?.takeIf { it.token == requestToken } ?: return@launch
             val settled = final.copy(phase = RapidTrackSwitchPhase.SETTLING)
             mutablePresentation.value = settled
+            RapidSwitchDiagnostics.note { "开始收束 ${settled.track.id}，等待歌词方 ${lyricSettlements.value.size}" }
             // 没有可见歌词页时无需等待；退出、切后台会注销等待方，不用超时猜动画时长。
             lyricSettlements.first { owners -> owners.values.all { it == requestToken } }
             if (mutablePresentation.value?.token != requestToken) return@launch
+            RapidSwitchDiagnostics.note { "收束完成，提交 ${settled.track.id}" }
             commit(settled.track, settled.direction)
             if (mutablePresentation.value?.token == requestToken) {
                 mutablePresentation.value = null
@@ -148,6 +160,9 @@ internal class RapidTrackSwitch(
     }
 
     fun cancel() {
+        if (mutablePresentation.value != null || lastDirectInputMs != null) RapidSwitchDiagnostics.note {
+            "取消连切（阶段 ${mutablePresentation.value?.phase ?: "识别窗口内"}）← ${RapidSwitchDiagnostics.caller()}"
+        }
         token++
         settleJob?.cancel()
         cacheJob?.cancel()

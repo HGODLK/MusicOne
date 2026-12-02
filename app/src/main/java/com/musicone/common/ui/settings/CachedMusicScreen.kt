@@ -176,7 +176,7 @@ internal fun CachedMusicScreen(source: MusicSource, supplied: List<MusicPlaylist
     }
     CacheClearConfirmation(clearing, { clearing = null }, manager::clear)
     deleting?.let { playlist ->
-        AlertDialog(onDismissRequest = { deleting = null }, title = { Text("删除${playlist.title}的缓存？") },
+        UiScaledAlertDialog(onDismissRequest = { deleting = null }, title = { Text("删除${playlist.title}的缓存？") },
             text = { Text("只删除共用音频缓存，不删除歌单、收藏或本地音乐原文件。同曲在其他歌单中也会变为未缓存。") },
             confirmButton = { TextButton(onClick = { deleting = null; manager.remove(playlist) }) { Text("删除缓存") } },
             dismissButton = { TextButton(onClick = { deleting = null }) { Text("取消") } })

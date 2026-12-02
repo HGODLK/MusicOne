@@ -477,28 +477,29 @@ internal object CustomFontStore {
     /** 构建内置兜底家族（更纱黑体 UI SC 与 Vazirmatn），仅保留成功项。 */
     @androidx.annotation.RequiresApi(Build.VERSION_CODES.Q)
     private fun buildBuiltInFallbackFamiliesApi29(context: Context): List<android.graphics.fonts.FontFamily> {
+        BundledFontFiles.initialize(context)
         val result = ArrayList<android.graphics.fonts.FontFamily>(2)
         runCatching {
             android.graphics.fonts.FontFamily.Builder(
-                android.graphics.fonts.Font.Builder(context.resources, R.font.sarasa_ui_sc_regular)
+                builtInFontBuilderApi29(context, R.font.sarasa_ui_sc_regular)
                     .setWeight(400)
                     .setSlant(android.graphics.fonts.FontStyle.FONT_SLANT_UPRIGHT)
                     .build()
             )
                 .addFont(
-                    android.graphics.fonts.Font.Builder(context.resources, R.font.sarasa_ui_sc_semibold)
+                    builtInFontBuilderApi29(context, R.font.sarasa_ui_sc_semibold)
                         .setWeight(500)
                         .setSlant(android.graphics.fonts.FontStyle.FONT_SLANT_UPRIGHT)
                         .build()
                 )
                 .addFont(
-                    android.graphics.fonts.Font.Builder(context.resources, R.font.sarasa_ui_sc_semibold)
+                    builtInFontBuilderApi29(context, R.font.sarasa_ui_sc_semibold)
                         .setWeight(600)
                         .setSlant(android.graphics.fonts.FontStyle.FONT_SLANT_UPRIGHT)
                         .build()
                 )
                 .addFont(
-                    android.graphics.fonts.Font.Builder(context.resources, R.font.sarasa_ui_sc_bold)
+                    builtInFontBuilderApi29(context, R.font.sarasa_ui_sc_bold)
                         .setWeight(700)
                         .setSlant(android.graphics.fonts.FontStyle.FONT_SLANT_UPRIGHT)
                         .build()
@@ -507,19 +508,19 @@ internal object CustomFontStore {
         }.getOrNull()?.let { result += it }
         runCatching {
             android.graphics.fonts.FontFamily.Builder(
-                android.graphics.fonts.Font.Builder(context.resources, R.font.vazirmatn_regular)
+                builtInFontBuilderApi29(context, R.font.vazirmatn_regular)
                     .setWeight(400)
                     .setSlant(android.graphics.fonts.FontStyle.FONT_SLANT_UPRIGHT)
                     .build()
             )
                 .addFont(
-                    android.graphics.fonts.Font.Builder(context.resources, R.font.vazirmatn_semibold)
+                    builtInFontBuilderApi29(context, R.font.vazirmatn_semibold)
                         .setWeight(600)
                         .setSlant(android.graphics.fonts.FontStyle.FONT_SLANT_UPRIGHT)
                         .build()
                 )
                 .addFont(
-                    android.graphics.fonts.Font.Builder(context.resources, R.font.vazirmatn_bold)
+                    builtInFontBuilderApi29(context, R.font.vazirmatn_bold)
                         .setWeight(700)
                         .setSlant(android.graphics.fonts.FontStyle.FONT_SLANT_UPRIGHT)
                         .build()
@@ -528,6 +529,12 @@ internal object CustomFontStore {
         }.getOrNull()?.let { result += it }
         return result
     }
+
+    /** 内置字体已解压就从文件构建（内存映射，不占 Java 堆），否则按资源构建。 */
+    @androidx.annotation.RequiresApi(Build.VERSION_CODES.Q)
+    private fun builtInFontBuilderApi29(context: Context, resId: Int): android.graphics.fonts.Font.Builder =
+        BundledFontFiles.file(resId)?.let { android.graphics.fonts.Font.Builder(it) }
+            ?: android.graphics.fonts.Font.Builder(context.resources, resId)
 
     /** 组合已配字体家族与内置兜底家族，最终衔接系统 sans-serif。 */
     @androidx.annotation.RequiresApi(Build.VERSION_CODES.Q)

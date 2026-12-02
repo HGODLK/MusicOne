@@ -23,14 +23,16 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.musicone.source.sdk.*
 
-/** 酷狗首页布局，内部的歌曲货架、歌单卡片等直接复用公共组件。 */
+/** 酷狗首页布局：猜你喜欢 → 每日推荐/最近播放 → 货架1(本机相似推荐) → 货架2 → 歌单推荐 → 货架3 → 货架4。 */
 @Composable
 internal fun KugouHomePage(
-    state: KugouHomeState, components: SourceComponentScope, shelves: SourceHomeShelfComponents,
+    state: KugouHomeState, similarState: KugouSimilarShelfState,
+    components: SourceComponentScope, shelves: SourceHomeShelfComponents,
     rootUi: SourceRootPageUi, reportScroll: Boolean, player: SourcePlayerState,
     dailyCollection: SourceCollection, recentCollection: SourceCollection,
     bottomInsetDp: Float, onRadio: () -> Unit, onDaily: () -> Unit,
     onRecent: () -> Unit,
+    onRefreshSimilar: () -> Unit,
     onRefreshRecommendations: () -> Unit,
     onOpenCollection: (SourceCollection) -> Unit, onPlayCollection: (SourceCollection) -> Unit,
     onPlayTrack: (page: List<SourceTrackDetails>, index: Int) -> Unit,
@@ -39,9 +41,11 @@ internal fun KugouHomePage(
     if (reportScroll) rootUi.ReportScroll("home") {
         SourceRootScrollPosition(list.firstVisibleItemIndex, list.firstVisibleItemScrollOffset)
     }
-    val recommendations = remember(state.homeSections) {
-        state.homeSections.filter { it.id == "kugou.personal-recommendations" }
+    val officialShelves = remember(state.homeSections) {
+        state.homeSections.filter(::isKugouHomeRecommendationSection).take(KUGOU_HOME_OFFICIAL_SHELF_LIMIT)
     }
+    val shelfTwo = officialShelves.firstOrNull()
+    val trailingShelves = officialShelves.drop(1)
     val playlists = remember(state.homeSections) {
         state.homeSections.flatMap { it.collections }.distinctBy { it.stableId }.take(KUGOU_HOME_PLAYLIST_LIMIT)
     }
@@ -65,11 +69,30 @@ internal fun KugouHomePage(
                     components.InlineMessage(listOfNotNull(state.dailyError, state.recentError).joinToString("\n"))
                 }
             }
-            recommendations.forEach { section ->
-                item(section.id) {
+            // 货架 1：本机维护的相似推荐（复用宿主与 QQ 音乐货架 1 同源的 SimilarRecommendations 组件）
+            if (similarState.pages.isNotEmpty() || similarState.loading) {
+                item("kugou.similar-shelf") {
+                    components.SimilarRecommendations(
+                        pages = similarState.pages,
+                        baseTrack = similarState.baseTrack,
+                        loading = similarState.loading,
+                        player = player,
+                        onClick = { track ->
+                            val pages = similarState.pages.map { it.tracks }
+                            val hit = kugouShelfPageOf(pages, track)
+                            if (hit != null) onPlayTrack(hit.first, hit.second)
+                            else onPlayTrack(listOf(track), 0)
+                        },
+                        onRefresh = onRefreshSimilar,
+                    )
+                }
+            }
+            // 货架 2：概念版聚合推荐首个官方歌曲货架（右上角挂官方推荐刷新按钮）
+            if (shelfTwo != null) {
+                item(shelfTwo.id) {
                     Box(Modifier.fillMaxWidth()) {
-                        val pages = section.tracks.chunked(3)
-                        shelves.SongShelf(section.id, section.title, pages,
+                        val pages = shelfTwo.tracks.chunked(3)
+                        shelves.SongShelf(shelfTwo.id, shelfTwo.title, pages,
                             player, showFavorites = true, edgeInsetDp = gutter.value, onClick = { track ->
                                 // 公共货架点击回调只给了当前那首歌，这里反查它所在的整页列表一起传给播放器
                                 kugouShelfPageOf(pages, track)?.let { (page, index) -> onPlayTrack(page, index) }
@@ -81,13 +104,23 @@ internal fun KugouHomePage(
             }
             item("playlists") {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    // 两个按钮刷新同一份首页数据；没有歌曲货架时这里是唯一的手动重试入口。
+                    // 两个按钮刷新同一份首页数据；没有官方歌曲货架时这里是唯一的手动重试入口。
                     KugouHomeRefreshHeading(KUGOU_HOME_PLAYLIST_TITLE, state.loadingHome,
-                        "刷新推荐", onRefreshRecommendations, showRefresh = recommendations.isEmpty())
+                        "刷新推荐", onRefreshRecommendations, showRefresh = shelfTwo == null)
                     if (playlists.isNotEmpty()) shelves.CollectionShelf(playlists, gutter.value, onPlayCollection, onOpenCollection)
                     else if (state.loadingHome) components.InlineMessage("正在加载推荐歌单…")
                     else components.InlineMessage(state.homeError ?: "暂时没有推荐歌单")
                     if (playlists.isNotEmpty() && state.homeError != null) components.InlineMessage(state.homeError)
+                }
+            }
+            // 货架 3、货架 4：概念版聚合推荐其余官方歌曲货架
+            trailingShelves.forEach { section ->
+                item(section.id) {
+                    val pages = section.tracks.chunked(3)
+                    shelves.SongShelf(section.id, section.title, pages,
+                        player, showFavorites = true, edgeInsetDp = gutter.value, onClick = { track ->
+                            kugouShelfPageOf(pages, track)?.let { (page, index) -> onPlayTrack(page, index) }
+                        })
                 }
             }
         }

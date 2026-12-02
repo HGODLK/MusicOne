@@ -373,7 +373,7 @@ internal class QqServices(private val context: Context, private val auth: QqAuth
         when(action) { "like" -> setTrackFavorite(track, true); "unlike" -> setTrackFavorite(track, false); "skip" -> Unit; else -> throw UnsupportedOperationException("QQ原电台不支持此反馈") }
     }
     override suspend fun lyrics(track: SourceTrackDetails): SourceLyrics = io { session -> api.lyrics(track.musicTrack(), session.credential).sdkLyrics() }
-    override fun timing(track: SourceTrackDetails) = SourceLyricTiming(275, 105)
+    override fun timing(track: SourceTrackDetails) = SourceLyricTiming(275, 168)
     override val parserVersion = com.musicone.source.qq.internal.CURRENT_LYRIC_PARSER_VERSION
     override val refreshPlainLyricsForVerbatim = true
     override val defaultQualityId = "EXHIGH"

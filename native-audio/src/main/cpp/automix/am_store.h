@@ -23,7 +23,7 @@ public:
 
     /** 存储首帧在整首 WORK_SR 序列里的帧号。 */
     long offset() const { return outStart_; }
-    long frames() const { return (long)(L_.size() - head_); }
+    long frames() const { return count_; }
     /** 整首在 WORK_SR 下的帧数（按原始帧数换算）。 */
     long totalOut(long nativeFrames) const;
     /** 取存储内 [start, start + n) 一段（相对存储首帧）。 */
@@ -35,6 +35,10 @@ private:
     long outEnd() const { return outStart_ + frames(); }
     void emit(long endIn, bool last);
     void dropBefore(long frame);
+    /** 把 res 的 [from, from + n) 追加到输出环。 */
+    void append(const Stereo &res, long from, long n);
+    /** 把输出环按时间顺序排回 [0, count_)，环起点归零。 */
+    void linearize();
 
     int inRate_;
     bool keepTail_;
@@ -44,9 +48,12 @@ private:
     long pendingFrames_ = 0, pendingStart_ = 0;
     /** 下一块的首个输入帧。 */
     long nextIn_ = 0;
-    /** 输出：L_/R_ 自 head_ 起有效，head_ 对应帧号 outStart_；丢弃前段只移动 head_，过半再整体搬移。 */
+    /**
+     * 输出环：一次按“保留长度 + 两块余量”分配，不随追加翻倍扩容（翻倍会多占近一倍容量，且扩容瞬间新旧两份并存）。
+     * 有效数据自 ring_ 起共 count_ 帧（可绕回开头），首帧帧号 outStart_。只解开头时不绕回，超出预估才扩容兜底。
+     */
     vecf L_, R_;
-    size_t head_ = 0;
+    long cap_ = 0, ring_ = 0, count_ = 0;
     long outStart_ = 0;
 };
 

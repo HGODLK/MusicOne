@@ -253,8 +253,15 @@ class UpgradeDataHarnessTest {
 
     private fun queueEvidence(): JSONObject {
         val saved = prefs(privateFile("shared_prefs/mixed_playback_snapshot.xml"))
-        val snapshot = saved["snapshot"]?.second?.let { runCatching { JSONObject(it) }.getOrNull() }
-        val result = JSONObject().put("present", snapshot != null).put("positionMs", saved["position"]?.second?.toLongOrNull() ?: 0)
+        val progress = prefs(privateFile("shared_prefs/mixed_playback_progress.xml"))
+        // 新版队列存独立文件、小状态存 state 键、进度单独一份偏好；旧版是整份 snapshot 与同文件 position
+        val snapshot = saved["state"]?.second?.let { runCatching { JSONObject(it) }.getOrNull() }?.also { state ->
+            val queueFile = privateFile("files/playback/mixed_queue.json")
+            val queue = if (queueFile.isFile) runCatching { JSONArray(queueFile.readText(Charsets.UTF_8)) }.getOrNull() else null
+            state.put("queue", queue ?: JSONArray())
+        } ?: saved["snapshot"]?.second?.let { runCatching { JSONObject(it) }.getOrNull() }
+        val position = (progress["position"] ?: saved["position"])?.second?.toLongOrNull() ?: 0
+        val result = JSONObject().put("present", snapshot != null).put("positionMs", position)
         if (snapshot != null) {
             result.put("currentIdentitySha256", sha(snapshot.optString("current")))
             result.put("shuffle", snapshot.optBoolean("shuffle")).put("repeat", snapshot.optString("repeat")).put("radio", snapshot.optBoolean("radio"))

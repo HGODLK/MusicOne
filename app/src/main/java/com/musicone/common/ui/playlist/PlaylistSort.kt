@@ -42,7 +42,7 @@ internal fun PlaylistSortButton(sort: PlaylistSort, onSort: (PlaylistSort) -> Un
                 PlaylistSort.ADDED_DESC -> Icons.Default.ArrowDownward
             }, "排序，当前${sort.label}")
         }
-        DropdownMenu(expanded, { expanded = false }) {
+        DropdownMenu(expanded, { expanded = false }) { ProvideUiScale {
             PlaylistSort.entries.forEach { option ->
                 DropdownMenuItem(text = { Text(option.label) },
                     leadingIcon = { Icon(when (option) {
@@ -53,6 +53,6 @@ internal fun PlaylistSortButton(sort: PlaylistSort, onSort: (PlaylistSort) -> Un
                     trailingIcon = { if (sort == option) Text("✓") },
                     onClick = { onSort(option); expanded = false })
             }
-        }
+        } }
     }
 }

@@ -290,7 +290,7 @@ private fun String.requiredKugouDeviceSession(): KugouSession {
         token = values["token"].orEmpty(),
         userId = values["userid"].orEmpty().ifBlank { "0" },
         mid = mid,
-        dfid = values["dfid"].orEmpty().ifBlank(KugouProtocol::randomDfid),
+        dfid = values["dfid"].orEmpty().takeIf(KugouProtocol::isRegisteredDfid) ?: "-",
     )
 }
 

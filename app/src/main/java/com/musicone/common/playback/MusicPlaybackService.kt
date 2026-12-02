@@ -28,6 +28,7 @@ class MusicPlaybackService : MediaSessionService() {
     private var runtime: MusicPlaybackRuntime? = null
     private var notificationDiagnostics: SystemMediaNotificationDiagnostics? = null
     private var desktopLyrics: DesktopLyricsCoordinator? = null
+    private var stallWatchdog: PlaybackStallWatchdog? = null
     private val presentationScope = kotlinx.coroutines.CoroutineScope(
         kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main.immediate)
     private val timerHandler = android.os.Handler(android.os.Looper.getMainLooper())
@@ -53,7 +54,7 @@ class MusicPlaybackService : MediaSessionService() {
             .setDefaultRequestProperties(mapOf("User-Agent" to PlatformHttp.DEFAULT_USER_AGENT))
         val upstreamDataSourceFactory = SupplementalPlaybackRequests.factory(
             MusicDiskCache.get(this).factory(DefaultDataSource.Factory(this,
-                playbackPreloadNetworkFactory(httpDataSourceFactory, preloadBandwidth))),
+                playbackPreloadNetworkFactory(endOfFileTolerantFactory(httpDataSourceFactory), preloadBandwidth))),
         )
         val defaultMediaSourceFactory = DefaultMediaSourceFactory(upstreamDataSourceFactory)
         val routingMediaSourceFactory = NativeAudioRoutingMediaSourceFactory(
@@ -87,6 +88,13 @@ class MusicPlaybackService : MediaSessionService() {
         exoPlayer = player
         audioFocusCoordinator = PlaybackAudioFocusCoordinator(player).also { it.start() }
         player.addListener(PlaybackServiceDiagnostics { isPlaybackOngoing })
+        PlaybackDiagnosticsFile.init(this)
+        if (MusicOneDiagnostics.enabled) {
+            MusicOneDiagnostics.init(this)
+            player.addListener(DiagnosticsPlayerListener)
+        }
+        stallWatchdog = PlaybackStallWatchdog(player, onStuck = { id, reason -> runtime?.recoverStuckPlayback(id, reason) })
+            .also { it.start() }
         val playback = MusicPlaybackRuntimeOwner.acquire(application, this)
         runtime = playback
         detailsLoader = PlaybackDetailsLoader(this, player).also(player::addListener)
@@ -129,6 +137,12 @@ class MusicPlaybackService : MediaSessionService() {
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = mediaSession
 
+    /** 内测诊断出口：adb shell dumpsys activity service <包名>/com.musicone.MusicPlaybackService [参数]。 */
+    override fun dump(fd: java.io.FileDescriptor?, writer: java.io.PrintWriter?, args: Array<out String>?) {
+        if (MusicOneDiagnostics.enabled && fd != null) DiagnosticsDump.writeAsync(fd, args ?: emptyArray())
+        else super.dump(fd, writer, args)
+    }
+
     override fun onBind(intent: Intent?): IBinder? {
         val browserIntent = VivoSystemMedia.browserIntent(intent)
         val binder = super.onBind(browserIntent)
@@ -157,6 +171,8 @@ class MusicPlaybackService : MediaSessionService() {
         audioFocusCoordinator?.release()
         audioFocusCoordinator = null
         timerHandler.removeCallbacks(timerTick)
+        stallWatchdog?.release()
+        stallWatchdog = null
         usbAudioCoordinator?.release()
         usbAudioCoordinator = null
         mediaSession?.release()

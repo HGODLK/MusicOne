@@ -51,6 +51,7 @@ internal class SubsonicPlaybackService(
     private val client: SubsonicClient,
     private val urls: SubsonicArtworkUrls,
     private val home: SubsonicHomeFeed,
+    private val settings: SubsonicSettingsStore,
 ) : SourceMediaPlayback, SourceQualityCatalog, SourcePlaybackSessionProvider, SourceRadio {
     override val qualityCatalog = SUBSONIC_QUALITY_CATALOG
     override val defaultCatalogQualityId = QUALITY_ORIGINAL
@@ -73,6 +74,8 @@ internal class SubsonicPlaybackService(
         val ref = request.track.subsonicRef()
         val quality = request.qualityId?.takeIf { id -> qualityCatalog.any { it.id == id } } ?: QUALITY_ORIGINAL
         return requests.forServer(ref.serverKey) { server ->
+            // 播放地址不经过接口请求，配了备用地址时先确认当前网络下哪个地址能用。
+            client.refreshRoute(server)
             val parameters = buildList {
                 add("id" to ref.id)
                 when (quality) {
@@ -88,7 +91,7 @@ internal class SubsonicPlaybackService(
             val original = quality == QUALITY_ORIGINAL
             val format = if (original) ref.suffix.ifBlank { "audio" } else "mp3"
             SourcePlaybackResource(
-                PlaybackAddress(client.url(server, "stream", parameters),
+                PlaybackAddress(client.url(server, "stream", parameters), headers = client.headers(server),
                     mimeType = if (original) subsonicMimeType(ref.suffix, ref.contentType, ref.bitRate) else "audio/mpeg",
                     cacheIdentity = "subsonic|${server.key}|${ref.id}|$quality"),
                 quality, format, accountId = server.key,
@@ -118,7 +121,7 @@ internal class SubsonicPlaybackService(
                 event.playedMs >= scrobbleThreshold(event.track.durationMs)
             else -> false
         }
-        if (!due || event.track.durationMs in 1 until 30_000) return@SourcePlaybackSessionObserver
+        if (!due || !settings.scrobble || event.track.durationMs in 1 until 30_000) return@SourcePlaybackSessionObserver
         val first = synchronized(submitted) { submitted.put(event.sessionId, true) == null }
         if (!first) return@SourcePlaybackSessionObserver
         val ref = event.track.subsonicRef()

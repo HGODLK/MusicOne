@@ -16,8 +16,11 @@ import kotlinx.coroutines.withTimeoutOrNull
 /** 歌词屏外准备的超时预算（默认 3 秒），如果外层开合或转屏已有截止时间则取更早的那个。 */
 internal class LyricPreparationBudget(
     private val now: () -> Long = System::nanoTime,
-    private val deadline: Long = now() + PHONE_PLAYER_TURN_PREPARATION_MILLIS * 1_000_000L,
+    private var deadline: Long = now() + PHONE_PLAYER_TURN_PREPARATION_MILLIS * 1_000_000L,
 ) {
+    /** 预建窗口真正开始交接时重新计时；否则保持期超过 3 秒后接用会立即判定超时、降级为渐变。 */
+    fun restart() { deadline = now() + PHONE_PLAYER_TURN_PREPARATION_MILLIS * 1_000_000L }
+
     fun remainingMillis(parentDeadline: Long = Long.MAX_VALUE): Long =
         ((minOf(deadline, parentDeadline) - now()).coerceAtLeast(0L) / 1_000_000L)
 
@@ -70,6 +73,7 @@ internal fun BindLyricPreparation(controller: LyricLayerTransitionController, ep
 internal object LyricDisplayDiagnostics {
     private val reported = LinkedHashSet<Pair<String, Int>>()
     @Synchronized fun recovery(stage: String, window: Any) {
+        MusicOneDiagnostics.event("歌词") { "显示兜底：$stage（窗口 ${System.identityHashCode(window)}）" }
         if (!BuildConfig.MUSICONE_TRACE) return
         val token = System.identityHashCode(window)
         if (!reported.add(stage to token)) return

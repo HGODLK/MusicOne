@@ -38,10 +38,25 @@ internal class KugouHomeController(
     private var recentRevision = 0L
     private var loadedRecentRevision = 0L
 
-    fun invalidateRecent(account: String) { scope.launch(Dispatchers.IO) {
+    fun invalidateRecent(account: String, playedTrack: SourceTrackDetails? = null) { scope.launch(Dispatchers.IO) {
         synchronized(this@KugouHomeController) {
             if (closed || owner().accountId != account) return@synchronized
             selectOwner()
+            // 上报成功后先乐观置顶到本地最近播放快照，避免用户切回首页时苦等云端全量翻页完成。
+            if (playedTrack != null) {
+                val current = mutableState.value
+                val existing = current.recent.tracks
+                val existed = existing.any { it.stableId == playedTrack.stableId }
+                val updated = listOf(playedTrack) + existing.filterNot { it.stableId == playedTrack.stableId }
+                val total = if (existed) maxOf(current.recent.totalTracks, updated.size)
+                    else maxOf(current.recent.totalTracks + 1, updated.size)
+                mutableState.value = current.copy(
+                    recent = current.recent.copy(tracks = updated, totalTracks = total),
+                    recentLoaded = true,
+                    recentError = null,
+                )
+                snapshotRevision.incrementAndGet()
+            }
             recentRevision++
             if (visible && activated != null) start("recent", false)
         }
@@ -211,15 +226,20 @@ internal class KugouHomeController(
                     }
                     result to revision
                 }
-                // 序列化和写磁盘单独加锁，不阻塞页面状态更新，且旧结果不覆盖新快照
-                persistence.withLock {
+                // 序列化和写磁盘单独加锁，不阻塞页面状态更新，且旧结果不覆盖新快照。
+                // 首页、日推、最近播放各自完成时都会走到这里：先等一小段，期间有更新的快照就让它去写，
+                // 三个分区接连完成时只整份写一次。快照已是当前账号的完整状态，切后台不再丢弃这次写盘。
+                withContext(NonCancellable) {
                     val guard = {
-                        context.ensureActive()
                         if (closed || owner() != expected || snapshotRevision.get() != saved.second)
                             throw CancellationException("酷狗首页快照已更新")
                     }
+                    delay(PERSIST_COALESCE_MS)
                     guard()
-                    persist(saved.first, guard)
+                    persistence.withLock {
+                        guard()
+                        persist(saved.first, guard)
+                    }
                 }
             } catch (cancelled: CancellationException) {
                 synchronized(this@KugouHomeController) {
@@ -253,6 +273,9 @@ internal class KugouHomeController(
         clearMemory()
     }
 }
+
+// 首页各分区接连完成时合并成一次快照写盘的等待时长
+private const val PERSIST_COALESCE_MS = 800L
 
 private fun KugouHomeState.loading(part: String, loading: Boolean, error: String?) = when (part) {
     "home" -> copy(loadingHome = loading, homeError = error)

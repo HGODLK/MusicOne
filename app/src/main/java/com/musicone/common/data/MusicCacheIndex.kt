@@ -6,10 +6,17 @@ import org.json.JSONObject
 
 internal data class IndexedCacheResource(val key: String, val identity: String, val variant: String, val entered: Long, val trusted: Boolean = false)
 
-/** 只记录音频缓存和所属歌单的引用关系，不重复存音频文件；所有读写都在磁盘缓存的锁内执行。 */
-internal class MusicCacheIndex(private val read: () -> String?, private val write: (String) -> Unit) {
-    constructor(preferences: SharedPreferences) : this({ preferences.getString("index_v1", "{}") },
-        { preferences.edit().putString("index_v1", it).apply() })
+/**
+ * 只记录音频缓存和所属歌单的引用关系，不重复存音频文件；所有读写都在磁盘缓存的锁内执行。
+ * 传入 [scheduleFlush] 时，改动先标记、稍后合并成一次整份写入（由调用方在同一把锁内调 [flush]），
+ * 避免预加载登记、补验、入队序号这类连续小改动每次都整份重新序列化。
+ */
+internal class MusicCacheIndex(private val read: () -> String?, private val write: (String) -> Unit,
+    private val scheduleFlush: (() -> Unit)? = null) {
+    constructor(preferences: SharedPreferences, scheduleFlush: (() -> Unit)? = null) : this({ preferences.getString("index_v1", "{}") },
+        // 整份索引交给独立线程写最新一份，不在磁盘缓存锁内落盘，也不进 apply() 队列被主线程补写。
+        LatestPreferenceStringWriter(preferences, "index_v1")::write, scheduleFlush)
+    private var dirty = false
     private val resources = linkedMapOf<String, IndexedCacheResource>()
     private val primary = linkedMapOf<String, Map<String, Long>>()
     private val auxiliaryOrder = linkedMapOf<String, Long>()
@@ -78,7 +85,10 @@ internal class MusicCacheIndex(private val read: () -> String?, private val writ
         (legacyOrder.takeIf { it > 0 } ?: nextOrder()).also { saveAuxiliaryPending = true }
     }
     private var saveAuxiliaryPending = false
-    fun flush() { if (saveAuxiliaryPending) { saveAuxiliaryPending = false; save() } }
+    /** 立即写出所有未落盘的改动（批量清理结束等需要马上持久化的场合）。 */
+    fun flush() { if (saveAuxiliaryPending || dirty) writeNow() }
+    /** 只把攒着的辅助序号交给合并写入，不立即整份序列化。 */
+    fun flushSoon() { if (saveAuxiliaryPending) { saveAuxiliaryPending = false; save() } }
 
     fun replacePrimary(group: String, identitiesNewestFirst: List<String>, ordered: Boolean): Boolean {
         val old = primary[group].orEmpty()
@@ -123,7 +133,16 @@ internal class MusicCacheIndex(private val read: () -> String?, private val writ
     }
 
     private fun save() {
+        val schedule = scheduleFlush ?: return writeNow()
         saveAuxiliaryPending = false
+        if (dirty) return
+        dirty = true
+        schedule()
+    }
+
+    private fun writeNow() {
+        saveAuxiliaryPending = false
+        dirty = false
         val rows = JSONArray()
         resources.values.forEach { rows.put(JSONObject().put("key", it.key).put("identity", it.identity)
             .put("variant", it.variant).put("entered", it.entered).put("trusted", it.trusted)) }

@@ -38,7 +38,7 @@ internal fun atmosphereSweepProgress(elapsedMs: Float, depth: Float, direction: 
 }
 
 /**
- * 一次换色扫动；起点按九个色团与底色两端分别记录，中途打断时从实际所见颜色续接。
+ * 一次换色扫动；起点按十六个色团与底色两端分别记录，中途打断时从实际所见颜色续接。
  * drive 非空时为自然过渡：进度跟随过渡时钟 [driveClock]，不按固定时长推进；resumeFromStart 表示从接手时的进度续接。
  */
 internal class AtmosphereSweep(

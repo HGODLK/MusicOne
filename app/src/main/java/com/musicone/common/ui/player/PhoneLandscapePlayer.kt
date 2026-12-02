@@ -200,7 +200,8 @@ internal fun PhoneLandscapePlayer(state: MusicOneUiState, track: MusicTrack, vis
                 val buttonSize = with(density) { 48.dp.roundToPx() }
                 val coverSide = minOf(x(.31f), (h * .72f).roundToInt()).coerceAtLeast(1)
                 val cover = children[0].measure(Constraints.fixed(coverSide, coverSide))
-                val informationLeft = x(.08f)
+                // 歌名与歌手左缘对齐播放时封面的左边缘（与红心右缘对齐封面右缘同一基准）。
+                val informationLeft = x(.0716f)
                 // 红心的可见右缘对齐播放时封面的右边缘。
                 val favoriteLeft = x(.0716f) + coverSide - buttonSize + with(density) { PLAYER_FAVORITE_EDGE_INSET.roundToPx() }
                 val informationWidth = (favoriteLeft - informationLeft - with(density) { 8.dp.roundToPx() })

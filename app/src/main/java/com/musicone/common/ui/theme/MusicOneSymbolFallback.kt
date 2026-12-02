@@ -2,12 +2,11 @@ package com.musicone
 
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 
-private val musicOneMathSymbols = FontFamily(Font(R.font.musicone_math_symbols))
+private val musicOneMathSymbols = FontFamily(BundledFontFiles.font(R.font.musicone_math_symbols))
 
 /** 仅覆盖数学花体所在区段，保留原有中日韩、西文的字体、字重及排版分配。 */
 internal fun AnnotatedString.withMusicOneSymbolFallback(

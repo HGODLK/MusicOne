@@ -49,7 +49,7 @@ internal fun MainSourceRemoteOrderDialog(editor: MainSourcePlaylistEditorState, 
         catch (failure: Exception) { error = failure.asUserMessage() }
         finally { loading = false }
     }
-    AlertDialog(onDismissRequest = { if (!saving) editor.remoteOrderOpen = false }, title = { Text("云端歌曲顺序") },
+    UiScaledAlertDialog(onDismissRequest = { if (!saving) editor.remoteOrderOpen = false }, title = { Text("云端歌曲顺序") },
         text = {
             Column(Modifier.fillMaxWidth()) {
                 Text("保存到云端歌单；本地显示排序保持原设置。", style = MaterialTheme.typography.bodySmall)
@@ -81,7 +81,7 @@ internal fun MainSourceRemoteOrderDialog(editor: MainSourcePlaylistEditorState, 
         dismissButton = { TextButton(onClick = { editor.remoteOrderOpen = false }, enabled = !saving) { Text("取消") } })
     moving?.let { from ->
         val to = destination.toIntOrNull()?.minus(1)
-        AlertDialog(onDismissRequest = { moving = null }, title = { Text("移动到第几首") }, text = {
+        UiScaledAlertDialog(onDismissRequest = { moving = null }, title = { Text("移动到第几首") }, text = {
             OutlinedTextField(destination, { destination = it }, label = { Text("位置（1–${rows.size}）") },
                 singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
         }, confirmButton = { TextButton(enabled = to != null && to in rows.indices, onClick = {

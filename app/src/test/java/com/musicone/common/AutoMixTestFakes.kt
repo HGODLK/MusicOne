@@ -119,6 +119,7 @@ internal class FakeAutoMixPlayer {
     var currentIndex = 0
     var positionMs = 0L
     var state = Player.STATE_READY
+    var isPlaying = true
     val seeks = mutableListOf<Pair<Int, Long>>()
 
     val ids: List<String> get() = items.map { it.mediaId }
@@ -133,6 +134,7 @@ internal class FakeAutoMixPlayer {
     val player: Player = proxy { method, args ->
         when (method.name) {
             "getPlaybackState" -> state
+            "isPlaying" -> isPlaying && state == Player.STATE_READY
             "getPlaybackParameters" -> PlaybackParameters.DEFAULT
             "getCurrentMediaItem" -> items.getOrNull(currentIndex)
             "getMediaItemCount" -> items.size

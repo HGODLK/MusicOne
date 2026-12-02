@@ -40,7 +40,7 @@
 | TrackIdentity、SourceTrack／SourceTrackDetails、SourceArtwork、TrackAccessInfo、SourceAudioQuality、SourceCollection、SourceEntity／SourceEntityRef、SourcePayload、SourceCursorRequest、SourcePage、SourceOperationException | [通用模型](#models)、[音质与访问展示](#playback) |
 | SourceAuthentication、SourceAccountState、SourceAccount、SourceAuthChallenge、SourceAuthResult、SourceSessionSnapshot、SourceLegacySession | [认证](#authentication) |
 | SourceMembershipProvider、SourceMembershipDetector、membershipDetectorOrNull、currentMembership、detectMembership | [默认关闭的会员检测](#membership-detection) |
-| SourceMediaPlayback、SourcePlaybackRequest、SourcePlaybackResource、PlaybackAddress、SourceMediaSegment、SourcePlaybackBehavior、SourcePlayerPresentation、SourceCollectionReturnBehavior、SourceCollectionCachePolicy | [播放与策略](#playback) |
+| SourceMediaPlayback、SourcePlaybackRequest、SourcePlaybackResource、PlaybackAddress、SourceMediaSegment、SourcePlaybackBehavior、SourcePlayerPresentation、SourceCollectionReturnBehavior、SourceCollectionCachePolicy、SourceRequestHeaderProvider | [播放与策略](#playback) |
 | SourcePlaybackSessionProvider、SourcePlaybackSessionObserver、SourcePlaybackSessionEvent、SourcePlaybackSessionEventType、SourcePlaybackSessionEndReason | [默认关闭的可选播放会话](#playback-session) |
 | SourceQualityCatalog、SourceQualityDefinition | [自定义音质目录](#playback) |
 | SourceLyricProvider、SourceLyrics、SourceLyricLine、SourceLyricWord、SourceLyricTiming、SourceLyricBehavior、SourcePermissions、SourcePresentation、SourceTrackTheme、SourceVisuals、SourceVisualState | [歌词与视觉](#lyrics)、[行为扩展](#playback) |
@@ -81,10 +81,11 @@
 | `SourceHost.playRecommendation` | 5 |
 | `SourceHost.playRecommendations` | 6 |
 | 实现 `SourceCollectionMembership` | 6 |
+| 入口实现 `SourceRequestHeaderProvider` | 7 |
 | 自建播放页 `SourcePlayerSeekPreviewActions`、`SourcePlayerQueueGestureActions`、`SourcePlayerTrackMenuActions`、`SourcePlayerDismissGestureActions`、`SourcePlayerSharedSourceAccess`、`SourcePlayerLyricsMotionAccess`，`SourcePlayerOpening` 新字段（含 `glass`、`barCrossfade`）、`SourcePlayerSharedSource` 墨色与尺寸字段、`SourcePlayerSnapshot.artworkColors`，以及 `SourcePlayerQueueAccess`、`SourcePlayerLyricsDataAccess`、`SourcePlayerAudioInfoAccess`、`SourcePlayerBackdropAccess` | 6 |
 | 本文其余宿主接口 | 4 |
 
-宿主新增包可调用的方法时须递增 versionCode 并在此表登记。`SourceCollectionMembership` 是包实现的接口，但它在 code 6 才加入 SDK；实现它的类在更早的宿主上无法加载，整个包会启动失败，所以实现方同样要声明 ≥ 6。
+宿主新增包可调用的方法时须递增 versionCode 并在此表登记。`SourceCollectionMembership` 是包实现的接口，但它在 code 6 才加入 SDK；实现它的类在更早的宿主上无法加载，整个包会启动失败，所以实现方同样要声明 ≥ 6。`SourceRequestHeaderProvider` 同理，code 7 才加入 SDK。
 
 <a id="main-source"></a>
 
@@ -202,7 +203,7 @@ SourceEntry.pageState提供StateFlow<SourcePageState(page,title,atRoot)>，内�
 - 关联菜单 `actions.trackMenuOrNull()?.openTrackMenu(left, top, right, bottom, lyricOffset)`：锚点是以 Player 根布局左上角为原点的页面坐标区域（px），可在根布局记录 `LayoutCoordinates` 后用 `localBoundingBoxOf` 换算，也可传点击点的 2px 小区域；不要传 `boundsInRoot()`。菜单在锚点处弹出，查看歌手／专辑时在播放页内部开详情栈，返回回到菜单，不收起播放页。`lyricOffset = true` 对应横屏打开歌词时点标题，弹出“调整歌词偏移”。菜单项按音源权限决定，返回 false 表示当前歌曲没有可用菜单。
 - 下拉收起 `actions.dismissGestureOrNull()`：`dismissDragStart()` 返回 false 时本轮放弃（菜单、队列、详情页打开或页面不在静止展开态）；之后 `dismissDrag(deltaPx)`、`dismissDragEnd(velocityPxPerSecond)` 或 `dismissDragCancel()`。位移与速度取页面坐标中朝收起方向（竖屏页面向下）的分量。宿主直接驱动开合进度，松手沿用原生下拉收起判定（过半、或短距快划），收起走 `dismiss()`。拖动期间 `transition.interactive=false`，但宿主仍把手指事件交给包，Drag/End/Cancel 不要求可交互。一轮手势持有同一个对象，必须以 End 或 Cancel 结束；包自己决定哪些区域可以起手，避免与列表滚动冲突。
 
-`snapshot.artworkColors` 是宿主封面 3×3 色场（ARGB，按行共 9 个），封面取到色后随快照更新；为 null 时包自行取色。`context.sharedSourceOrNull(element)` 返回已声明共享元素的源端区域（页面坐标 px）、源端圆角（px）与当前进度，供包自己绘制圆角或文字过渡；迷你条不在时为 null。其中 `inkArgb` 是迷你条该元素在开合起点的真实前景色（随背景自适应，沉浸或深色背景下可能是白色），`textSizeSp`、`markSizeDp` 是迷你条文字字号与播放键图标边长，未知为 0；自己做颜色过渡时以 `inkArgb` 为起点，不要用主题色猜。
+`snapshot.artworkColors` 是宿主封面 4×4 色场（ARGB，按行共 16 个，每格为该区域平均色，未做亮度收敛），封面取到色后随快照更新；为 null 时包自行取色。`context.sharedSourceOrNull(element)` 返回已声明共享元素的源端区域（页面坐标 px）、源端圆角（px）与当前进度，供包自己绘制圆角或文字过渡；迷你条不在时为 null。其中 `inkArgb` 是迷你条该元素在开合起点的真实前景色（随背景自适应，沉浸或深色背景下可能是白色），`textSizeSp`、`markSizeDp` 是迷你条文字字号与播放键图标边长，未知为 0；自己做颜色过渡时以 `inkArgb` 为起点，不要用主题色猜。
 
 <a id="player-host-data"></a>
 
@@ -886,6 +887,8 @@ val detailed = existingDetails.copy(access = access)
 `SourcePlaybackRequest`含track、qualityId、supportedMimeTypes、deviceCapabilities、automatic和purpose；purpose为PLAYBACK/PREFETCH/CACHE。当前宿主常规 resolve 路径填写设备策略、automatic及请求用途，但没有填写 supportedMimeTypes；空集合表示未提供 MIME 限制信息，不能解释为设备不支持任何格式。预取/缓存应保留后台静默或批量节流策略，不弹出前台验证或抢占当前播放。automatic是选档策略，与purpose不同。播放器错误恢复走单独的 recover 路径，其请求字段存在下述限制。
 
 `SourcePlaybackResource`含address、qualityId、format、inlineManifest、segments、recovery、accountId、bitRate、actualFormat、trial、verificationPending。PlaybackAddress提供url、headers、alternatives、mimeType、cacheIdentity、expiresAtEpochMs。每段SourceMediaSegment还有headers/byteRange/alternatives。结果须可直接消费，不得用二维码或未验证接口URL冒充媒体。
+
+封面等由宿主代为下载的图片如果也需要请求头（如自建服务器放在需要鉴权的反向代理后面），入口另外实现 `SourceRequestHeaderProvider.requestHeaders(url)`：宿主每次下载封面时询问所有运行中的音源，不是自己的地址返回空 Map。实现只能读内存，不能做网络或磁盘 IO；Host、Content-Length、Connection、Transfer-Encoding 及名称含非法字符或值含换行的请求头会被宿主丢弃，多个音源给出同名请求头时先到先得。实现方须声明 `minHostVersionCode` ≥ 7。宿主从 code 7 起同时信任用户在系统设置里安装的 CA 证书，自签名 HTTPS 服务器装好证书后接口、播放和封面都能使用，包不必自己放宽证书校验。
 
 网络流的 DSD（DSF/DFF）、APE、WavPack、ALAC 由宿主原生解码，Media3 默认链路无法播放。宿主只按 URL 路径后缀（`.dsf`/`.dff`/`.ape`/`.wv`）或 address.mimeType 分流，不额外探测网络流：mimeType 含 `dsf`/`dff`/`dsd`/`ape`/`wavpack` 即走原生；ALAC 与 AAC 同为 MP4 容器，须明确填 `audio/alac`，填 `audio/mp4` 仍走 Media3。原生解码靠重新打开地址实现定位，服务器须支持 HTTP Range。
 
@@ -2662,7 +2665,7 @@ data class SourcePlayerSnapshot(
     val qualityChanging: Boolean,
     val errorMessage: String?,
     val favorite: Boolean = false,
-    /** 宿主封面 3×3 色场（ARGB，按行排列共 9 个）；封面取到色后更新，未取到时为 null。 */
+    /** 宿主封面 4×4 色场（ARGB，按行排列共 16 个，每格为该区域平均色）；封面取到色后更新，未取到时为 null。 */
     val artworkColors: List<Int>? = null,
 )
 

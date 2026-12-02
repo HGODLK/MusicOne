@@ -17,6 +17,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class MusicPlaybackRuntime(private val application: Application) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -61,6 +62,7 @@ class MusicPlaybackRuntime(private val application: Application) {
     private var playbackRequestGeneration = 0L
     private var playWhenReadyRequested = false
     private val failureRecovery = PlaybackFailureRecovery()
+    private val stuckRecovery = PlaybackStuckRecovery()
     private val currentTicket = PlaybackTicketTracker()
     private val ticketRefresher = PlaybackTicketRefresher(
         scope = scope,
@@ -188,7 +190,11 @@ class MusicPlaybackRuntime(private val application: Application) {
                 completed = player.playbackState == Player.STATE_ENDED)
             if (events.contains(Player.EVENT_IS_PLAYING_CHANGED)) {
                 PlaybackPipelineDiagnostics.stage(if (player.isPlaying) "开始播放" else "停止推进", playbackRequestGeneration)
-                if (player.isPlaying) { failureRecovery.reset(); reportRecentPlay(track, playbackRequestGeneration) }
+                if (player.isPlaying) {
+                    failureRecovery.reset()
+                    stuckRecovery.playing(track.id)
+                    reportRecentPlay(track, playbackRequestGeneration)
+                }
                 else playbackSession.save(_state.value, position)
             }
             val key = playbackPresentationKey(track)
@@ -291,7 +297,8 @@ class MusicPlaybackRuntime(private val application: Application) {
                 updateProgress(live.positionMs, live.state.currentTrack?.id)
                 _playbackActivity.value = PlaybackActivity(live.state.currentTrack?.id, live.playing)
                 live.state.currentTrack?.let { restored ->
-                    currentTicket.record(generation, restored, SupplementalPlaybackRequests.resource(restored.previewUrl))
+                    // 接上的是早已在跑的播放器，地址可能是很久以前换的票；查不到真实到期时间就按已到期处理
+                    currentTicket.record(generation, restored, SupplementalPlaybackRequests.resource(restored.previewUrl), ageUnknown = true)
                 }
             }
             val track = _state.value.currentTrack
@@ -549,6 +556,40 @@ class MusicPlaybackRuntime(private val application: Application) {
         lyricsLoader.load(track, PlaybackRequestKey(track.id, playbackRequestGeneration), retryAfterPlayback = false)
     }
 
+    /**
+     * 卡住检测上报的升级恢复（主线程）：停掉播放器、丢弃这首边播边存的缓存（可能已写坏，否则切回来还会卡），
+     * 再从断点重新取源续播；同一首次数用完按播放失败处理。
+     */
+    internal fun recoverStuckPlayback(mediaId: String, reason: String) {
+        val track = _state.value.currentTrack ?: return
+        if (track.id != mediaId || !playWhenReadyRequested || !playerMatchesCurrentTrack() ||
+            trackLoader.isResolving || rapidTrackSwitch.presentation.value != null) return
+        val position = currentPlaybackPosition()
+        sourcePlaybackSessions.pause(position)
+        if (!stuckRecovery.mayRecover(track.id)) {
+            PlaybackDiagnosticsFile.append(STUCK_RECOVERY_TAG,
+                "《${track.title}》重新取源 $STUCK_RECOVERY_LIMIT 次后仍卡住（$reason），按播放失败处理", Log.WARN)
+            sourcePlaybackSessions.finish(SourcePlaybackSessionEndReason.ERROR, position)
+            recoverUnavailableTrack("播放卡住")
+            return
+        }
+        val cacheKey = stuckRecoveryCacheKey(track, playbackSession.player?.currentMediaItem)
+        PlaybackDiagnosticsFile.append(STUCK_RECOVERY_TAG, "《${track.title}》$reason：停播" +
+            (if (cacheKey != null) "、丢弃本首缓存" else "") + "后从 ${position}ms 重新取源", Log.WARN)
+        val previous = SupplementalPlaybackRequests.resource(track.previewUrl)
+        val generation = playbackRequestGeneration
+        autoMix.interrupt("播放卡住恢复")
+        // 停播让读取方关流，缓存才能删；播放意图保持不变
+        playbackSession.whenReady(Player::stop)
+        scope.launch {
+            if (cacheKey != null) withContext(Dispatchers.IO) { MusicDiskCache.available()?.discardForRecovery(cacheKey) }
+            if (generation != playbackRequestGeneration || !playWhenReadyRequested ||
+                _state.value.currentTrack?.id != track.id) return@launch
+            startTrack(track.copy(previewUrl = ""), _state.value.queue, position,
+                preserveRadio = _state.value.radioActive, recoverFrom = previous?.takeIf { it.sourceResource != null })
+        }
+    }
+
     internal fun pauseForUsbOutputLoss() {
         playWhenReadyRequested = false
         setPlaying(false)
@@ -574,6 +615,7 @@ class MusicPlaybackRuntime(private val application: Application) {
             return
         }
         val staleTicket = shouldPlay && currentTicketNeedsRenewal(current)
+        if (staleTicket) Log.i("MusicPlayback", "点播放时票据已到期，重新取源")
         if (shouldPlay &&
             (current.previewUrl.isBlank() || !playerMatchesCurrentTrack() || playbackSession.player?.playerError != null || staleTicket)
         ) {
@@ -825,6 +867,16 @@ class MusicPlaybackRuntime(private val application: Application) {
         seekPreview.clear()
         _playbackActivity.value = PlaybackActivity(_state.value.currentTrack?.id, false)
         playbackSession.whenReady(Player::pause)
+    }
+
+    /** 手动切下一首的歌词预建目标：迷你条所示的下一首及其缓存／本地歌词；没有可用歌词时为 null。 */
+    internal suspend fun upcomingTrackWithCachedLyrics(): MusicTrack? {
+        val next = miniPlayerNeighbor(_state.value, playbackHistory, true) ?: return null
+        if (next.lyrics.isNotEmpty()) return next
+        val lyrics = try { playbackResolver.cachedOrLibraryLyrics(next) }
+            catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+            catch (_: Exception) { emptyList() }
+        return next.copy(lyrics = lyrics).takeIf { lyrics.isNotEmpty() }
     }
 
     private fun commitRapidTrackSwitch(track: MusicTrack, direction: TrackTransitionDirection) {
@@ -1129,8 +1181,13 @@ class MusicPlaybackRuntime(private val application: Application) {
         val track = snapshot.currentTrack ?: return
         if (playWhenReadyRequested || playbackSession.player?.isPlaying == true) return
         if (snapshot.qualityChanging || rapidTrackSwitch.presentation.value != null || trackLoader.isResolving) return
-        if (!playerMatchesCurrentTrack() || playbackSession.player?.playerError != null) return
+        if (!playerMatchesCurrentTrack() || playbackSession.player?.playerError != null) {
+            // 诊断：回前台时播放器还没接上或已出错，这次不静默换票，点播放时再重新取源
+            Log.i("MusicPlayback", "回前台票据检查：跳过，播放器=${if (playbackSession.player == null) "未连接" else "不匹配或出错"}")
+            return
+        }
         if (!currentTicketNeedsRenewal(track)) return
+        Log.i("MusicPlayback", "回前台票据检查：已到期，静默换票")
         val previous = SupplementalPlaybackRequests.resource(track.previewUrl)
         val fallbackQuality = PlaybackOptions.effective(application, qualityPreferences.read(track.source), track.source)
             .playbackEquivalent()

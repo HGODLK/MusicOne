@@ -16,6 +16,7 @@ internal class QqQrLoginController(
     private val onChanged: (PlatformQrLoginStatus, String?, PlatformQrChallenge?) -> Unit,
     private val onSuccess: suspend (String, MusicAccount) -> Unit,
     private val onSecurity: (Throwable, Boolean) -> Boolean,
+    private val onStop: (PlatformQrChallenge) -> Unit = {},
     private val pollIntervalMs: Long = 2_000L,
     private val nowMillis: () -> Long = System::currentTimeMillis,
 ) {
@@ -43,7 +44,8 @@ internal class QqQrLoginController(
             currentCoroutineContext().ensureActive()
             if (generation != ticket) return@launch
             pending = challenge
-            deadline = nowMillis() + 180_000L
+            val lifetimeMs = challenge.expiresInSeconds.coerceAtLeast(30L) * 1_000L
+            deadline = nowMillis() + lifetimeMs
             onChanged(PlatformQrLoginStatus.WAITING_SCAN, challenge.scanMessage.ifBlank { "请使用${source.label} App 扫码" }, challenge)
             poll(ticket)
         }
@@ -51,9 +53,11 @@ internal class QqQrLoginController(
 
     fun stop() {
         generation++
+        val previous = pending
+        pending = null
         job?.cancel()
         job = null
-        pending = null
+        previous?.let(onStop)
     }
 
     fun mergeVerificationCredential(credential: String) {
@@ -76,11 +80,13 @@ internal class QqQrLoginController(
 
     private suspend fun poll(ticket: Long) {
         var scanned = false
+        var scannedMessage: String? = null
         while (generation == ticket) {
             delay(pollIntervalMs)
             val challenge = pending ?: return
             if (nowMillis() >= deadline) {
-                onChanged(PlatformQrLoginStatus.EXPIRED, "二维码已过期，请重新生成", null)
+                onStop(challenge)
+                onChanged(PlatformQrLoginStatus.EXPIRED, "二维码已过期，请点击刷新", null)
                 pending = null
                 return
             }
@@ -91,23 +97,34 @@ internal class QqQrLoginController(
             } catch (error: Throwable) {
                 currentCoroutineContext().ensureActive()
                 if (generation == ticket && !onSecurity(error, true)) {
+                    onStop(challenge)
                     onChanged(PlatformQrLoginStatus.FAILED, error.message ?: "扫码登录失败，请重试", null)
                 }
                 return
             }
             currentCoroutineContext().ensureActive()
             if (generation != ticket) return
-            // 微信长轮询超时不会撤销此前已扫码的提示。
+            // 长轮询或 MQTT 单轮等待超时不会撤销此前已扫码的提示。
             val status = if (scanned && result.status == PlatformQrLoginStatus.WAITING_SCAN) {
                 PlatformQrLoginStatus.WAITING_CONFIRM
             } else result.status
-            val message = if (status != result.status) "已扫码，请在手机上确认登录" else result.message
+            if (result.status == PlatformQrLoginStatus.WAITING_CONFIRM && result.message.isNotBlank()) {
+                scannedMessage = result.message
+            }
+            val message = if (status != result.status) {
+                scannedMessage ?: "已扫码，请在手机上确认登录"
+            } else result.message
             scanned = scanned || status == PlatformQrLoginStatus.WAITING_CONFIRM
             pending = challenge.copy(credentialSeed = result.credential)
             onChanged(status, message, pending)
             when (status) {
-                PlatformQrLoginStatus.EXPIRED, PlatformQrLoginStatus.FAILED -> { pending = null; return }
+                PlatformQrLoginStatus.EXPIRED, PlatformQrLoginStatus.FAILED -> {
+                    onStop(challenge)
+                    pending = null
+                    return
+                }
                 PlatformQrLoginStatus.SUCCESS -> {
+                    onStop(challenge)
                     pending = null
                     val account = result.account
                     if (account == null || result.credential.isBlank() || account.source != challenge.source) {

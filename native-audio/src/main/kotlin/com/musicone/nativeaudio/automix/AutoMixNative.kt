@@ -29,11 +29,15 @@ object AutoMixNative {
     /**
      * 跑完整决策与渲染。a 为 A 尾段存储（首帧在原曲 a.offset 处），b 为 B 头段存储；
      * 两个存储的数据移交给引擎，调用后为空，但仍须照常 close。片段按 outRate 输出（即 A 在播放链路里的采样率）。
+     * hook 在混音线程上被定期回调（约每 8ms 至多一次），可在其中阻塞避让；
+     * background=true 时混音期间线程降到最低优先级并限定在小核上，hook 返回 false 后恢复全速。
      */
     fun mix(a: AutoMixPcmStore, aTotal: Long, b: AutoMixPcmStore, bTotal: Long,
-            embA: FloatArray, framesA: Int, embB: FloatArray, framesB: Int, head: ByteArray, outRate: Int): AutoMixNativeResult? {
+            embA: FloatArray, framesA: Int, embB: FloatArray, framesB: Int, head: ByteArray, outRate: Int,
+            hook: AutoMixYieldHook? = null, background: Boolean = false): AutoMixNativeResult? {
         ensureLoaded()
-        return nativeMix(a.handle(), aTotal, b.handle(), bTotal, embA, framesA, embB, framesB, head, outRate, AutoMixNativeResult())
+        return nativeMix(a.handle(), aTotal, b.handle(), bTotal, embA, framesA, embB, framesB, head, outRate,
+            hook, background, AutoMixNativeResult())
     }
 
     // 以下句柄接口仅供 AutoMixPcmStore / AutoMixVoxInput 调用；不能用 internal（JVM 上会改名，JNI 找不到）
@@ -51,7 +55,14 @@ object AutoMixNative {
     external fun nativeVoxRelease(vox: Long)
     private external fun nativeMix(aStore: Long, aTotal: Long, bStore: Long, bTotal: Long,
                                    embA: FloatArray, framesA: Int, embB: FloatArray, framesB: Int, head: ByteArray,
-                                   outRate: Int, result: AutoMixNativeResult): AutoMixNativeResult?
+                                   outRate: Int, hook: AutoMixYieldHook?, background: Boolean,
+                                   result: AutoMixNativeResult): AutoMixNativeResult?
+}
+
+/** 原生混音检查点：在混音线程上回调，可阻塞避让界面动画；返回 false 表示临近切入点，混音线程退出后台模式全速跑完。 */
+@Keep
+fun interface AutoMixYieldHook {
+    fun checkpoint(): Boolean
 }
 
 /**

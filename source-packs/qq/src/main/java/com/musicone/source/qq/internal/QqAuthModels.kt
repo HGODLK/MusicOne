@@ -10,6 +10,7 @@ internal data class PlatformQrChallenge(
     val deviceId: String = "",
     val scanMessage: String = "",
     val verificationCredential: String = "",
+    val expiresInSeconds: Long = 180L,
 )
 
 internal data class PlatformQrResult(

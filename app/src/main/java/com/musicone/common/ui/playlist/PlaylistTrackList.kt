@@ -199,7 +199,7 @@ internal fun PlaylistTrackRow(
                     onUndo = { if (removalActions.playlistId.isNotBlank()) removalActions.set(track, false) else onFavorite() },
                     modifier = Modifier.onGloballyPositioned { menuAnchor = it.boundsInRoot() },
                 )
-                DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
+                DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) { ProvideUiScale {
                     DropdownMenuItem(
                         text = { Text(if (current && playing) "暂停" else "播放") },
                         enabled = displayed.playable,
@@ -217,7 +217,7 @@ internal fun PlaylistTrackRow(
                         enabled = !libraryUi.busy,
                         onClick = { menuExpanded = false; libraryUi.addTo(UNIFIED_PLAYLIST_ID, track) },
                     )
-                }
+                } }
             }
         }
         HorizontalDivider(Modifier.padding(start = 64.dp), color = MaterialTheme.colorScheme.onSurface.copy(alpha = .1f))

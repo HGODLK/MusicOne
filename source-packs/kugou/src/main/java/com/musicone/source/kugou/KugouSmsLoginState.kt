@@ -8,7 +8,7 @@ internal class KugouSmsRequestException(
     val credentialSeed: String,
 ) : PlatformApiException(message, apiCode)
 
-/** 补齐设备字段时保留短信发送和安全验证返回的 Cookie。 */
+/** 补齐设备字段时保留短信发送和安全验证返回的 Cookie，不伪造未注册的随机 dfid。 */
 internal fun kugouLoginDeviceCookie(existingCredential: String): String {
     val values = existingCredential.cookieValues().toMutableMap()
     val required = listOf("KUGOU_API_GUID", "KUGOU_API_MID", "KUGOU_API_MAC", "KUGOU_API_DEV")
@@ -18,7 +18,7 @@ internal fun kugouLoginDeviceCookie(existingCredential: String): String {
             if (values[name].isNullOrBlank()) values[name] = generated.getValue(name)
         }
     }
-    if (values["dfid"].isNullOrBlank()) values["dfid"] = KugouProtocol.randomDfid()
+    if (!KugouProtocol.isRegisteredDfid(values["dfid"])) values["dfid"] = "-"
     return values.asCookieHeader()
 }
 

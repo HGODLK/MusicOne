@@ -114,6 +114,18 @@ class KugouSavedCollectionTracksTest {
         assertSame(expected, reader.read(collection(target), target, SourceCursorRequest(), cookie, false, {}) { expected })
     }
 
+    @Test fun emptiedOwnedCollectionReadsAsEmptyButMalformedPagesStillFail() {
+        // 自建歌单（含“我喜欢”）收藏一首再取消后变空，酷狗首页返回 count=0 且 info 为 null 或缺失
+        val owned = target(owned = true, count = 1)
+        listOf(emptyData(), JSONObject().put("count", 0)).forEach { data ->
+            copyClient({ data }).visitEntries(cookie, owned) { fail("空歌单不应交付歌曲") }
+        }
+        copyClient({ JSONObject().put("count", 0) }).visitEntries(cookie, target(count = 0)) { fail("空收藏副本不应交付歌曲") }
+        listOf(emptyData().put("count", 3), emptyData("invalid"), JSONObject()).forEach { data ->
+            assertThrows(PlatformApiException::class.java) { copyClient({ data }).visitEntries(cookie, owned) {} }
+        }
+    }
+
     @Test fun onlyExplicitFirstEmptySavedCopyCanSelectOrigin() {
         val target = target()
         assertTrue(target.hasEmptySavedCopy(emptyData(), 1))

@@ -20,8 +20,9 @@ class FixedRatePcmProcessorTest {
     /** 假转换器：每帧原样输出一次，冲出时给 2 帧 0.9。 */
     private class FakeResampler : FixedRateResampler {
         var closed = false
-        override fun convert(src: FloatArray, frames: Int) = src.copyOf(frames * 2)
-        override fun drain() = FloatArray(4) { 0.9f }
+        override var output = FloatArray(0)
+        override fun convert(src: FloatArray, frames: Int): Int { output = src.copyOf(frames * 2); return frames }
+        override fun drain(): Int { output = FloatArray(4) { 0.9f }; return 2 }
         override fun close() { closed = true }
     }
 

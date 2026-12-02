@@ -5,6 +5,7 @@ import android.util.AtomicFile
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.io.Writer
 import java.util.concurrent.CopyOnWriteArraySet
 
 internal class SourcePreferences(file: File) : SharedPreferences {
@@ -56,19 +57,41 @@ internal class SourcePreferences(file: File) : SharedPreferences {
         override fun commit(): Boolean = synchronized(this@SourcePreferences) {
             val next = if (clear) mutableMapOf() else values.toMutableMap()
             updates.forEach { (key, value) -> if (value == null) next.remove(key) else next[key] = value }
-            val json = JSONObject()
-            next.forEach { (key, value) -> json.put(key, JSONObject().apply {
-                put("type", when (value) { is String -> "string"; is Boolean -> "boolean"; is Int -> "int"; is Long -> "long"; is Float -> "float"; else -> "set" })
-                put("value", if (value is Set<*>) JSONArray(value.toList()) else value)
-            }) }
+            val changed = (values.keys + next.keys).filter { values[it] != next[it] }
+            // 内容没变就不重写整个文件（音源常在刷新时写回同样的大段缓存）
+            if (changed.isEmpty() && atomic.baseFile.exists()) return@synchronized true
             atomic.baseFile.parentFile!!.mkdirs()
             val output = atomic.startWrite()
-            try { output.write(json.toString().toByteArray()); atomic.finishWrite(output) }
-            catch (_: Exception) { atomic.failWrite(output); return@synchronized false }
-            val changed = (values.keys + next.keys).filter { values[it] != next[it] }
+            try {
+                val text = output.bufferedWriter(Charsets.UTF_8)
+                writeValues(text, next)
+                text.flush()
+                atomic.finishWrite(output)
+            } catch (_: Exception) { atomic.failWrite(output); return@synchronized false }
             values.clear(); values.putAll(next)
             changed.forEach { key -> listeners.forEach { it.onSharedPreferenceChanged(this@SourcePreferences, key) } }
             true
         }
     }
+}
+
+/** 逐项写出与原格式相同的 JSON（{"键":{"type":…,"value":…}}），不在内存里先拼出整份字符串。 */
+private fun writeValues(text: Writer, values: Map<String, Any>) {
+    text.write("{")
+    var first = true
+    values.forEach { (key, value) ->
+        if (!first) text.write(",")
+        first = false
+        val type = when (value) { is String -> "string"; is Boolean -> "boolean"; is Int -> "int"; is Long -> "long"; is Float -> "float"; else -> "set" }
+        text.write(JSONObject.quote(key))
+        text.write(""":{"type":"$type","value":""")
+        when (value) {
+            is String -> text.write(JSONObject.quote(value))
+            is Boolean, is Int, is Long -> text.write(value.toString())
+            is Float -> text.write(JSONObject.numberToString(value))
+            else -> text.write(JSONArray((value as Set<*>).toList()).toString())
+        }
+        text.write("}")
+    }
+    text.write("}")
 }

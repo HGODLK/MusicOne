@@ -15,7 +15,9 @@ internal class KugouListeningReporter(
     private val capture: () -> KugouAccountRequest,
     private val check: (KugouAccountRequest) -> Unit,
     private val client: KugouListeningService,
-    private val failed: (String) -> Unit = { stage -> runCatching { Log.w("KugouListen", "酷狗听歌同步未完成：$stage") }; Unit },
+    // 只记阶段、异常类型和接口错误码，不记 Cookie、Token 和响应原文
+    private val failed: (String, Exception) -> Unit = { stage, error -> runCatching { Log.w("KugouListen",
+        "酷狗听歌同步未完成：$stage error=${error.javaClass.simpleName} code=${(error as? PlatformApiException)?.apiCode ?: 0}") }; Unit },
 ) : SourcePlaybackSessionObserver {
     private data class Session(val id: String, val owner: KugouAccountRequest, val track: TrackIdentity,
         var sequence: Long, var playedMs: Long, var submittedMs: Long = 0, var csccSong: Long? = null)
@@ -86,5 +88,5 @@ internal class KugouListeningReporter(
 
     private suspend fun <T> attempt(stage: String, action: suspend () -> T): T? = try { action() }
     catch (cancelled: CancellationException) { throw cancelled }
-    catch (_: Exception) { failed(stage); null }
+    catch (error: Exception) { failed(stage, error); null }
 }

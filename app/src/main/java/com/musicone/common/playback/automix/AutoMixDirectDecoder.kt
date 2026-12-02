@@ -30,11 +30,8 @@ internal object AutoMixDirectDecoder {
     private const val TAG = "MusicOneAutoMix"
     private const val TIMEOUT_US = 10_000L
     private val DIRECT_MIMES = setOf(MediaFormat.MIMETYPE_AUDIO_MPEG, MediaFormat.MIMETYPE_AUDIO_FLAC, MediaFormat.MIMETYPE_AUDIO_RAW)
-    /**
-     * 解码速度上限（媒体时长 / 实际耗时）。真正的解码跑在系统编解码进程里，不受本线程优先级约束，
-     * 不限速时会以上百倍速长时间占满一个大核并拉高频率，界面跟着掉帧；40 倍速下 4 分钟的 A 约 6 秒解完。
-     */
-    private const val MAX_SPEED = 40.0
+    /** 解码速度上限，见 AUTOMIX_DECODE_MAX_SPEED。 */
+    private const val MAX_SPEED = AUTOMIX_DECODE_MAX_SPEED
     /** 实际进度落后限速线超过这么久就重新起算。 */
     private const val PACE_SLACK_MS = 500L
 
@@ -119,6 +116,10 @@ internal object AutoMixDirectDecoder {
                     val pause = autoMixDecodePauseMs(mediaMs - paceMediaMs, now - paceAtMs, MAX_SPEED)
                     if (pause > 0L) delay(pause)
                     else if (now - paceAtMs - (mediaMs - paceMediaMs) / MAX_SPEED > PACE_SLACK_MS) { paceAtMs = now; paceMediaMs = mediaMs }
+                    // 歌词切句、切歌换色期间先停；停顿算进限速起点，恢复后不全速追赶
+                    val held = SystemClock.elapsedRealtime()
+                    AutoMixYieldGate.awaitQuiet()
+                    paceAtMs += SystemClock.elapsedRealtime() - held
                 }
                 if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) break
                 if (!keepTail && r != null && r.headComplete) break
@@ -143,6 +144,12 @@ internal object AutoMixDirectDecoder {
         }
     }
 }
+
+/**
+ * 离线解码速度上限（媒体时长 / 实际耗时），直连与播放器两条解码路径共用。真正的解码跑在系统编解码进程里，
+ * 不受分析线程优先级约束，不限速时会以上百倍速长时间占满一个大核并拉高频率，界面跟着掉帧；40 倍速下 4 分钟的 A 约 6 秒解完。
+ */
+internal const val AUTOMIX_DECODE_MAX_SPEED = 40.0
 
 /** 直连解码限速：自起算点以来解出的媒体时长超过“耗时 × 倍速上限”时返回需要等待的毫秒数，否则为 0。 */
 internal fun autoMixDecodePauseMs(decodedMediaMs: Long, elapsedMs: Long, maxSpeed: Double): Long {

@@ -51,7 +51,7 @@ internal fun ArtistFollowButton(artist: MainSourceArtist) {
             finally { busy = false }
         }
     }) { Text(if (busy) "处理中…" else if (followed == true) "已关注" else if (followed == null && account != null) "重试" else "关注") }
-    error?.let { message -> AlertDialog(onDismissRequest = { error = null }, title = { Text("歌手关注") },
+    error?.let { message -> UiScaledAlertDialog(onDismissRequest = { error = null }, title = { Text("歌手关注") },
         text = { Text(message) }, confirmButton = { TextButton(onClick = { error = null }) { Text("知道了") } }) }
 }
 
@@ -89,7 +89,7 @@ internal fun ArtistFollowingDirectory(source: MusicSource, accountId: String?) {
         catch (failure: Exception) { error = failure.asUserMessage() }
         finally { loading = false }
     }
-    AlertDialog(onDismissRequest = { open = false }, title = { Text("我关注的歌手") }, text = {
+    UiScaledAlertDialog(onDismissRequest = { open = false }, title = { Text("我关注的歌手") }, text = {
         Column {
             if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
             error?.let { Text(it, color = MaterialTheme.colorScheme.error); TextButton(onClick = { revision++ }) { Text("重试") } }

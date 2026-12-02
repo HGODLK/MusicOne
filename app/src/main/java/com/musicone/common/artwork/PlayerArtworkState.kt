@@ -2,6 +2,8 @@ package com.musicone
 
 import android.graphics.Bitmap
 import androidx.compose.runtime.*
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -23,19 +25,32 @@ internal data class PlayerArtworkFrame(val identity: ArtworkIdentity, val bitmap
 @Composable
 internal fun rememberPlayerArtwork(track: MusicTrack): State<PlayerArtworkFrame> {
     val identity = track.artworkIdentity()
-    val initial = remember { PlayerArtworkFrame(identity, ArtworkRepository.peek(identity.url)) }
-    return produceState(initial, identity) {
+    val state = remember { mutableStateOf(PlayerArtworkFrame(identity, ArtworkRepository.peek(identity.url))) }
+    var resumeSignal by remember { mutableIntStateOf(0) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { resumeSignal++ }
+    LaunchedEffect(identity) {
         // 每次实际切换立即准备封面，旧封面在准备期间保持可见。
         val bitmap = ArtworkRepository.peek(identity.url) ?: ArtworkRepository.load(identity.url)
         ArtworkColorFieldRepository.prepare(identity, bitmap)
-        if (bitmap == null && value.bitmap != null && identity.url == null) {
+        if (bitmap == null && state.value.bitmap != null && identity.url == null) {
             // 切歌后如果新歌暂时没封面，按音源配置短暂停留旧封面等详情补全，元数据一到就立刻取消等待。
             delay((track.source.playerPresentation?.missingArtworkHoldMs ?: 0L).coerceAtLeast(0L))
         }
         // 加载期间保留上一张真实封面；目标确认无封面后才使用占位图。
         coroutineContext.ensureActive()
-        value = PlayerArtworkFrame(identity, bitmap)
+        state.value = PlayerArtworkFrame(identity, bitmap)
     }
+    LaunchedEffect(resumeSignal, identity) {
+        // 后台受系统限网导致封面加载失败时，回前台补拉一次；已有图时不做任何事。
+        if (resumeSignal == 0 || identity.url.isNullOrBlank()) return@LaunchedEffect
+        val current = state.value
+        if (current.identity == identity && current.bitmap != null) return@LaunchedEffect
+        val bitmap = ArtworkRepository.peek(identity.url) ?: ArtworkRepository.load(identity.url) ?: return@LaunchedEffect
+        ArtworkColorFieldRepository.prepare(identity, bitmap)
+        coroutineContext.ensureActive()
+        state.value = PlayerArtworkFrame(identity, bitmap)
+    }
+    return state
 }
 
 internal fun adjacentArtworkUrls(current: MusicTrack?, queue: List<MusicTrack>): List<String> {

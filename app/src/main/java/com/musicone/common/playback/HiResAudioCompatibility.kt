@@ -31,6 +31,8 @@ internal class HiResCompatibleRenderersFactory(context: Context) : DefaultRender
         private set
     var lgAudioSink: LgHiResAudioSink? = null
         private set
+    var audioEffectSink: AudioEffectAudioSink? = null
+        private set
 
     init {
         setEnableDecoderFallback(true)
@@ -80,8 +82,11 @@ internal class HiResCompatibleRenderersFactory(context: Context) : DefaultRender
         val output = if (isLgAudioDevice(android.os.Build.MANUFACTURER)) {
             LgHiResAudioSink(context, usb).also { lgAudioSink = it }
         } else usb
+        // 均衡／左右平衡／单声道：在自然过渡之下、全部输出路径之上，参数中性时原样透传
+        AudioEffectStore.initialize(context)
+        val effects = AudioEffectAudioSink(output).also { audioEffectSink = it }
         // 自然过渡包在最外层，没触发过渡时原样往下传
-        return AutoMixAudioSink(output, seamlessFormatChange = { fixedRate.normalizing }).also { AutoMixEngine.sink = it }
+        return AutoMixAudioSink(effects, seamlessFormatChange = { fixedRate.normalizing }, innerDiagnostics = fixedRate::diagnostics).also { AutoMixEngine.sink = it }
     }
 
     override fun buildAudioRenderers(
@@ -118,6 +123,7 @@ internal class HiResCompatibleRenderersFactory(context: Context) : DefaultRender
             audioSink = audioSink,
             usbAudioSink = usbAudioSink,
             lgAudioSink = lgAudioSink,
+            audioEffectSink = audioEffectSink,
         )
     }
 }
@@ -133,6 +139,7 @@ private class HiResMediaCodecAudioRenderer(
     audioSink: AudioSink,
     private val usbAudioSink: MusicOneUsbAudioSink?,
     private val lgAudioSink: LgHiResAudioSink?,
+    private val audioEffectSink: AudioEffectAudioSink?,
 ) : MediaCodecAudioRenderer(
     context,
     codecAdapterFactory,
@@ -145,6 +152,7 @@ private class HiResMediaCodecAudioRenderer(
     override fun onInputFormatChanged(formatHolder: FormatHolder): DecoderReuseEvaluation? {
         usbAudioSink?.setSourceFormat(formatHolder.format)
         lgAudioSink?.setSourceFormat(formatHolder.format)
+        audioEffectSink?.setSourceFormat(formatHolder.format)
         return super.onInputFormatChanged(formatHolder)
     }
 

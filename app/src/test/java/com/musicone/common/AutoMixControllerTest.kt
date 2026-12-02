@@ -32,6 +32,7 @@ class AutoMixControllerTest {
     private lateinit var fake: FakeAutoMixPlayer
     private lateinit var host: Host
     private var enabled = true
+    private var lyricsSettled = true
     private var clipMs = 0L
     private val analyzed = mutableListOf<Pair<String, String>>()
 
@@ -53,6 +54,7 @@ class AutoMixControllerTest {
 
     @Before fun setUp() {
         resetSession()
+        lyricsSettled = true
         fake = FakeAutoMixPlayer()
         fake.items += MediaItem.Builder().setMediaId(a.id).build()
         host = Host()
@@ -83,6 +85,7 @@ class AutoMixControllerTest {
             tagOf = fake::tagOf,
             markActive = { _, _ -> },
             clipClockMs = { clipMs },
+            lyricsSettled = { lyricsSettled },
         )
         return AutoMixController(ContextWrapper(null), backgroundScope, host, deps).also { it.start() }
     }
@@ -239,6 +242,58 @@ class AutoMixControllerTest {
         host.next = null
         advanceTimeBy(10_000L); runCurrent()
         assertTrue(analyzed.isEmpty())
+        controller.stop()
+    }
+
+    @Test fun settleTimerResetsWhilePausedOrBuffering() = runTest {
+        val controller = controller()
+        fake.isPlaying = false
+        advanceTimeBy(10_000L); runCurrent()
+        assertTrue("暂停期间不能开始分析", analyzed.isEmpty())
+        fake.isPlaying = true
+        advanceTimeBy(4_000L); runCurrent()
+        assertTrue("恢复播放后不足 5 秒不能开始分析", analyzed.isEmpty())
+        // 缓冲也会打断连续出声计时
+        fake.state = androidx.media3.common.Player.STATE_BUFFERING
+        advanceTimeBy(2_000L); runCurrent()
+        fake.state = androidx.media3.common.Player.STATE_READY
+        advanceTimeBy(4_000L); runCurrent()
+        assertTrue("缓冲恢复后要重新满 5 秒", analyzed.isEmpty())
+        advanceTimeBy(2_000L); runCurrent()
+        assertEquals(1, analyzed.size)
+        controller.stop()
+    }
+
+    @Test fun waitsForLyricsSettledBeforeCountingFiveSeconds() = runTest {
+        val controller = controller()
+        lyricsSettled = false
+        advanceTimeBy(8_000L); runCurrent()
+        assertTrue("歌词未就绪时不开始分析", analyzed.isEmpty())
+        lyricsSettled = true
+        advanceTimeBy(4_000L); runCurrent()
+        assertTrue("歌词就绪后要再满 5 秒稳定时间", analyzed.isEmpty())
+        advanceTimeBy(2_000L); runCurrent()
+        assertEquals(1, analyzed.size)
+        controller.stop()
+    }
+
+    @Test fun startsAnalysisAfterLyricWaitTimeout() = runTest {
+        val controller = controller()
+        lyricsSettled = false
+        advanceTimeBy(15_500L); runCurrent()
+        assertTrue("等满 15 秒上限后仍需过 5 秒稳定期", analyzed.isEmpty())
+        advanceTimeBy(6_000L); runCurrent()
+        assertEquals("歌词一直未就绪，超时后照常分析", 1, analyzed.size)
+        controller.stop()
+    }
+
+    @Test fun skipsLyricWaitWhenRemainingIsUnderTwoMinutes() = runTest {
+        val controller = controller()
+        lyricsSettled = false
+        // A 总长 240s，当前 150s，剩余 90s < 120s：不等歌词，满 5 秒直接开始
+        fake.positionMs = 150_000L
+        advanceTimeBy(6_500L); runCurrent()
+        assertEquals(1, analyzed.size)
         controller.stop()
     }
 }

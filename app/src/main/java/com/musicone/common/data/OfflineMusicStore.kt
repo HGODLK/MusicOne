@@ -44,11 +44,13 @@ internal class OfflineMusicStore(private val context: Context) {
     }
 
     private fun physical(reference: String, record: JSONObject) = record.optString("cacheKey", reference)
-    private fun record(key: String): JSONObject? = records().firstOrNull { physical(it.first, it.second) == key }?.second
+    private fun record(key: String, rows: List<Pair<String, JSONObject>> = records()): JSONObject? =
+        rows.firstOrNull { physical(it.first, it.second) == key }?.second
 
     // 只在 IO 线程调用；未完成播放前校验的整首缓存也能在断网后补验。
-    fun verifiedComplete(key: String): Boolean {
-        val record = record(key)
+    fun verifiedComplete(key: String): Boolean = verifiedComplete(key, record(key))
+
+    private fun verifiedComplete(key: String, record: JSONObject?): Boolean {
         return verifyOfflineRecord(record, completeBytes(key), {
             cachedAudioDuration(MusicDiskCache.get(context).audio, key, offlinePlaybackUrl(key))
         }, { full -> verify(key, full) })
@@ -116,9 +118,9 @@ internal class OfflineMusicStore(private val context: Context) {
         MusicDiskCache.get(context).trust(key, full)
     }
 
-    private fun ordinaryKeys(track: MusicTrack): List<String> {
+    private fun ordinaryKeys(track: MusicTrack, sourceRows: List<Pair<String, JSONObject>> = records(track.source)): List<String> {
         val cache = MusicDiskCache.get(context).audio
-        val referenced = records(track.source).filter { it.second.optString("id") == track.id }
+        val referenced = sourceRows.filter { it.second.optString("id") == track.id }
             .map { physical(it.first, it.second) }
         // DASH 音轨要靠 MPD 清单恢复，这里排除掉，防止被普通音频的前缀匹配扫进去。
         val dashKeys = supplemental.recordedKeys(track).toSet()
@@ -174,15 +176,19 @@ internal class OfflineMusicStore(private val context: Context) {
 
     suspend fun resolve(track: MusicTrack, preferred: AudioQuality, allowOtherQuality: Boolean): ResolvedPlayback? = withContext(Dispatchers.IO) {
         val dash = supplemental.resolve(track, preferred, allowOtherQuality)
-        val candidates = ordinaryKeys(track).mapNotNull { key ->
-            val saved = record(key)
+        // 离线索引每条都带完整歌曲资料，整份解析很贵；一次取源只解析一遍，查记录和补验都复用这份结果
+        val rows = records()
+        val namespace = sourceCacheNamespace(context, track.source)
+        val sourceRows = rows.filter { it.first.substringBefore('|') == namespace }
+        val candidates = ordinaryKeys(track, sourceRows).mapNotNull { key ->
+            val saved = record(key, rows)
             val url = offlinePlaybackUrl(key)
             val storedQuality = offlineRecordQuality(key, saved) ?: return@mapNotNull null
             val mediaInfo = cachedFlacMediaInfo(MusicDiskCache.get(context).audio, key, url)
             val quality = offlineStandardQuality(storedQuality, saved?.storedQuality() != null, mediaInfo)
             if (!DolbyPlaybackPolicy.permits(quality)) return@mapNotNull null
             if (quality.capabilityQuality == AudioQuality.DOLBY && preferred.capabilityQuality != AudioQuality.DOLBY) return@mapNotNull null
-            if ((!allowOtherQuality && quality != preferred) || !verifiedComplete(key)) return@mapNotNull null
+            if ((!allowOtherQuality && quality != preferred) || !verifiedComplete(key, saved)) return@mapNotNull null
             val restored = saved?.toStoredTrack() ?: track
             val resource = PlaybackSource(url, preferred, quality, quality.bitRate, if (quality.isCustom) saved?.optString("resourceFormat").orEmpty() else "",
                 false, actualFormat = mediaInfo?.description, mimeType = if (quality.isCustom) saved?.optString("resourceMime")?.takeIf(String::isNotBlank) else null)

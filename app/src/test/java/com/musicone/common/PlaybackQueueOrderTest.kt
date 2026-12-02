@@ -14,7 +14,7 @@ class PlaybackQueueOrderTest {
             .let { it.copy(currentTrack = it.queue[1_500]) }
         assertEquals(2_505, state.queue.size)
         val encoding = MixedPlaybackSnapshotEncoding()
-        val saved = JSONObject(encoding.contentIfChanged(state)!!).toMixedPlaybackState()
+        val saved = encoding.contentIfChanged(state)!!.snapshot().toMixedPlaybackState()
         val restored = requireNotNull(saved).withPlaybackMode(PlayerPlaybackMode.LIST)
         assertEquals(large.map { it.id }, restored.queue.map { it.id })
         val added = large.first().copy(id = "qq-new")
@@ -80,7 +80,7 @@ class PlaybackQueueOrderTest {
         val shuffled = MusicOneUiState(currentTrack = tracks[4], queue = tracks)
             .withPlaybackMode(PlayerPlaybackMode.SHUFFLE, Random(8))
         val encoding = MixedPlaybackSnapshotEncoding()
-        val snapshot = JSONObject(encoding.contentIfChanged(shuffled)!!)
+        val snapshot = encoding.contentIfChanged(shuffled)!!.snapshot()
             .toMixedPlaybackState()
         val restored = requireNotNull(snapshot)
         assertEquals(shuffled.queue.map { it.id }, restored.queue.map { it.id })
@@ -99,7 +99,7 @@ class PlaybackQueueOrderTest {
 
     @Test fun snapshotsWithoutOriginalOrderStillRestoreTheirVisibleQueue() {
         val state = MusicOneUiState(currentTrack = tracks[0], queue = tracks, shuffle = true)
-        val json = JSONObject(MixedPlaybackSnapshotEncoding().contentIfChanged(state)!!)
+        val json = MixedPlaybackSnapshotEncoding().contentIfChanged(state)!!.snapshot()
         json.remove("order")
         val restored = requireNotNull(json.toMixedPlaybackState())
         assertEquals(tracks.map { it.id }, restored.withPlaybackMode(PlayerPlaybackMode.LIST).queue.map { it.id })

@@ -31,6 +31,7 @@ internal class SettingsNavigation {
     fun openLibrary() { forward = true; destination = SettingsDestination.MUSIC_LIBRARY }
     fun openAiAssistant() { forward = true; destination = SettingsDestination.AI_ASSISTANT }
     fun openCustomFonts() { forward = true; destination = SettingsDestination.CUSTOM_FONTS }
+    fun openAudioEffects() { forward = true; destination = SettingsDestination.AUDIO_EFFECTS }
     fun openSupplemental() { forward = true; supplementalEntryRevision++; supplementalSourceId = null; supplementalReturn = SettingsDestination.SETTINGS; destination = SettingsDestination.SUPPLEMENTAL }
     fun openSupplementalSource(sourceId: String) {
         forward = true
@@ -66,6 +67,7 @@ internal class SettingsNavigation {
             SettingsDestination.MUSIC_LIBRARY -> SettingsDestination.SETTINGS
             SettingsDestination.AI_ASSISTANT -> SettingsDestination.SETTINGS
             SettingsDestination.CUSTOM_FONTS -> SettingsDestination.SETTINGS
+            SettingsDestination.AUDIO_EFFECTS -> SettingsDestination.SETTINGS
             SettingsDestination.SUPPLEMENTAL -> supplementalReturn
             SettingsDestination.SOURCE_MANAGEMENT -> managementReturn
             SettingsDestination.PLATFORM_LOGIN -> loginReturn

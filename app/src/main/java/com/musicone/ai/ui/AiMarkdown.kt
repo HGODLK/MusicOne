@@ -11,6 +11,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import io.noties.markwon.Markwon
 import io.noties.markwon.ext.tables.TableAwareMovementMethod
@@ -106,6 +107,8 @@ internal fun AiMarkdown(text: String, modifier: Modifier = Modifier, small: Bool
 
 @Composable
 private fun AiMarkdownText(text: CharSequence, markwon: Markwon, ink: Int, link: Int, size: Float, modifier: Modifier) {
+    // 原生 TextView 只认系统密度，字号先按 Compose 当前（含界面大小缩放）的密度换成像素。
+    val sizePx = with(androidx.compose.ui.platform.LocalDensity.current) { size.sp.toPx() }
     AndroidView(modifier = modifier, factory = { context -> TextView(context).apply {
         setPadding(0, 0, 0, 0)
         includeFontPadding = false
@@ -114,7 +117,7 @@ private fun AiMarkdownText(text: CharSequence, markwon: Markwon, ink: Int, link:
     } }, update = { view ->
         view.setTextColor(ink)
         view.setLinkTextColor(link)
-        view.setTextSize(TypedValue.COMPLEX_UNIT_SP, size)
+        view.setTextSize(TypedValue.COMPLEX_UNIT_PX, sizePx)
         // 文本对象没变就不重复 setText，避免打断选词或触发 TextView 重排。
         if (view.tag !== text) {
             markwon.setParsedMarkdown(view, text as android.text.Spanned)

@@ -39,20 +39,26 @@ internal data class AtmosphereBlobMotion(
     val phaseY: Double,
 )
 
-/** 九个采样色保持均匀覆盖，整段播放会话共用路径，切歌只改变颜色而不改变位置。 */
+/**
+ * 十六个采样色保持均匀覆盖，整段播放会话共用路径，切歌只改变颜色而不改变位置。
+ * 网格从 3×3 细分到 4×4 时，直径、漂移与抖动按 3/4 同比缩小：十六个色团的总覆盖面积与原九个相当，GPU 叠绘开销不变。
+ */
 internal fun atmosphereBlobMotions(): List<AtmosphereBlobMotion> {
     val random = Random(ATMOSPHERE_MOTION_SEED)
-    val cells = (0 until 9).shuffled(random)
-    return List(9) { index ->
+    val grid = ArtworkColorSampler.GRID_SIDE
+    val count = grid * grid
+    val scale = 3f / grid
+    val cells = (0 until count).shuffled(random)
+    return List(count) { index ->
         val cell = cells[index]
-        val column = cell % 3
-        val row = cell / 3
+        val column = cell % grid
+        val row = cell / grid
         AtmosphereBlobMotion(
-            baseX = (column + .5f) / 3f + (random.nextFloat() - .5f) * .12f,
-            baseY = (row + .5f) / 3f + (random.nextFloat() - .5f) * .12f,
-            travelX = .08f + random.nextFloat() * .08f,
-            travelY = .07f + random.nextFloat() * .07f,
-            diameter = .72f + random.nextFloat() * .22f,
+            baseX = (column + .5f) / grid + (random.nextFloat() - .5f) * .12f * scale,
+            baseY = (row + .5f) / grid + (random.nextFloat() - .5f) * .12f * scale,
+            travelX = (.08f + random.nextFloat() * .08f) * scale,
+            travelY = (.07f + random.nextFloat() * .07f) * scale,
+            diameter = (.72f + random.nextFloat() * .22f) * scale,
             frequencyX = .34 + random.nextDouble() * .28,
             frequencyY = .31 + random.nextDouble() * .25,
             phaseX = random.nextDouble() * Math.PI * 2.0,
@@ -88,7 +94,7 @@ internal fun ArtworkAtmosphereBlobs(
             (longEdge * motions[index].diameter).roundToInt().coerceAtLeast(1)
         }
         val filters = arrayOfNulls<ColorFilter>(motions.size)
-        // 各色团上次着色的颜色；渐变期间颜色未变就复用滤镜，避免每帧新建九个对象
+        // 各色团上次着色的颜色；渐变期间颜色未变就复用滤镜，避免每帧新建十六个对象
         val tinted = LongArray(motions.size)
         var settledFor: AtmosphereSweep? = null
         onDrawBehind {
@@ -96,7 +102,7 @@ internal fun ArtworkAtmosphereBlobs(
             val rotation = rotationDegrees()
             val settled = current.settled
             if (settled) {
-                // 稳定态复用滤镜，仍逐帧绘制全部九个色团。
+                // 稳定态复用滤镜，仍逐帧绘制全部十六个色团。
                 if (settledFor !== current) {
                     for (index in filters.indices) {
                         val color = current.colorAt(index, 1f)

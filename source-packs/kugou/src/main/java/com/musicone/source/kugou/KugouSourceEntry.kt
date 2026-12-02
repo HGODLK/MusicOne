@@ -6,21 +6,25 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 class KugouSourceEntry : SourceEntry, SourceMembershipProvider {
-    override val descriptor = SourceDescriptor(KUGOU_SOURCE_ID, "酷狗音乐", SourceKind.MAIN, 3, "1.2",
+    override val descriptor = SourceDescriptor(KUGOU_SOURCE_ID, "酷狗音乐", SourceKind.MAIN, 4, "1.3",
         setOf(SourceCapability.PLAYBACK, SourceCapability.HOME, SourceCapability.SEARCH, SourceCapability.ACCOUNT,
             SourceCapability.PLAYLIST, SourceCapability.ARTIST, SourceCapability.ALBUM, SourceCapability.RADIO,
-            SourceCapability.LYRICS),
+            SourceCapability.LYRICS, SourceCapability.SETTINGS),
         useCustomPages = true, requiresLogin = true,
         permissions = SourcePermissions(editTrackMetadata = false, replaceManualLyrics = false, adjustLineOffset = true),
         presentation = SourcePresentation(pageColorArgb = KUGOU_PAGE_COLOR, radioColorArgb = KUGOU_PAGE_COLOR,
-            lineLeadMs = 185, wordLeadMs = 115))
+            lineLeadMs = 265, wordLeadMs = 115))
     override val implementedCapabilities = descriptor.capabilities
     private lateinit var state: KugouPackageState
     override val membershipDetector: SourceMembershipDetector = KugouMembershipDeclaration {
         if (::state.isInitialized) state else null
     }
     private val catalogService = KugouSourceCatalog { state }
-    private val discoveryService: KugouSourceDiscovery = KugouSourceDiscovery({ state }, catalogService::remember, recentChanged = { homeController.invalidateRecent(it) })
+    private val discoveryService: KugouSourceDiscovery = KugouSourceDiscovery(
+        { state },
+        catalogService::remember,
+        recentChanged = { account, track -> homeController.invalidateRecent(account, track) },
+    )
     private val searchService = KugouSourceSearch(state = { state })
     private val entityService = KugouSourceEntities(state = { state })
     private val collectionService = KugouCollectionService({ state }, catalogService)
@@ -33,13 +37,26 @@ class KugouSourceEntry : SourceEntry, SourceMembershipProvider {
         KugouHomeSnapshotStore(java.io.File(state.environment.dataDirectory, "home-snapshot-v1")),
         prepareArtwork = { snapshot -> prepareKugouHomeCachedArtwork(state.environment, snapshot) }) }
     private val homeController by homeControllerCache
+    private val similarShelfCache = lazy {
+        KugouSimilarShelfController(
+            scope = state.scope,
+            ownerProvider = { KugouHomeOwner(state.account()?.userId, state.revision.get()) },
+            snapshots = KugouSimilarShelfSnapshotStore(java.io.File(state.environment.dataDirectory, "similar-shelf-v1")),
+            loadSimilar = { seed, limit ->
+                discoveryService.similar(seed, SourceCursorRequest(limit = limit)).items
+            },
+        )
+    }
+    private val similarShelf by similarShelfCache
     private val rootState = MutableStateFlow(SourcePageState())
-    private val root by lazy { KugouPublicRoot(state, homeController, homeCollections,
+    private val root by lazy { KugouPublicRoot(state, homeController, similarShelf, homeCollections,
         KugouHomeActions(state, homeCollections), rootState) }
     override val pageState = rootState.asStateFlow()
     private val loginPage = KugouSourceAuthenticationPage({ state }, authenticationService) {}
+    private val settingsPage = KugouSourceSettingsPage { state }
     override val authentication: SourceAuthentication = authenticationService
     override val authenticationPage: SourceAuthenticationPage = loginPage
+    override val settings: SourceSettings = settingsPage
     override val discovery: SourceDiscovery = discoveryService
     override val search: SourceSearch = searchService
     override val entities: SourceEntities = entityService
@@ -54,14 +71,24 @@ class KugouSourceEntry : SourceEntry, SourceMembershipProvider {
         check(!::state.isInitialized)
         state = KugouPackageState(environment) {
             if (homeControllerCache.isInitialized()) homeController.clearMemory()
+            if (similarShelfCache.isInitialized()) similarShelf.clearMemory()
             collectionService.clearMemory()
             catalogService.clearMemory()
             homeCollections.clearMemory()
         }
-        if (!environment.validationOnly) homeController.restoreSnapshot()
+        if (!environment.validationOnly) {
+            homeController.restoreSnapshot()
+            state.scheduleStartupVerification()
+        }
     }
     override fun onBack(): Boolean = loginPage.onBack() || root.onBack()
-    override fun close() { if (::state.isInitialized) { authenticationService.cancel(); state.close() } }
+    override fun close() {
+        if (::state.isInitialized) {
+            if (similarShelfCache.isInitialized()) similarShelf.clearMemory()
+            authenticationService.cancel()
+            state.close()
+        }
+    }
     // 首页用包内自定义组合，其余页面直接用宿主公共页
     @Composable override fun Content(route: SourceRoute) {
         KugouRequiredLogin(state.preferences, authenticationService, loginPage, route.arguments["active"] != "false") {

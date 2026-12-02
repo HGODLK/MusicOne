@@ -16,7 +16,7 @@ internal fun PlaybackOutputDetails(modifier: Modifier = Modifier,
     val usb by UsbAudioOutputStatus.current.collectAsState()
     if (isLgAudioDevice(Build.MANUFACTURER) ||
         usb.route == UsbAudioOutputRoute.DIRECT_UAC2 || usb.route == UsbAudioOutputRoute.SYSTEM_BIT_PERFECT) return
-    val description = playbackOutputDescription(system, null, usb)
+    val description = withAudioEffectNote(playbackOutputDescription(system, null, usb), rememberAudioEffectProcessing())
     // 设置页里作为一行“当前输出”，带标题；其他位置保持单行规格。
     if (title == null) Text(description, modifier = modifier, style = MaterialTheme.typography.bodySmall, color = color)
     else Column(modifier) {

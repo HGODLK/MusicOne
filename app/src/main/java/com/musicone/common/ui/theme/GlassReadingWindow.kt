@@ -30,7 +30,8 @@ internal fun GlassReadingWindow(open: Boolean, title: String, text: String, onCl
     val backdrop = pageBackdrop ?: LocalPlayerBackdropTexture.current
     val bounds = if (pageBackdrop != null) frame.motion.hostBounds
         else LocalPlayerBackdropBounds.current
-    Dialog(onClose, DialogProperties(usePlatformDefaultWidth = false)) {
+    // 弹窗窗口会重置密度，内容重新套上界面缩放。
+    Dialog(onClose, DialogProperties(usePlatformDefaultWidth = false)) { ProvideUiScale {
         val window = (LocalView.current.parent as? DialogWindowProvider)?.window
         SideEffect { window?.setDimAmount(0f) }
         BoxWithConstraints(Modifier.fillMaxSize()
@@ -56,5 +57,5 @@ internal fun GlassReadingWindow(open: Boolean, title: String, text: String, onCl
                 }
             }
         }
-    }
+    } }
 }

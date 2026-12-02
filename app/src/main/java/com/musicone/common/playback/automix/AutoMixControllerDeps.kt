@@ -37,6 +37,8 @@ internal class AutoMixControllerDeps(
     val markActive: (Context, MusicTrack) -> Unit = ::markAutoMixActiveCacheKey,
     /** 过渡时钟：输出端实际写出的片段位置（毫秒）。 */
     val clipClockMs: (AutoMixAudioSink) -> Long = { it.clipClockMs() },
+    /** 当前歌的歌词窗口是否已就绪，单测可替换。 */
+    val lyricsSettled: (trackId: String) -> Boolean = AutoMixYieldGate::lyricsSettled,
 )
 
 private fun mainThreadPoster(): (() -> Unit) -> Unit {

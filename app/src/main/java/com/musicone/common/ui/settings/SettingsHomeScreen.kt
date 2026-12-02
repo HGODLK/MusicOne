@@ -13,7 +13,7 @@ import androidx.compose.ui.unit.dp
 internal fun SettingsHomeScreen(state: PlatformSettingsUiState, onBack: () -> Unit, onOpenSources: () -> Unit,
     bottomInset: androidx.compose.ui.unit.Dp = 0.dp, onOpenCachedMusic: () -> Unit = {},
     onOpenLibrary: () -> Unit = {}, onOpenSupplemental: () -> Unit = {}, onOpenAiAssistant: () -> Unit = {},
-    onOpenCustomFonts: () -> Unit = {}) {
+    onOpenCustomFonts: () -> Unit = {}, onOpenAudioEffects: () -> Unit = {}) {
     PlaybackSettingsMenuHost {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             LazyColumn(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding(),
@@ -42,7 +42,7 @@ internal fun SettingsHomeScreen(state: PlatformSettingsUiState, onBack: () -> Un
                         }
                     }
                 }
-                item { PlaybackSettings(state.selectedSource) }
+                item { PlaybackSettings(state.selectedSource, onOpenAudioEffects) }
                 item { DisplaySettings(onOpenCustomFonts) }
                 item { AboutSettings() }
             }

@@ -14,6 +14,7 @@ import org.json.JSONObject
 internal class SubsonicAuthentication(
     private val store: SubsonicServerStore,
     private val client: SubsonicClient,
+    private val settings: SubsonicSettingsStore,
     private val onLoginCompleted: () -> Unit,
     private val motionPreference: () -> Boolean,
 ) : SourceAuthentication {
@@ -36,12 +37,22 @@ internal class SubsonicAuthentication(
         return SourceAccountState(status, server?.account(), state.revision)
     }
 
-    /** 校验地址与账号后保存并切换；失败时不改动已保存的服务器。 */
-    suspend fun connect(address: String, username: String, password: String): SubsonicServer = withContext(Dispatchers.IO) {
+    /**
+     * 校验地址与账号后保存并切换；失败时不改动已保存的服务器。
+     * 填了备用地址或请求头时先写进这台服务器的设置，反向代理要求鉴权头时登录请求本身也要带上。
+     */
+    suspend fun connect(address: String, username: String, password: String, alternateAddress: String = "",
+        headersText: String = ""): SubsonicServer = withContext(Dispatchers.IO) {
         val baseUrl = normalizeSubsonicUrl(address)
         val user = username.trim()
         require(user.isNotEmpty()) { "请输入用户名" }
         require(password.isNotEmpty()) { "请输入密码" }
+        val alternateUrl = alternateAddress.trim().takeIf(String::isNotEmpty)?.let(::normalizeSubsonicUrl).orEmpty()
+        require(alternateUrl != baseUrl) { "备用地址与服务器地址相同" }
+        val headers = parseSubsonicHeaders(headersText)
+        if (alternateUrl.isNotEmpty() || headers.isNotEmpty()) settings.updateServer(subsonicServerKey(baseUrl, user)) {
+            it.copy(alternateUrl = alternateUrl.ifEmpty { it.alternateUrl }, headers = headers.ifEmpty { it.headers })
+        }
         val salt = subsonicSalt()
         val candidate = SubsonicServer(subsonicServerKey(baseUrl, user), baseUrl, user, salt, subsonicToken(password, salt),
             addedAtMs = store.server(subsonicServerKey(baseUrl, user))?.addedAtMs ?: System.currentTimeMillis())
@@ -61,7 +72,17 @@ internal class SubsonicAuthentication(
     }
 
     fun switchTo(key: String) = store.select(key)
-    fun remove(key: String) = store.remove(key)
+    fun remove(key: String) { store.remove(key); settings.removeServer(key) }
+
+    /** 设置页“重新检测”：重新读取服务器版本与扩展，服务器升级后不用重新登录。 */
+    suspend fun refreshCapabilities(key: String): SubsonicServer? = withContext(Dispatchers.IO) {
+        val server = store.server(key) ?: return@withContext null
+        val ping = client.get(server, "ping")
+        val openSubsonic = ping.optBoolean("openSubsonic")
+        val extensions = if (openSubsonic) readExtensions(server) else emptySet()
+        store.updateCapabilities(key, ping.optString("type"), ping.optString("serverVersion"), openSubsonic, extensions)
+        store.server(key)
+    }
     fun loginCompleted() = onLoginCompleted()
 
     fun markExpired(key: String) = store.setExpired(key, true)
@@ -109,7 +130,16 @@ internal class SubsonicAuthentication(
     override fun importLegacySession(session: SourceLegacySession): SourceMigrationReceipt =
         throw UnsupportedOperationException("Subsonic 音源没有旧版会话可迁移")
 
-    private fun readExtensions(server: SubsonicServer): Set<String> =
-        client.get(server, "getOpenSubsonicExtensions").objects("openSubsonicExtensions")
-            .map { it.optString("name") }.filter(String::isNotBlank).toSet()
+    private fun readExtensions(server: SubsonicServer): Set<String> = subsonicExtensions(client.get(server, "getOpenSubsonicExtensions"))
 }
+
+/** 扩展名照常记录；每个声明的版本另记为“名称@版本”，用来区分 songLyrics v1／v2 等。 */
+internal fun subsonicExtensions(response: JSONObject): Set<String> =
+    response.objects("openSubsonicExtensions").flatMap { extension ->
+        val name = extension.optString("name")
+        val versions = extension.optJSONArray("versions")
+        if (name.isBlank()) emptyList()
+        else listOf(name) + (0 until (versions?.length() ?: 0)).mapNotNull { index ->
+            versions!!.optInt(index, -1).takeIf { it >= 0 }?.let { "$name@$it" }
+        }
+    }.toSet()

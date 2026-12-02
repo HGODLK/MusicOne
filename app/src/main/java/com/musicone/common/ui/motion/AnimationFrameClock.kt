@@ -12,6 +12,15 @@ internal enum class AnimationFrameRate(val fps: Int, val label: String) {
     }
 }
 
+/** 背景色场、封面等渐变过渡的帧率上限：只改颜色与透明度，60 帧已足够顺滑，更高帧率只增加绘制负担。 */
+internal const val TRANSITION_MAX_FPS = 60
+
+/** 全局 UI 帧率与上限取小；“跟随屏幕刷新率”按上限算。 */
+internal fun uiAnimationFpsAtMost(maxFps: Int): Int {
+    val configured = ExperiencePreferences.options.uiAnimationFrameRate.fps
+    return if (configured > 0) minOf(configured, maxFps) else maxFps
+}
+
 /** 按目标帧率对系统帧做均匀抽帧，确保同一屏幕帧的所有动画统一放行，避免 90/120fps 掉成 60fps。 */
 internal class AnimationFrameSchedule {
     private var lastFrame = Long.MIN_VALUE

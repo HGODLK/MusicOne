@@ -18,7 +18,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
@@ -86,7 +85,7 @@ internal fun AiMessageCard(message: AiChatMessageUi, progress: String? = null, o
 internal fun AiExecutionSection(progress: String?, progressSteps: List<String> = emptyList(), messageId: String = "pending",
     hasDetails: Boolean = false, details: @Composable () -> Unit = {}) {
     var stepsExpanded by rememberSaveable(messageId) { mutableStateOf(false) }
-    val sectionHeight = LocalConfiguration.current.screenHeightDp.dp * .5f
+    val sectionHeight = windowHeightDp() * .5f
     Column(Modifier.fillMaxWidth()) {
         if (progressSteps.isNotEmpty() || !progress.isNullOrBlank() || hasDetails) {
             AiDisclosureRow("执行步骤", stepsExpanded, busy = !progress.isNullOrBlank(), onClick = { stepsExpanded = !stepsExpanded })

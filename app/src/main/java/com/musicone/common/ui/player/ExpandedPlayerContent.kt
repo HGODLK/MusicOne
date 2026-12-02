@@ -41,6 +41,8 @@ internal fun ExpandedPlayerContent(state: MusicOneUiState, track: MusicTrack, vi
     if (phone) PhonePlayerDiagnosticHost(motion, phoneLyricMotion, phonePresentation, phoneRotation, lyrics)
     PlayerInteractionPerformance(motion, phoneLyricMotion, track, lyricsRequested = lyrics,
         blocked = !contentActivated || !state.playerExpanded || queueState.visible)
+    PlayerDiagnosticsProbe(motion, phoneLyricMotion, lyricsRequested = if (phone && phoneRotation != 0) landscapeLyrics else lyrics,
+        queueVisible = queueState.visible)
     val visible = LocalPlayerVisible.current
     // 保留退场中的歌词与页眉锚点，完全隐藏后再恢复原来的关闭端点。
     LaunchedEffect(motion.phase) {

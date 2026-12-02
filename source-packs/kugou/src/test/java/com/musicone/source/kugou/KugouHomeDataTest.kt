@@ -55,35 +55,62 @@ class KugouHomeDataTest {
         assertNull(response(",\"total\":1").kugouHomePlaylists(1, 20, false).nextPage)
     }
 
-    @Test fun independentSongRecommendationsMatchObservedLiteProtocolAndPreserveDecimalSeconds() {
+    @Test fun independentSongRecommendationsPreferConceptCardAndPreserveDecimalSeconds() {
         var sent = JSONObject()
+        val urls = mutableListOf<String>()
         val client = KugouHomeClient(send = { url, body, cookie, headers ->
-            assertTrue(url.contains("/singlecardrec.service/v1/single_card_recommend?"))
-            assertTrue(url.contains("card_id=1"))
-            assertTrue(url.contains("platform=ios"))
+            urls += url
+            assertTrue(url.contains("/youth/v1/song/single_card_recommend?"))
+            assertTrue(url.contains("card_id=3001"))
+            assertTrue(url.contains("platform=android"))
             assertFalse(headers.containsKey("x-router"))
             assertEquals("userid=7; token=session; KUGOU_API_MID=123", cookie)
             sent = JSONObject(body)
-            JSONObject("""{"status":1,"data":{"rec_desc":"「精选好歌随心听」","song_list_size":1,
+            JSONObject("""{"status":1,"data":{"card_info":{"card_title":"「概念版猜你喜欢」"},"song_list_size":1,
                 "song_list":[{"hash":"normal","hash_128":"normal","hash_320":"high","hash_flac":"lossless",
-                "mixsongid":"99","album_id":12,"songname":"真实歌曲","author_name":"真实歌手",
+                "hash_high":"hires","mixsongid":"99","album_id":12,"songname":"真实歌曲","author_name":"真实歌手",
                 "singerinfo":[{"id":7,"name":"真实歌手"}],"time_length":290.037,
                 "sizable_cover":"https://img.kugou.com/{size}/cover.jpg"}]}}""")
         }, clock = { 1_234_000 })
         val result = client.recommendations("userid=7; token=session; KUGOU_API_MID=123", false)
-        assertEquals(3116, sent.getInt("appid"))
-        assertEquals(11440, sent.getInt("clientver"))
-        assertEquals("123", sent.getString("mid"))
-        assertEquals(7L, sent.getLong("userid"))
-        assertEquals(0, sent.getJSONArray("client_playlist").length())
-        assertEquals("「精选好歌随心听」", result.title)
+        assertEquals(1, urls.size)
+        assertEquals("", sent.getString("source_mixsong"))
+        assertEquals("", sent.getString("tagid"))
+        assertFalse(sent.has("fakem"))
+        assertFalse(sent.has("u_info"))
+        assertEquals("「概念版猜你喜欢」", result.title)
         val track = result.tracks.single()
         assertEquals("kugou-normal", track.id)
         assertEquals("99", track.catalogId)
         assertEquals(290037L, track.durationMs)
         assertEquals("high", track.qualityIds[AudioQuality.EXHIGH])
         assertEquals("lossless", track.qualityIds[AudioQuality.LOSSLESS])
+        assertEquals("hires", track.qualityIds[AudioQuality.HI_RES])
         assertEquals("7", track.artistReferences.single().id)
+    }
+
+    @Test fun independentSongRecommendationsFallbackWithoutHardcodedFingerprint() {
+        val urls = mutableListOf<String>()
+        var fallbackBody = JSONObject()
+        val client = KugouHomeClient(send = { url, body, _, _ ->
+            urls += url
+            if (url.contains("/youth/v1/song/single_card_recommend")) {
+                throw PlatformApiException("概念版接口暂不可用", 500)
+            }
+            fallbackBody = JSONObject(body)
+            JSONObject("""{"status":1,"data":{"rec_desc":"「精选好歌随心听」","song_list_size":1,
+                "song_list":[{"hash":"normal","hash_128":"normal","mixsongid":"99","songname":"回退歌曲",
+                "author_name":"歌手","time_length":180}]}}""")
+        }, clock = { 1_234_000 })
+        val result = client.recommendations("userid=7; token=session; KUGOU_API_MID=123", false)
+        assertEquals(2, urls.size)
+        assertTrue(urls[0].contains("/youth/v1/song/single_card_recommend?"))
+        assertTrue(urls[1].contains("/singlecardrec.service/v1/single_card_recommend?"))
+        assertFalse(urls[1].contains("fakem="))
+        assertFalse(fallbackBody.has("fakem"))
+        assertFalse(fallbackBody.has("u_info"))
+        assertEquals("「精选好歌随心听」", result.title)
+        assertEquals("回退歌曲", result.tracks.single().title)
     }
 
     @Test fun globalIdentifiersNeverMasqueradeAsSpecialIdentifiers() {

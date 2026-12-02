@@ -32,8 +32,8 @@ class LegacyPlaybackSnapshotTest {
     @Test fun newMixedSnapshotKeepsDifferentSourcesAndPublicRadioState() {
         val first = track("qq-first")
         val other = first.copy(id = "third-party-second", source = MusicSource.fromId("org.example.other"))
-        val json = JSONObject(requireNotNull(MixedPlaybackSnapshotEncoding().contentIfChanged(
-            MusicOneUiState(currentTrack = first, queue = listOf(first, other), radioActive = true))))
+        val json = requireNotNull(MixedPlaybackSnapshotEncoding().contentIfChanged(
+            MusicOneUiState(currentTrack = first, queue = listOf(first, other), radioActive = true))).snapshot()
         assertEquals(2, json.getJSONArray("queue").length())
         assertTrue(json.getBoolean("radio"))
     }

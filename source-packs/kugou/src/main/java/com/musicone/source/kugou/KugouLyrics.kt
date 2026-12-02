@@ -10,7 +10,7 @@ private val kugouKrcKey = byteArrayOf(
     0x51, 0x36, 0x31, 0x2d, 0xce.toByte(), 0xd2.toByte(), 0x6e, 0x69,
 )
 
-internal const val CURRENT_KUGOU_LYRIC_PARSER_VERSION = 3
+internal const val CURRENT_KUGOU_LYRIC_PARSER_VERSION = 4
 
 internal fun parseKugouKrcBase64(content: String): List<TimedLyric> = runCatching {
     val encrypted = Base64.decode(content, Base64.DEFAULT)
@@ -25,12 +25,16 @@ internal fun parseKugouKrcBase64(content: String): List<TimedLyric> = runCatchin
 internal fun parseKugouKrc(raw: String): List<TimedLyric> {
     val linePattern = Regex("^\\[(\\d+),(\\d+)](.*)$")
     val wordPattern = Regex("<(\\d+),(\\d+),\\d+>")
+    // 解析 KRC 头部 [offset:±N] 时间偏移（毫秒）：正值提前、负值延后。
+    val offsetMs = Regex("(?im)^\\[offset:\\s*([+-]?\\d+)\\s*]$").find(raw)
+        ?.groupValues?.getOrNull(1)?.toLongOrNull() ?: 0L
     val language = Regex("(?m)^\\[language:([^]]+)]$").find(raw)?.groupValues?.getOrNull(1)
     val translations = language?.let { kugouLanguageRows(it, 1) }.orEmpty().map { it.joinToString("") }
     val romaji = language?.let { kugouLanguageRows(it, 0) }.orEmpty()
     return raw.lineSequence().map { it.trimEnd('\r') }.mapNotNull(linePattern::matchEntire)
         .toList().mapIndexedNotNull { index, match ->
-        val start = match.groupValues[1].toLongOrNull() ?: return@mapIndexedNotNull null
+        val rawStart = match.groupValues[1].toLongOrNull() ?: return@mapIndexedNotNull null
+        val start = (rawStart - offsetMs).coerceAtLeast(0L)
         val body = match.groupValues[3]
         val timings = wordPattern.findAll(body).toList()
         val words = ArrayList<LyricWord>(timings.size)

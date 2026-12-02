@@ -21,17 +21,27 @@ internal class KugouSourceAuthentication(private val state: () -> KugouPackageSt
     override val methods = listOf(SourceLoginMethod("qr", "扫码登录"), SourceLoginMethod("sms", "手机号验证码登录"))
     fun cancel() { pending.clear(); state().beginLogin() }
     fun security(challenge: SourceAuthChallenge): PlatformSecurityVerificationUiState? = pending[challenge.id]?.security?.toUiState()
-    override fun currentAccount() = SourceAccountState(if (state().account() == null) SourceSessionStatus.GUEST else SourceSessionStatus.AUTHENTICATED,
-        state().account()?.let(KugouSourceMapping::account), state().revision.get())
+    override fun currentAccount(): SourceAccountState {
+        val owner = state()
+        val account = owner.account()
+        val status = when {
+            account == null -> SourceSessionStatus.GUEST
+            owner.isExpired() -> SourceSessionStatus.EXPIRED
+            else -> SourceSessionStatus.AUTHENTICATED
+        }
+        return SourceAccountState(status, account?.let(KugouSourceMapping::account), owner.revision.get())
+    }
     override suspend fun begin(methodId: String, input: Map<String, String>): SourceAuthChallenge = withContext(Dispatchers.IO) {
         val owner = state(); val captured = owner.capture(); val generation = owner.beginLogin(); pending.clear()
         val next = if (methodId == "qr") {
-            val qr = owner.api.createQrCode()
+            val deviceCookie = owner.ensureRegisteredDeviceCookie()
+            val qr = owner.api.createQrCode(deviceCookie)
             create(KugouPendingLogin(captured, generation, "qr", qr.deviceCookie, qr.key), "请使用酷狗音乐扫码", qr.url)
         } else {
             require(methodId == "sms") { "不支持此登录方式" }
             val phone = requireNotNull(input["phone"]?.takeIf(String::isNotBlank)) { "请输入手机号" }
-            val base = KugouPendingLogin(captured, generation, "sms", kugouLoginDeviceCookie(verifiedSeed.ifBlank { captured.cookie }),
+            val deviceCookie = owner.ensureRegisteredDeviceCookie(verifiedSeed.ifBlank { captured.cookie })
+            val base = KugouPendingLogin(captured, generation, "sms", deviceCookie,
                 country = input["countryCode"].orEmpty().ifBlank { "86" }, phone = phone)
             send(base)
         }
@@ -90,10 +100,17 @@ internal class KugouSourceAuthentication(private val state: () -> KugouPackageSt
         result
     }
     private suspend fun login(value: KugouPendingLogin, code: String): SourceAuthResult = try {
-        val result = state().sms.loginByCaptcha(value.phone, value.country, code, value.cookie)
-        val account = result.account.copy(hasVipAccess = state().membership.hasVipAccess(result.cookie))
-        currentCoroutineContext().ensureActive(); state().save(value.request, result.cookie, account, value.generation); pending.clear()
-        verifiedSeed = result.cookie
+        val owner = state()
+        val result = owner.sms.loginByCaptcha(value.phone, value.country, code, value.cookie)
+        val check = runCatchingCancellable { owner.membership.verifyAccount(result.cookie) }.getOrNull()
+        val cookie = if (check != null) kugouMergeProfileIntoCookie(result.cookie, check) else result.cookie
+        val account = result.account.copy(
+            nickname = check?.nickname ?: result.account.nickname,
+            avatarUrl = check?.avatarUrl ?: result.account.avatarUrl,
+            hasVipAccess = check?.hasVipAccess ?: owner.membership.hasVipAccess(cookie),
+        )
+        currentCoroutineContext().ensureActive(); owner.save(value.request, cookie, account, value.generation); pending.clear()
+        verifiedSeed = cookie
         SourceAuthResult(SourceAuthProgress.SUCCEEDED, "登录成功", account = KugouSourceMapping.account(account))
     } catch (verification: PlatformSecurityVerificationRequired) {
         requireCurrent(value)
@@ -115,10 +132,48 @@ internal class KugouSourceAuthentication(private val state: () -> KugouPackageSt
                 .put("title", it.title).put("message", it.message).put("url", it.url).put("appId", it.appId).toString()) } ?: SourcePayload())
     }
     override suspend fun refreshAccount(): SourceAccountState {
-        val owner = state(); val captured = owner.capture()
+        val owner = state(); var captured = owner.capture()
         if (captured.cookie.isBlank()) return currentAccount()
-        val account = withContext(Dispatchers.IO) { owner.api.account(captured.cookie) }
-        currentCoroutineContext().ensureActive(); owner.save(captured, captured.cookie, account)
+        withContext(Dispatchers.IO) {
+            var workingCookie = captured.cookie
+            if (!KugouProtocol.isRegisteredDfid(workingCookie.cookieValues()["dfid"])) {
+                workingCookie = runCatchingCancellable {
+                    owner.ensureRegisteredDeviceCookie(workingCookie)
+                }.getOrDefault(workingCookie)
+            }
+            var check = owner.membership.verifyAccount(workingCookie)
+            if (check.sessionExpired) {
+                val refreshed = owner.tryRefreshSession(captured)
+                if (refreshed != null) {
+                    captured = refreshed
+                    workingCookie = refreshed.cookie
+                    check = owner.membership.verifyAccount(workingCookie)
+                }
+            }
+            currentCoroutineContext().ensureActive()
+            if (check.sessionExpired) {
+                val code = check.errorCode.takeIf { it != 0 } ?: 301
+                owner.markExpired(captured, "酷狗音乐登录状态已失效（$code），请重新登录")
+                return@withContext
+            }
+            val current = owner.account()
+            val values = workingCookie.cookieValues()
+            val userId = current?.userId ?: values["userid"].orEmpty().ifBlank { values["KugooID"].orEmpty() }
+            if (userId.isBlank() || userId == "0") {
+                owner.markExpired(captured, "酷狗音乐登录凭证不完整，请重新登录")
+                return@withContext
+            }
+            val mergedCookie = kugouMergeProfileIntoCookie(workingCookie, check)
+            val updated = MusicAccount(
+                MusicSource.KUGOU,
+                userId,
+                check.nickname ?: current?.nickname?.takeIf(String::isNotBlank)
+                    ?: values["nickname"].orEmpty().ifBlank { "酷狗用户 $userId" },
+                check.avatarUrl ?: current?.avatarUrl ?: values["avatar"]?.takeIf(String::isNotBlank),
+                hasVipAccess = check.hasVipAccess ?: current?.hasVipAccess ?: false,
+            )
+            owner.save(captured, mergedCookie, updated)
+        }
         return currentAccount()
     }
     override suspend fun logout() { cancel(); verifiedSeed = ""; state().logout() }

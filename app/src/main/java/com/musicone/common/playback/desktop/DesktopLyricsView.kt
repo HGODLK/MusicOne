@@ -1,24 +1,21 @@
 package com.musicone
 
-import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.res.Configuration
-import android.graphics.Canvas
-import android.graphics.Paint
-import android.os.SystemClock
-import android.view.Choreographer
+import android.graphics.PixelFormat
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
-import android.view.View
+import android.view.SurfaceHolder
+import android.view.SurfaceView
 import android.view.ViewConfiguration
-import android.view.animation.PathInterpolator
 import androidx.annotation.RequiresApi
 import kotlin.math.abs
 import kotlin.math.ceil
 
 /**
- * 桌面歌词画布。只在切句、逐字推进或长句滚动时请求帧；暂停、等待下一句、息屏和不可见时停帧。
+ * 桌面歌词画布：只承载独立画面并处理触摸，内容由 [DesktopLyricsRenderer] 在渲染线程绘制，
+ * 主线程不再逐帧重绘，避免拖慢同进程的应用页面。
  */
 @RequiresApi(31)
 @SuppressLint("ViewConstructor")
@@ -27,247 +24,54 @@ internal class DesktopLyricsView(
     private val onDrag: (gesture: DesktopLyricsGesture, dx: Float, dy: Float, finished: Boolean) -> Unit,
     private val onDoubleTap: () -> Unit,
     private val onConfigurationChange: () -> Unit,
-) : View(context) {
-    private class Layer(val block: DesktopLyricBlock, var fromOffset: Float, var toOffset: Float, var fromAlpha: Float,
-        var toAlpha: Float, var startMs: Long, var moveMs: Long, var fadeMs: Long) {
-        fun offset(now: Long) = lerp(fromOffset, toOffset, progress(now, moveMs))
-        fun alpha(now: Long) = lerp(fromAlpha, toAlpha, progress(now, fadeMs))
-        fun running(now: Long) = now - startMs < maxOf(moveMs, fadeMs)
-        private fun progress(now: Long, duration: Long) =
-            if (duration <= 0L) 1f else EASING.getInterpolation(((now - startMs).toFloat() / duration).coerceIn(0f, 1f))
-        private fun lerp(from: Float, to: Float, value: Float) = from + (to - from) * value
-    }
-
-    private val clock = DesktopLyricClock()
-    private val resolver = DesktopLyricResolver()
-    private val frames = AnimationFrameSchedule()
-    private var style: DesktopLyricStyle? = null
-    private var reduceMotion = false
-    private var fps = DESKTOP_MAX_FPS
-    private var snapshot: SystemPlaybackPresentation? = null
-    private var current: Layer? = null
-    private var exiting: Layer? = null
-    private var frameTime = SystemClock.elapsedRealtime()
-    private var screenOn = true
-    private var framePosted = false
-    private var dragLevel = 0f
-    private var dragAnimator: ValueAnimator? = null
-    private val backgroundPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+) : SurfaceView(context), SurfaceHolder.Callback2 {
+    private val renderer = DesktopLyricsRenderer()
 
     init {
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+        // 独立画面放在悬浮窗内容之上，悬浮窗自身不画任何东西。
+        setZOrderOnTop(true)
+        holder.setFormat(PixelFormat.TRANSLUCENT)
+        holder.addCallback(this)
     }
-
-    private val frameCallback = Choreographer.FrameCallback { nanos ->
-        framePosted = false
-        if (!running()) return@FrameCallback
-        if (!frames.accept(nanos, fps)) requestFrame() else {
-            // 把帧时间戳换算到和播放进度一致的单调时钟，避免回调延迟导致插值跳动。
-            frameTime = SystemClock.elapsedRealtime() - (System.nanoTime() - nanos).coerceAtLeast(0L) / 1_000_000L
-            refresh(frameTime)
-            schedule()
-        }
-    }
-    private val wake = Runnable { requestFrame() }
 
     fun desiredHeight(style: DesktopLyricStyle): Int = ceil(style.height + VERTICAL_PADDING_DP * 2f * style.density).toInt()
 
-    fun applyStyle(value: DesktopLyricStyle, reduceMotion: Boolean, fps: Int) {
-        this.reduceMotion = reduceMotion
-        this.fps = fps.coerceAtMost(DESKTOP_MAX_FPS)
-        if (style != value) {
-            style = value
-            rebuild()
-        }
-        requestFrame()
-    }
+    fun applyStyle(value: DesktopLyricStyle, reduceMotion: Boolean, fps: Int) = renderer.applyStyle(value, reduceMotion, fps)
 
-    fun present(value: SystemPlaybackPresentation) {
-        val now = SystemClock.elapsedRealtime()
-        // 同一首歌换地址、重播的间隙保持原句，不闪回歌名。
-        if (!value.readyForPresentation && snapshot?.key?.trackId == value.key.trackId && current != null) {
-            clock.freeze(now)
-            snapshot = snapshot?.copy(advancing = false)
-            requestFrame()
-            return
-        }
-        snapshot = value
-        clock.rebase(value.key, value.positionAt(now), value.advancing, now)
-        requestFrame()
-    }
+    fun present(value: SystemPlaybackPresentation) = renderer.present(value)
 
     /** 停止更新内容，保留最后一帧画面等窗口淡出。 */
-    fun suspendContent() {
-        snapshot = null
-        stopFrames()
-    }
+    fun suspendContent() = renderer.suspendContent()
 
-    fun clear() {
-        suspendContent()
-        replace(null)
-        exiting?.block?.release()
-        exiting = null
-    }
+    fun show() = renderer.show()
 
-    private fun replace(layer: Layer?) {
-        current?.block?.release()
-        current = layer
-    }
+    fun hideNow() = renderer.hideNow()
 
-    /** 外观或尺寸变化直接换成新排版，不播放切句动画。 */
-    private fun rebuild() {
-        exiting?.block?.release()
-        exiting = null
-        val content = current?.block?.content ?: return
-        replace(block(content)?.let { settled(it) })
-        invalidate()
-    }
+    fun fadeOut() = renderer.fadeOut()
 
-    private fun settled(block: DesktopLyricBlock) = Layer(block, 0f, 0f, 1f, 1f, 0L, 0L, 0L)
+    /** 窗口移除后调用，结束渲染线程；之后不能再使用。 */
+    fun release() = renderer.release()
 
-    private fun block(content: DesktopLyricContent): DesktopLyricBlock? {
-        val value = style ?: return null
-        return if (width > 0) DesktopLyricBlock(content, value, width.toFloat()) else null
-    }
+    override fun surfaceCreated(holder: SurfaceHolder) = renderer.attachSurface(holder.surface)
 
-    private fun refresh(now: Long) {
-        val value = snapshot ?: return
-        val content = resolver.resolve(value, clock.position(now), now)
-        val shown = current?.block?.content
-        if (shown?.key != content.key) advance(shown, content, now)
-        // 同一句的翻译或注音晚到时原位更新。
-        else if (shown != content) block(content)?.let { updated ->
-            val motion = current
-            replace(if (motion == null) settled(updated) else Layer(updated, motion.fromOffset, motion.toOffset,
-                motion.fromAlpha, motion.toAlpha, motion.startMs, motion.moveMs, motion.fadeMs))
-        }
-        exiting?.takeIf { !it.running(now) }?.let {
-            it.block.release()
-            exiting = null
-        }
-        invalidate()
-    }
+    override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) = renderer.resize(width, height)
 
-    /** 最多两层：旧的退场层立即让位，当前句从现有位置和透明度接着离开。 */
-    private fun advance(from: DesktopLyricContent?, to: DesktopLyricContent, now: Long) {
-        val next = block(to) ?: return
-        val value = style ?: return
-        val transition = desktopLyricTransition(from?.key, to.key, reduceMotion)
-        val scale = desktopTransitionScale(to)
-        fun duration(millis: Int) = (millis * scale).toLong()
-        val distance = when (transition) {
-            DesktopLyricTransition.FADE -> 0f
-            DesktopLyricTransition.FORWARD -> value.mainHeight / 2f
-            DesktopLyricTransition.BACKWARD -> -value.mainHeight / 2f
-        }
-        exiting?.block?.release()
-        exiting = current?.also {
-            val offset = it.offset(now)
-            val alpha = it.alpha(now)
-            it.fromOffset = offset
-            it.toOffset = if (distance == 0f) offset else -distance
-            it.fromAlpha = alpha
-            it.toAlpha = 0f
-            it.startMs = now
-            it.moveMs = duration(300)
-            it.fadeMs = duration(if (reduceMotion) 120 else 220)
-        }
-        current = Layer(next, distance, 0f, 0f, 1f, now, duration(360), duration(if (reduceMotion) 160 else 300))
-    }
+    override fun surfaceDestroyed(holder: SurfaceHolder) = renderer.detachSurface()
 
-    override fun onDraw(canvas: Canvas) {
-        val value = style ?: return
-        if (dragLevel > 0f) {
-            val radius = 16f * value.density
-            backgroundPaint.color = android.graphics.Color.argb((dragLevel * 84f).toInt(), 0, 0, 0)
-            canvas.drawRoundRect(0f, 0f, width.toFloat(), height.toFloat(), radius, radius, backgroundPaint)
-        }
-        // 绘制节点只能画到硬件画布；软件画布只会出现在系统截取等场景，跳过即可。
-        if (!canvas.isHardwareAccelerated) return
-        val position = clock.position(frameTime)
-        val wordPosition = position + (snapshot?.wordLeadMs ?: 0L)
-        exiting?.let { drawLayer(canvas, it, position, wordPosition, value) }
-        current?.let { drawLayer(canvas, it, position, wordPosition, value) }
-    }
+    // 同步重绘由下方异步版本代替，画完由渲染线程通知。
+    override fun surfaceRedrawNeeded(holder: SurfaceHolder) = Unit
 
-    private fun drawLayer(canvas: Canvas, layer: Layer, position: Long, wordPosition: Long, style: DesktopLyricStyle) {
-        val alpha = layer.alpha(frameTime)
-        if (alpha <= 0f) return
-        val save = if (alpha >= 1f) canvas.save()
-            else canvas.saveLayerAlpha(0f, 0f, width.toFloat(), height.toFloat(), (alpha * 255).toInt())
-        canvas.translate(0f, VERTICAL_PADDING_DP * style.density + layer.offset(frameTime))
-        layer.block.draw(canvas, position, wordPosition)
-        canvas.restoreToCount(save)
-    }
-
-    private fun running() = isAttachedToWindow && screenOn && windowVisibility == VISIBLE && snapshot != null && style != null
-
-    private fun requestFrame() {
-        if (framePosted || !running()) return
-        framePosted = true
-        removeCallbacks(wake)
-        Choreographer.getInstance().postFrameCallback(frameCallback)
-    }
-
-    private fun schedule() {
-        removeCallbacks(wake)
-        if (!running()) return
-        val value = snapshot ?: return
-        val now = SystemClock.elapsedRealtime()
-        val position = clock.position(now)
-        val wordPosition = position + value.wordLeadMs
-        val layer = current
-        val moving = layer?.running(now) == true || exiting != null
-        if (moving || layer == null || value.advancing && layer.block.animating(position, wordPosition)) {
-            requestFrame()
-            return
-        }
-        val waits = ArrayList<Long>(3)
-        resolver.loadingDeadlineMs?.let { waits += it - now }
-        if (value.advancing) {
-            value.lyrics.getOrNull(desktopLineIndex(value.lyrics, position) + 1)?.let { waits += it.timeMs - position }
-            layer.block.nextStartMs(position, wordPosition)?.let { waits += it }
-        }
-        waits.minOrNull()?.let { postDelayed(wake, it.coerceIn(16L, 1_000L)) }
-    }
-
-    private fun stopFrames() {
-        removeCallbacks(wake)
-        if (framePosted) Choreographer.getInstance().removeFrameCallback(frameCallback)
-        framePosted = false
-    }
-
-    override fun onAttachedToWindow() {
-        super.onAttachedToWindow()
-        requestFrame()
-    }
+    override fun surfaceRedrawNeededAsync(holder: SurfaceHolder, drawingFinished: Runnable) = renderer.redraw(drawingFinished)
 
     override fun onDetachedFromWindow() {
-        stopFrames()
-        dragAnimator?.cancel()
-        dragLevel = 0f
+        renderer.resetDrag()
         super.onDetachedFromWindow()
-    }
-
-    override fun onWindowVisibilityChanged(visibility: Int) {
-        super.onWindowVisibilityChanged(visibility)
-        if (running()) requestFrame() else stopFrames()
     }
 
     override fun onScreenStateChanged(screenState: Int) {
         super.onScreenStateChanged(screenState)
-        screenOn = screenState == SCREEN_STATE_ON
-        if (running()) requestFrame() else stopFrames()
-    }
-
-    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
-        super.onSizeChanged(w, h, oldw, oldh)
-        if (w != oldw) {
-            current?.block?.width = w.toFloat()
-            exiting?.block?.width = w.toFloat()
-            invalidate()
-        }
-        requestFrame()
+        renderer.setScreenOn(screenState == SCREEN_STATE_ON)
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
@@ -295,7 +99,7 @@ internal class DesktopLyricsView(
                 lastY = event.rawY
                 startX = event.x
                 dragging = false
-                animateDrag(1f)
+                renderer.drag(1f)
             }
             MotionEvent.ACTION_MOVE -> {
                 val dx = event.rawX - lastX
@@ -322,9 +126,9 @@ internal class DesktopLyricsView(
                 dragging = false
                 if (doubleTap) {
                     performHapticFeedback(HapticFeedbackConstants.CONFIRM)
-                    flash()
+                    renderer.flash()
                     onDoubleTap()
-                } else animateDrag(0f)
+                } else renderer.drag(0f)
             }
         }
         return true
@@ -344,23 +148,9 @@ internal class DesktopLyricsView(
         return double
     }
 
-    private fun animateDrag(target: Float) = animateDragLevel(180L, dragLevel, target)
-
-    private fun flash() = animateDragLevel(360L, dragLevel, 1f, 0f)
-
-    private fun animateDragLevel(millis: Long, vararg levels: Float) {
-        dragAnimator?.cancel()
-        dragAnimator = ValueAnimator.ofFloat(*levels).apply {
-            duration = millis
-            interpolator = EASING
-            addUpdateListener { dragLevel = it.animatedValue as Float; invalidate() }
-            start()
-        }
-    }
-
     companion object {
         const val DESKTOP_MAX_FPS = 60
-        private const val VERTICAL_PADDING_DP = 8f
-        val EASING = PathInterpolator(.2f, 0f, 0f, 1f)
+        // 上下留白，渲染线程按同一数值排版。
+        const val VERTICAL_PADDING_DP = 8f
     }
 }

@@ -39,17 +39,23 @@ internal class AutoMixAnalyzer(private val context: Context, mediaSourceFactory:
         val started = System.nanoTime()
         val b = to.track.copy(previewUrl = to.source.url)
         // A 要整首从头解（时间轴与实时播放逐样本一致），B 只解开头；在同一个后台线程上先后进行，不与界面抢核心
-        val a0 = decoder.decode(fromItem, keepTail = true, seconds = KEEP_SECONDS, label = "A")
-            ?: return@withContext fail("A 解码失败或格式不支持")
+        val a0 = MusicOneDiagnostics.during(DiagFlag.AUTOMIX_DECODE) {
+            decoder.decode(fromItem, keepTail = true, seconds = KEEP_SECONDS, label = "A")
+        } ?: return@withContext fail("A 解码失败或格式不支持")
         // PCM 存放在原生内存，无论成败都要释放
         a0.use {
-            val bd = decoder.decode(autoMixMediaItem(context, b), keepTail = false, seconds = KEEP_SECONDS, label = "B")
-                ?: return@withContext fail("B 解码失败或格式不支持")
+            val bd = MusicOneDiagnostics.during(DiagFlag.AUTOMIX_DECODE) {
+                decoder.decode(autoMixMediaItem(context, b), keepTail = false, seconds = KEEP_SECONDS, label = "B")
+            } ?: return@withContext fail("B 解码失败或格式不支持")
+            MusicOneDiagnostics.event("自然过渡") {
+                "解码完成：A ${a0.frames} 帧、B ${bd.frames} 帧，原生 PCM 约 ${MusicOneDiagnostics.mb((a0.frames + bd.frames) * 8L)}，" +
+                    "耗时 ${(System.nanoTime() - started) / 1_000_000}ms"
+            }
             bd.use { analyze(started, from, to, a0, bd) }
         }
     }
 
-    private fun analyze(started: Long, from: MusicTrack, to: ResolvedPlayback, a0: AutoMixDecoded, bd: AutoMixDecoded): AutoMixPrepared? {
+    private suspend fun analyze(started: Long, from: MusicTrack, to: ResolvedPlayback, a0: AutoMixDecoded, bd: AutoMixDecoded): AutoMixPrepared? {
         val decodedAt = System.nanoTime()
         // 直连解码的输出位深可能和播放链路不同（例如 24 位 FLAC 解成 16 位）；片段必须按实时链路的格式写出
         val a = if (!a0.direct) a0 else {
@@ -67,18 +73,36 @@ internal class AutoMixAnalyzer(private val context: Context, mediaSourceFactory:
         // 人声检测只看 A 尾段与 B 开头各一个窗口；直接按区间送进原生层，不在 Java 堆上再拷一份
         val aSegStart = s0 - a.offset
         val bSegFrames = minOf(window, bd.frames)
-        val head = AutoMixYamnet.head(context)
+        // 首次加载模型（解压 4MB、建推理器）是一段不可中断的开销，先严格等出足够的静止期
+        if (!AutoMixYamnet.loaded) AutoMixYieldGate.awaitQuiet(AutoMixYamnet.openEstimateMs, strict = true)
+        val head = MusicOneDiagnostics.during(DiagFlag.AUTOMIX_VOX) { AutoMixYamnet.head(context) }
         val yamnetAt = System.nanoTime()
-        val yamnet = AutoMixYamnet.shared(context)
-        val (embA, framesA) = a.pcm.voxInput(aSegStart, a.frames - aSegStart).use(yamnet::embed)
-        val (embB, framesB) = bd.pcm.voxInput(0L, bSegFrames).use(yamnet::embed)
+        val yamnet = MusicOneDiagnostics.during(DiagFlag.AUTOMIX_VOX) { AutoMixYamnet.shared(context) }
+        val (embA, framesA) = MusicOneDiagnostics.during(DiagFlag.AUTOMIX_VOX) {
+            a.pcm.voxInput(aSegStart, a.frames - aSegStart).use { yamnet.embed(it) }
+        }
+        val (embB, framesB) = MusicOneDiagnostics.during(DiagFlag.AUTOMIX_VOX) {
+            bd.pcm.voxInput(0L, bSegFrames).use { yamnet.embed(it) }
+        }
         // B 全长：解码只到开头，按源时长估算（仅用于 B 是否够长的判断）；须在 mix 移交数据之前取帧数
         val bTotal = maxOf(bd.frames, (to.track.durationMs.coerceAtLeast(0L) * sr / 1000L))
         val embeddedAt = System.nanoTime()
         Log.i(TAG, "分析耗时：解码 ${(decodedAt - started) / 1_000_000}ms，人声检测 ${(embeddedAt - yamnetAt) / 1_000_000}ms")
-        val r = AutoMixNative.mix(a.pcm, aTotal, bd.pcm, bTotal, embA, framesA, embB, framesB, head, a.format.sampleRate)
-            ?: return fail("引擎返回空")
+        MusicOneDiagnostics.event("自然过渡") { "人声检测耗时 ${(embeddedAt - yamnetAt) / 1_000_000}ms，即将原生混音" }
+        // 原生混音在各阶段与长循环里回调检查点，切句前后在混音线程上原地暂停；开始前只需避开切句瞬间
+        AutoMixYieldGate.awaitQuiet(AUTOMIX_KICKOFF_QUIET_MS)
+        val hook = AutoMixYieldGate.mixHook()
+        val mixAt = System.nanoTime()
+        val r = MusicOneDiagnostics.during(DiagFlag.AUTOMIX_MIX) {
+            AutoMixNative.mix(a.pcm, aTotal, bd.pcm, bTotal, embA, framesA, embB, framesB, head, a.format.sampleRate,
+                hook, hook?.background == true)
+        } ?: return fail("引擎返回空")
         val clip = r.clip
+        val mixMs = (System.nanoTime() - mixAt) / 1_000_000
+        MusicOneDiagnostics.event("自然过渡") {
+            "原生混音完成：耗时 ${mixMs}ms（其中避让 ${hook?.pausedMs ?: 0}ms），片段 ${MusicOneDiagnostics.mb((clip?.size ?: 0) * 4L)}（Java 堆），" +
+                "分支 ${r.branch}；${r.log.lineSequence().firstOrNull().orEmpty()}"
+        }
         val kind = when (r.kind) { 1 -> AutoMixKind.BEAT_MATCH; 2 -> AutoMixKind.DRUM_CUT; 3 -> AutoMixKind.ECHO_OUT; 4 -> AutoMixKind.FADE; else -> null }
         if (kind == null || clip == null) return fail("降级为普通切歌：${r.branch}")
         val outRate = a.format.sampleRate

@@ -8,23 +8,22 @@ class PlaybackPreloadPolicyTest {
     private fun track(id: String, source: MusicSource) = MusicTrack(id, source, id, "歌手", "", 180_000L, 0, 0, id, "")
     private val local = track("local", MusicSource.LOCAL)
     private val local2 = track("local2", MusicSource.LOCAL)
-    private val netease = track("netease", MusicSource.NETEASE)
     private val bili = track("bili", MusicSource.BILIBILI)
     private val qq = track("qq", MusicSource.QQ)
     private val kugou = track("kugou", MusicSource.KUGOU)
-    private val queue = listOf(local, local2, netease, bili, qq, kugou)
+    private val queue = listOf(local, local2, bili, qq, kugou)
     private val state = MusicOneUiState(currentTrack = local, queue = queue)
     private fun audio(value: MusicOneUiState) = nextPlaybackPreloadTracks(value, PRELOAD_AUDIO_SOURCES, 2)
     private fun lyrics(value: MusicOneUiState) = nextPlaybackPreloadTracks(value, PRELOAD_LYRIC_SOURCES, 5)
 
     @Test fun localPlaybackSkipsFilesAndPreparesTwoOnlineTracksAcrossSources() {
-        assertEquals(listOf(netease, bili), audio(state))
-        assertEquals(listOf(netease, qq, kugou), lyrics(state))
+        assertEquals(listOf(bili, qq), audio(state))
+        assertEquals(listOf(qq, kugou), lyrics(state))
     }
     @Test fun everyCurrentSourceCanPrepareOtherPlatforms() {
         for (source in MusicSource.entries) {
             val current = local.copy(source = source)
-            assertEquals(listOf(netease, bili), audio(state.copy(currentTrack = current, queue = listOf(current) + queue.drop(1))))
+            assertEquals(listOf(bili, qq), audio(state.copy(currentTrack = current, queue = listOf(current) + queue.drop(1))))
         }
     }
     @Test fun shuffledQueueOrderAndInsertedNextAreRespected() {
@@ -40,7 +39,7 @@ class PlaybackPreloadPolicyTest {
     }
     @Test fun radioAndNonLoopingQueueDoNotWrapIntoHistory() {
         val last = state.copy(currentTrack = kugou)
-        assertEquals(listOf(netease, bili), audio(last))
+        assertEquals(listOf(bili, qq), audio(last))
         assertTrue(audio(last.copy(repeatMode = RepeatMode.OFF)).isEmpty())
         assertTrue(audio(last.copy(radioActive = true)).isEmpty())
     }
@@ -50,7 +49,7 @@ class PlaybackPreloadPolicyTest {
         assertEquals(listOf(qq, kugou), lyrics(value))
     }
     @Test fun lyricsPrepareFiveEligibleSongsAndNeverRequestBilibili() {
-        val songs = (1..7).map { track("$it", if (it % 2 == 0) MusicSource.KUGOU else MusicSource.NETEASE) }
+        val songs = (1..7).map { track("$it", if (it % 2 == 0) MusicSource.KUGOU else MusicSource.QQ) }
         assertEquals(songs.take(5), lyrics(state.copy(queue = listOf(local, bili) + songs)))
     }
     @Test fun shortLoopReturnsAvailableTargetsOnlyOnce() {
@@ -58,9 +57,13 @@ class PlaybackPreloadPolicyTest {
         assertEquals(listOf(qq), lyrics(state.copy(queue = listOf(local, qq))))
     }
     @Test fun currentPlaybackBufferCoversWholeTrack() {
-        // 二十分钟的上限覆盖绝大多数歌曲；内存封顶不能小于一首五分钟 CD 音质 FLAC（约 35 MB）。
+        // 二十分钟的上限覆盖绝大多数歌曲；内存封顶随堆上限取八分之一，夹在 16MB～64MB。
         assertTrue(PLAYBACK_FULL_TRACK_BUFFER_MS >= 20 * 60_000)
-        assertTrue(PLAYBACK_FULL_TRACK_BUFFER_BYTES >= 48 * 1024 * 1024)
+        val mb = 1024L * 1024L
+        assertEquals("WSA、老设备的 192MB 堆", 24 * mb, playbackBufferBytes(192 * mb).toLong())
+        assertEquals(48 * mb, playbackBufferBytes(384 * mb).toLong())
+        assertEquals("大堆设备保持整首读入的上限", 64 * mb, playbackBufferBytes(1024 * mb).toLong())
+        assertEquals("极小堆也留一个底", 16 * mb, playbackBufferBytes(64 * mb).toLong())
     }
     @Test fun preloadProbeAndDownloadScheduleFollowsConfirmedTiming() {
         assertEquals(listOf(0L, 2_000L, 5_000L, 6_500L, 8_000L), (0..4).map(::playbackProbeDelayMs))
@@ -93,7 +96,7 @@ class PlaybackPreloadPolicyTest {
         assertEquals(listOf(true, true, true, false, false), (0..4).map {
             playbackPreloadProbeDue(it, elapsedMs = 0L, paused = true)
         })
-        assertEquals(listOf(netease, bili, qq), nextPlaybackPreloadTracks(
+        assertEquals(listOf(bili, qq, kugou), nextPlaybackPreloadTracks(
             state.copy(isPlaying = false), PRELOAD_AUDIO_SOURCES, PLAYBACK_PRELOAD_PAUSED_DOWNLOAD_COUNT))
     }
 

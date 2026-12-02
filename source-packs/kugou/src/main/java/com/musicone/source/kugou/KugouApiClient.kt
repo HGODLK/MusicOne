@@ -3,18 +3,39 @@ package com.musicone.source.kugou
 import org.json.JSONArray
 import org.json.JSONObject
 
-internal class KugouApiClient(private val membership: KugouMembershipClient = KugouMembershipClient()) {
+internal class KugouApiClient(
+    private val membership: KugouMembershipClient = KugouMembershipClient.forConceptEdition(),
+    private val authPlayback: KugouAuthPlaybackClient = KugouAuthPlaybackClient(),
+    private val playbackResources: KugouPlaybackResourceClient = KugouPlaybackResourceClient(),
+) {
     private val session = KugouSessionClient(membership)
     private val lyricsClient = KugouLyricsClient()
-    private val playbackResources = KugouPlaybackResourceClient()
-    private val privilegeCache = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, JSONObject>>()
+    private val privilegeCache = object : LinkedHashMap<String, Pair<Long, JSONObject>>(64, .75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Pair<Long, JSONObject>>?): Boolean = size > 64
+    }
+    private val playbackReuse = KugouPlaybackReuse()
 
-    fun createQrCode(): KugouQrCode = session.createQrCode()
+    fun clearAccountCaches() {
+        authPlayback.clear()
+        playbackResources.clear()
+        synchronized(privilegeCache) { privilegeCache.clear() }
+        playbackReuse.clear()
+    }
+
+    fun createQrCode(deviceCookie: String = KugouProtocol.createDeviceCookie()): KugouQrCode =
+        session.createQrCode(deviceCookie)
     fun checkQrCode(key: String, deviceCookie: String): KugouQrCheckResult = session.checkQrCode(key, deviceCookie)
     fun account(cookie: String): MusicAccount = session.account(cookie)
     fun likedTrackIds(cookie: String): Set<String> = session.likedTrackIds(cookie)
     fun setTrackLiked(cookie: String, track: MusicTrack, liked: Boolean) = session.setTrackLiked(cookie, track, liked)
     fun library(cookie: String): KugouLibrary = session.library(cookie)
+
+    fun resolveMixSongId(track: MusicTrack, cookie: String): Long? {
+        val existing = track.catalogId.toLongOrNull()?.takeIf { it > 0L }
+        if (existing != null) return existing
+        val enriched = runCatchingCancellable { playbackResources.enrichAll(track, cookie).track }.getOrNull()
+        return enriched?.catalogId?.toLongOrNull()?.takeIf { it > 0L }
+    }
 
     fun search(query: String, cookie: String): List<MusicTrack> {
         if (query.isBlank()) return emptyList()
@@ -74,32 +95,123 @@ internal class KugouApiClient(private val membership: KugouMembershipClient = Ku
         cookie: String,
         quality: AudioQuality,
         inspectMedia: Boolean = false,
+        reuse: Boolean = true,
     ): PlaybackSource {
+        // 已登录链路全程使用概念版协议，不回退到 PC/H5 标准版（appid=1001）。
+        val login = cookie.requiredKugouSession()
+        val key = "${login.userId}:${login.token.hashCode()}|${track.id}|${quality.name}"
+        return playbackReuse.obtain(key, inspectMedia, reuse) { loadPlaybackSource(track, cookie, quality, inspectMedia) }
+    }
+
+    private fun loadPlaybackSource(
+        track: MusicTrack,
+        cookie: String,
+        quality: AudioQuality,
+        inspectMedia: Boolean,
+    ): PlaybackSource {
+        var preparedTrack = track
+        var didEnrich = false
+        val needsEnrich = track.kugouHashFor(quality) == null ||
+            track.catalogId.isBlank() || track.catalogId == "0"
+        if (needsEnrich) {
+            didEnrich = true
+            try {
+                val enrichment = playbackResources.enrichAll(track, cookie)
+                preparedTrack = enrichment.track
+                if (enrichment.resourceRemoved) {
+                    val rediscovered = rediscoverRemovedResource(preparedTrack, cookie, quality, inspectMedia)
+                    if (rediscovered.directSource != null) return rediscovered.directSource
+                    preparedTrack = rediscovered.track
+                }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                kugouPlaybackFailure("pre_resource", quality, error)
+                if (error.stopsPlaybackFallback() || error is java.io.IOException) throw error
+            }
+        }
+
         val firstFailure = try {
-            return playbackSourceAttempt(track, cookie, quality, inspectMedia)
-        } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
-        catch (error: Exception) {
+            return playbackSourceAttempt(preparedTrack, cookie, quality, inspectMedia)
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
             kugouPlaybackFailure("initial", quality, error)
             if (error.stopsPlaybackFallback() || error is java.io.IOException) throw error
             error
         }
-        if (runCatching { cookie.requiredKugouSession() }.isFailure) throw firstFailure
-        val enriched = try { playbackResources.enrich(track, cookie, quality) }
-        catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
-        catch (error: Exception) {
+
+        if (didEnrich) throw firstFailure
+        val enriched = try {
+            val result = playbackResources.enrichAll(track, cookie, forceRefresh = true)
+            if (result.resourceRemoved) {
+                val rediscovered = rediscoverRemovedResource(result.track, cookie, quality, inspectMedia)
+                if (rediscovered.directSource != null) return rediscovered.directSource
+                rediscovered.track
+            } else result.track
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
             kugouPlaybackFailure("resource", quality, error)
             if (error.stopsPlaybackFallback() || error is java.io.IOException) throw error
             throw firstFailure
         }
-        if (enriched.qualityIds == track.qualityIds && enriched.catalogId == track.catalogId && enriched.mediaId == track.mediaId) {
+        if (enriched.qualityIds == track.qualityIds && enriched.catalogId == track.catalogId &&
+            enriched.mediaId == track.mediaId) {
             throw firstFailure
         }
-        return try { playbackSourceAttempt(enriched, cookie, quality, inspectMedia) }
-        catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
-        catch (error: Exception) {
+        return try {
+            playbackSourceAttempt(enriched, cookie, quality, inspectMedia)
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
             kugouPlaybackFailure("resource_retry", quality, error)
             throw error
         }
+    }
+
+    private data class RediscoveryResult(
+        val track: MusicTrack,
+        val directSource: PlaybackSource? = null,
+    )
+
+    /** mediastore 返回 _errno=6 且无 relate_goods 时，借助 album_audio_id 走授权 tracker 重发现现存资源。 */
+    private fun rediscoverRemovedResource(
+        track: MusicTrack,
+        cookie: String,
+        requestedQuality: AudioQuality,
+        inspectMedia: Boolean,
+    ): RediscoveryResult {
+        val probeHash = (track.kugouHashFor(AudioQuality.STANDARD) ?: track.remoteId()).lowercase()
+        if (probeHash.isBlank() || track.catalogId.isBlank() || track.catalogId == "0") {
+            return RediscoveryResult(track)
+        }
+        val probe = try {
+            authPlayback.requestTrackerUrl(track, probeHash, cookie, AudioQuality.STANDARD)
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            if (error.stopsPlaybackFallback() || error is java.io.IOException) throw error
+            return RediscoveryResult(track)
+        }
+        val replacementHash = probe.responseHash.trim().lowercase()
+        if (replacementHash.length == 32 && replacementHash != probeHash) {
+            val replaced = track.copy(
+                qualityIds = track.qualityIds + (AudioQuality.STANDARD to replacementHash),
+            )
+            val refreshed = runCatchingCancellable {
+                playbackResources.enrichAll(replaced, cookie, forceRefresh = true).track
+            }.getOrDefault(replaced)
+            return RediscoveryResult(refreshed)
+        }
+        if (requestedQuality == AudioQuality.STANDARD) {
+            val verified = runCatchingCancellable {
+                verifyTrackerResult(probe, track, cookie, AudioQuality.STANDARD, inspectMedia)
+                    .withKugouMediaHeaders(cookie)
+            }.getOrNull()
+            if (verified != null) return RediscoveryResult(track, directSource = verified)
+        }
+        return RediscoveryResult(track)
     }
 
     private fun playbackSourceAttempt(
@@ -108,41 +220,95 @@ internal class KugouApiClient(private val membership: KugouMembershipClient = Ku
         quality: AudioQuality,
         inspectMedia: Boolean,
     ): PlaybackSource {
-        val hash = track.kugouHashFor(quality) ?: track.qualityIds.values.firstOrNull() ?: track.remoteId()
+        // 目标高音质必须使用对应档位自己的 hash，不能拿标准档 128k hash 冒充请求 320/flac/high。
+        val hash = track.kugouHashFor(quality) ?: if (quality == AudioQuality.STANDARD) {
+            track.qualityIds.values.firstOrNull() ?: track.remoteId()
+        } else {
+            throw KugouPlaybackFailure(
+                KugouPlaybackFailureReason.RESOURCE_MISSING,
+                "酷狗音乐未提供${quality.displayLabel(MusicSource.KUGOU)}音源",
+            )
+        }
         if (hash.isBlank()) throw PlatformApiException("歌曲音源信息不完整")
         var accountFailure: Exception? = null
-        if (runCatching { cookie.requiredKugouSession() }.isSuccess) {
-            val attempts = buildList<Pair<String, () -> PlaybackSource>> {
-                add("v5" to { playbackV5(track, hash, cookie, quality, inspectMedia) })
-                add("v6" to { playbackV6(track, hash, cookie, quality, inspectMedia) })
-            }
-            for ((stage, attempt) in attempts) {
-                try { return attempt().withKugouMediaHeaders(cookie) }
-                catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
-                catch (error: Exception) {
-                    kugouPlaybackFailure(stage, quality, error)
-                    if (error.stopsPlaybackFallback()) throw error
-                    if (error !is TrackUnavailableException) {
-                        accountFailure = kugouPreferredPlaybackFailure(accountFailure, error)
-                    }
+        val attempts = listOf<Pair<String, () -> PlaybackSource>>(
+            "auth_v5" to { playbackAuthV5(track, hash, cookie, quality, inspectMedia) },
+            "v5" to { playbackV5(track, hash, cookie, quality, inspectMedia) },
+            "v6" to { playbackV6(track, hash, cookie, quality, inspectMedia) },
+        )
+        for ((stage, attempt) in attempts) {
+            try {
+                return attempt().withKugouMediaHeaders(cookie)
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                kugouPlaybackFailure(stage, quality, error)
+                if (error.stopsPlaybackFallback()) throw error
+                if (error !is TrackUnavailableException) {
+                    accountFailure = kugouPreferredPlaybackFailure(accountFailure, error)
+                } else if (accountFailure == null) {
+                    accountFailure = error
                 }
             }
         }
-        val source = try { publicPlayback(track, hash, cookie, quality, track.accessBadge != null) }
-        catch (error: kotlinx.coroutines.CancellationException) { throw error }
-        catch (error: Exception) {
-            kugouPlaybackFailure("public", quality, error)
-            if (error.stopsPlaybackFallback()) throw error
-            throw (accountFailure ?: error)
+        throw (accountFailure ?: KugouPlaybackFailure(
+            KugouPlaybackFailureReason.SERVER_NO_URL,
+            "当前账号无法播放${quality.displayLabel(MusicSource.KUGOU)}音源",
+        ))
+    }
+
+    private fun playbackAuthV5(
+        track: MusicTrack,
+        hash: String,
+        cookie: String,
+        quality: AudioQuality,
+        inspectMedia: Boolean,
+    ): PlaybackSource {
+        val tracker = authPlayback.requestTrackerUrl(track, hash, cookie, quality)
+        return verifyTrackerResult(tracker, track, cookie, quality, inspectMedia)
+    }
+
+    private fun verifyTrackerResult(
+        tracker: KugouAuthTrackerResult,
+        track: MusicTrack,
+        cookie: String,
+        quality: AudioQuality,
+        inspectMedia: Boolean,
+    ): PlaybackSource {
+        val item = tracker.response.kugouPrivilegeItem(quality.kugouQuality())
+            ?: tracker.response.optJSONObject("data")
+            ?: tracker.response
+        val detectedQuality = item.optInt("level").kugouQualityFromLevel()
+            ?: item.optString("quality").kugouQualityFromName()
+            ?: kugouPlaybackQuality(tracker.responseHash, tracker.playUrl, tracker.format, tracker.bitRate, track)
+            ?: throw PlatformApiException("酷狗音乐返回了无法识别的音源")
+        val media = if (inspectMedia) {
+            KugouAudioValidation.verify(tracker.playUrl, track, quality, kugouMediaHeaders(tracker.playUrl, cookie))
+        } else null
+        val actualQuality = if (quality == AudioQuality.HI_RES && detectedQuality == AudioQuality.LOSSLESS &&
+            media?.bitDepth?.let { it > 16 } == true) AudioQuality.HI_RES else detectedQuality
+        if (actualQuality != quality) {
+            throw KugouPlaybackFailure(
+                KugouPlaybackFailureReason.QUALITY_MISMATCH,
+                "酷狗音乐未返回${quality.displayLabel(MusicSource.KUGOU)}音源",
+            )
         }
-        if (source.actualQuality != quality) {
-            throw KugouPlaybackFailure(KugouPlaybackFailureReason.QUALITY_MISMATCH, "酷狗音乐未返回${quality.displayLabel(MusicSource.KUGOU)}音源")
+        if (inspectMedia && media == null) {
+            throw KugouPlaybackFailure(
+                KugouPlaybackFailureReason.MEDIA_PROBE,
+                "未获取到可验证的完整${quality.displayLabel(MusicSource.KUGOU)}音源",
+            )
         }
-        if (inspectMedia && KugouAudioValidation.verify(source.url, track, source.actualQuality,
-                kugouMediaHeaders(source.url, cookie)) == null) {
-            throw KugouPlaybackFailure(KugouPlaybackFailureReason.MEDIA_PROBE, "未获取到可验证的完整${quality.displayLabel(MusicSource.KUGOU)}音源")
-        }
-        return source.copy(verificationPending = !inspectMedia).withKugouMediaHeaders(cookie)
+        return PlaybackSource(
+            url = tracker.playUrl,
+            requestedQuality = quality,
+            actualQuality = actualQuality,
+            bitRate = tracker.bitRate.takeIf { it > 0 } ?: quality.bitRate,
+            format = tracker.format,
+            trial = tracker.isFreePart,
+            actualFormat = media?.let(::kugouMediaDescription),
+            verificationPending = !inspectMedia,
+        )
     }
 
     fun lyrics(track: MusicTrack, cookie: String): List<TimedLyric> = lyricsClient.lyrics(track, cookie)
@@ -222,8 +388,7 @@ internal class KugouApiClient(private val membership: KugouMembershipClient = Ku
         hash: String,
     ): JSONObject {
         val cacheKey = "${track.id}:${login.userId}:${login.token.hashCode()}:${quality.kugouQuality()}:$hash"
-        privilegeCache[cacheKey]?.takeIf { System.currentTimeMillis() - it.first < 30_000L }?.second?.let { return it }
-        // 缓存按账号、资源 hash 和目标音质隔离，不跨档位或跨账号复用
+        // 缓存按账号、资源 hash 和目标音质隔离，使用有界 LRU 避免长期驻留。
         return synchronized(privilegeCache) {
             privilegeCache[cacheKey]?.takeIf { System.currentTimeMillis() - it.first < 30_000L }
                 ?.second?.let { return@synchronized it }
@@ -261,39 +426,57 @@ internal class KugouApiClient(private val membership: KugouMembershipClient = Ku
         inspectMedia: Boolean,
     ): PlaybackSource {
         val login = cookie.requiredKugouSession()
+        val credentials = cookie.cookieValues()
         val clientTime = (System.currentTimeMillis() / 1_000).toString()
+        val lowerHash = hash.lowercase()
         val params = linkedMapOf(
             "dfid" to login.dfid, "mid" to login.mid, "uuid" to "-",
             "appid" to KugouProtocol.appId, "clientver" to "11430",
             "clienttime" to clientTime, "token" to login.token, "userid" to login.userId,
-            "album_id" to track.mediaId.ifBlank { "0" }, "area_code" to "1", "hash" to hash.lowercase(),
+            "album_id" to track.mediaId.ifBlank { "0" }, "area_code" to "1", "hash" to lowerHash,
             "ssa_flag" to "is_fromtrack", "version" to "11430", "page_id" to "967177915",
             "quality" to quality.kugouQuality(), "album_audio_id" to track.catalogId.ifBlank { "0" },
             "behavior" to "play", "pid" to "411", "cmd" to "26", "pidversion" to "3001",
-            "IsFreePart" to if (track.trialAvailable) "1" else "0",
+            // 请求完整音源时始终传 IsFreePart=0，避免把概念版 VIP 曲目主动请求成试听片段。
+            "IsFreePart" to "0",
             "ppage_id" to "356753938,823673182,967485191",
             "cdnBackup" to "1", "module" to "",
-        )
-        params["key"] = KugouProtocol.md5(
-            hash.lowercase() + KugouProtocol.liteKey + KugouProtocol.appId + login.mid + login.userId,
-        )
+        ).apply {
+            // 对齐概念版 UrlRequestor：有真实账号 vip_type / m_type 时透传，不凭空捏造。
+            credentials["vip_type"]?.toIntOrNull()?.takeIf { it > 0 }?.let { put("vipType", it.toString()) }
+            credentials["m_type"]?.toIntOrNull()?.takeIf { it >= 0 }?.let { put("mtype", it.toString()) }
+        }
+        params["key"] = KugouProtocol.trackerKey(lowerHash, login.mid, login.userId)
         val url = KugouProtocol.signedAndroidUrl("https://gateway.kugou.com/v5/url", params, "")
         val response = JSONObject(PlatformHttp.get(
             url,
             cookie,
             kugouAndroidHeaders(params, "trackercdn.kugou.com"),
         ).text)
+        runCatching {
+            android.util.Log.i(
+                "KugouPlayback",
+                "stage=v5_raw quality=${quality.name} status=${response.optInt("status", -1)} " +
+                    "code=${response.optInt("error_code", response.optInt("errcode", 0))} " +
+                    "ext=${response.optString("extName")} free=${response.optInt("is_free_part", 0)} " +
+                    "hasUrl=${response.pickKugouUrl().isNotBlank()}",
+            )
+        }
         response.requireKugouPlaybackResponse()
         val item = response.kugouPrivilegeItem(quality.kugouQuality())
             ?: response.optJSONObject("data") ?: response
         val data = item.optJSONObject("info") ?: item
+        val rawFormat = data.optString("fileType").ifBlank { data.optString("extName") }
+            .ifBlank { data.optString("extname") }.ifBlank { item.optString("extname") }
+            .ifBlank { response.optString("extName") }
+        if (rawFormat.equals("mp4", ignoreCase = true)) {
+            throw KugouPlaybackFailure(KugouPlaybackFailureReason.URL_REJECTED, "酷狗音乐返回了不兼容的 MP4 音频封装")
+        }
         val playUrl = data.pickKugouUrl().ifBlank { item.pickKugouUrl() }.ifBlank { response.pickKugouUrl() }
         if (playUrl.isBlank()) throw kugouMissingPlaybackUrl(response, "当前账号无法播放${quality.label}")
         val bitRate = normalizedKugouBitrate(data.optInt("bitRate", data.optInt("bitrate",
             item.optInt("bitRate", item.optInt("bitrate", 0)))))
-        val format = data.optString("fileType").ifBlank { data.optString("extName") }
-            .ifBlank { data.optString("extname") }.ifBlank { item.optString("extname") }
-            .ifBlank { playUrl.substringBefore('?').substringAfterLast('.', "audio") }
+        val format = rawFormat.ifBlank { playUrl.substringBefore('?').substringAfterLast('.', "audio") }
         val responseHash = listOf("hash", "fileHash", "file_hash", "FileHash")
             .firstNotNullOfOrNull { name -> data.optString(name).takeIf(String::isNotBlank) }.orEmpty()
         val detectedQuality = item.optInt("level").kugouQualityFromLevel()
@@ -322,85 +505,21 @@ internal class KugouApiClient(private val membership: KugouMembershipClient = Ku
         )
     }
 
-    private fun publicPlayback(
-        track: MusicTrack,
-        hash: String,
-        cookie: String,
-        quality: AudioQuality,
-        restricted: Boolean,
-    ): PlaybackSource {
-        val response = JSONObject(PlatformHttp.get(
-            "$PUBLIC_PLAYBACK_API?cmd=playInfo&hash=${hash.urlEncoded()}",
-            cookie,
-            kugouMobileHeaders(),
-        ).text)
-        if (response.optInt("error_code", response.optInt("errcode", 0)) != 0) {
-            val error = kugouPlaybackApiError(response, "酷狗音乐公开取址失败")
-            if (error.stopsPlaybackFallback()) throw error
-        }
-        val url = response.pickKugouUrl()
-        if (url.isBlank() || response.optInt("errcode", 0) != 0) {
-            return trackerPlayback(track, hash, cookie, quality, restricted)
-        }
-        val bitRate = normalizedKugouBitrate(response.optInt("bitRate", quality.bitRate))
-        val format = response.optString("extName").ifBlank { url.substringBefore('?').substringAfterLast('.', "audio") }
-        val actualQuality = kugouPlaybackQuality(response.optString("hash"), url, format, bitRate, track)
-            ?: throw PlatformApiException("酷狗音乐返回了无法识别的音源")
-        return PlaybackSource(
-            url,
-            quality,
-            actualQuality,
-            bitRate,
-            format,
-            restricted || response.optInt("is_free_part", 0) == 1,
-        )
-    }
-
-    private fun trackerPlayback(
-        track: MusicTrack,
-        hash: String,
-        cookie: String,
-        quality: AudioQuality,
-        restricted: Boolean,
-    ): PlaybackSource {
-        val lower = hash.lowercase()
-        val url = "https://trackercdn.kugou.com/i/v2/?cdnBackup=1&behavior=play&pid=1&cmd=21&appid=1001&hash=$lower&key=${KugouProtocol.md5(lower + "kgcloudv2")}"
-        val response = JSONObject(PlatformHttp.get(url, cookie, kugouPcHeaders()).text)
-        response.requireKugouPlaybackResponse()
-        val playUrl = response.pickKugouUrl()
-        if (playUrl.isBlank() || response.optInt("errcode", 0) != 0) {
-            throw kugouMissingPlaybackUrl(response, "歌曲暂无可用播放地址")
-        }
-        val bitRate = normalizedKugouBitrate(response.optInt("bitRate", quality.bitRate))
-        val format = response.optString("extName").ifBlank { playUrl.substringBefore('?').substringAfterLast('.', "audio") }
-        val actualQuality = kugouPlaybackQuality(response.optString("hash"), playUrl, format, bitRate, track)
-            ?: throw PlatformApiException("酷狗音乐返回了无法识别的音源")
-        return PlaybackSource(
-            playUrl,
-            quality,
-            actualQuality,
-            bitRate,
-            format,
-            restricted,
-        )
-    }
-
     companion object {
         private const val SEARCH_API = "https://songsearch.kugou.com/song_search_v2"
         private const val ALBUM_SEARCH_API = "https://gateway.kugou.com/api/v3/search/album"
         private const val PLAYLIST_SEARCH_API = "https://gateway.kugou.com/api/v3/search/special"
         private const val RECOMMENDED_PLAYLIST_API = "https://m.kugou.com/plist/index&json=true"
-        private const val PUBLIC_PLAYBACK_API = "https://m.kugou.com/app/i/getSongInfo.php"
         private const val PRIVILEGE_PLAYBACK_API = "https://gateway.kugou.com/v6/priv_url"
     }
 }
 
 internal fun normalizedKugouBitrate(value: Int): Int = if (value in 1..9_999) value * 1_000 else value
 
-private fun kugouMediaDescription(info: KugouMediaInfo): String = when (info.mime) {
+private fun kugouMediaDescription(info: KugouMediaInfo): String = when (info.mime.lowercase()) {
     "audio/flac" -> "FLAC · ${info.bitDepth}bit / ${java.math.BigDecimal(info.sampleRate)
         .divide(java.math.BigDecimal(1000)).stripTrailingZeros().toPlainString()}kHz"
-    "audio/ogg" -> "OGG"
+    "audio/ogg", "audio/vorbis", "audio/opus" -> "OGG"
     else -> "MP3"
 }
 

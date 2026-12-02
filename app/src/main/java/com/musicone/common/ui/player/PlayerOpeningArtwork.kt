@@ -27,6 +27,8 @@ internal object PlayerOpeningArtworkHandoff {
 
     fun offer(track: MusicTrack, frame: PlayerArtworkFrame, blends: List<ArtworkBlendSnapshot>? = null) {
         val identity = track.artworkIdentity()
+        // 仅登记与当前歌曲封面身份一致的帧，防止切歌加载期间把上一首封面错挂到新歌名下
+        if (frame.identity != identity) return
         displayed = Entry(track.source, track.id, identity, frame, blends)
     }
 
@@ -46,13 +48,14 @@ internal fun rememberPlayerOpeningArtwork(playingTrack: MusicTrack, motion: Page
     val identity = track.artworkIdentity()
     val opening = motion.wantsOpen &&
         (motion.phase == MotionPhase.PREPARING || motion.phase == MotionPhase.MOVING)
-    val offered = PlayerOpeningArtworkHandoff.frameFor(track)
+    val offered = PlayerOpeningArtworkHandoff.frameFor(track)?.takeIf { it.identity == identity }
     var retained by remember(track.source, track.id, identity) { mutableStateOf<PlayerArtworkFrame?>(null) }
     if (opening && offered != null) SideEffect { retained = offered }
     return when {
+        // 目标真封面已就绪时始终优先使用，避免 retained 锁死旧帧或占位图
+        loaded.identity == identity && loaded.bitmap != null -> loaded
         opening && offered != null -> offered
         retained != null -> retained!!
-        loaded.identity == identity && loaded.bitmap != null -> loaded
         else -> loaded
     }
 }

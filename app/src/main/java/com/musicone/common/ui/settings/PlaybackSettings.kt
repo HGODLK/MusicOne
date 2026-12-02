@@ -9,7 +9,7 @@ import androidx.compose.ui.unit.dp
 
 /** 一级分组“播放”：音质、播放行为、音频输出三个二级分组。 */
 @Composable
-internal fun PlaybackSettings(source: MusicSource) {
+internal fun PlaybackSettings(source: MusicSource, onOpenAudioEffects: () -> Unit = {}) {
     val context = LocalContext.current
     val preferences = remember { PlaybackQualityPreferences(context) }
     val preferred by remember(source) { preferences.observe(source) }.collectAsState(preferences.read(source))
@@ -68,17 +68,15 @@ internal fun PlaybackSettings(source: MusicSource) {
         SettingsGroup("音频输出") {
             PlaybackOutputDetails(Modifier.fillMaxWidth().padding(horizontal = SettingsRowInset, vertical = 12.dp),
                 title = "当前输出")
+            // 均衡器与左右声道：唯一入口，副标题摘要当前状态
+            AudioEffectEntryRow(onOpenAudioEffects)
             DevicePlaybackSettings()
             if (qualities.any { it.capabilityQuality == AudioQuality.DOLBY }) DolbyPlaybackSettings()
             LgHiResSettings()
-            // 与自然过渡互斥：自然过渡开着时置灰，已开启的 USB 独占仍可关掉
-            val usbBlocked = !PlaybackOptions.usbLosslessOutput && AutoMixPreferences.enabledSnapshot
+            // 与自然过渡互斥：打开时自动关闭自然过渡（见 PlaybackExclusiveSettings），开关不置灰
             SettingsSwitchRow("USB 音频设备无损输出",
-                if (usbBlocked) "已开启自然过渡，暂不可用" else usbOutputDescription(PlaybackOptions.usbLosslessOutput, usbStatus),
-                PlaybackOptions.usbLosslessOutput, enabled = !usbBlocked) { enabled ->
-                PlaybackOptions.usbLossless(enabled)
-                if (enabled) UsbAudioPermissionCoordinator.prepareForAutomaticSelection()
-            }
+                withAudioEffectNote(usbOutputDescription(PlaybackOptions.usbLosslessOutput, usbStatus), rememberAudioEffectProcessing()),
+                PlaybackOptions.usbLosslessOutput, onChange = ::setUsbLosslessOutputExclusive)
             UsbHardwareVolumeSetting()
         }
     }

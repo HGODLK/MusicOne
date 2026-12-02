@@ -59,19 +59,26 @@ internal class AutoMixDecoder(private val context: Context, private val mediaSou
     /** keepTail=true 时保留最后 seconds 秒，否则只解前 seconds 秒。在后台协程调用。 */
     suspend fun decode(item: MediaItem, keepTail: Boolean, seconds: Double, label: String): AutoMixDecoded? {
         // 先走直连解码（快）；格式不在白名单或出错时改走播放器离线解码
+        // 每次新建解码器都集中一段开销（跨进程唤起编解码服务、首批读盘解析），先严格等出静止期再建
+        AutoMixYieldGate.awaitQuiet(AUTOMIX_KICKOFF_QUIET_MS, strict = true)
         try {
             AutoMixDirectDecoder.decode(item, keepTail, seconds, label)?.let { return it }
         } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
         catch (error: Exception) { Log.w(TAG, "$label 直连解码出错，改用播放器离线解码", error) }
+        AutoMixYieldGate.awaitQuiet(AUTOMIX_KICKOFF_QUIET_MS, strict = true)
         return decodeWithPlayer(item, keepTail, seconds, label)
     }
 
     private suspend fun decodeWithPlayer(item: MediaItem, keepTail: Boolean, seconds: Double, label: String): AutoMixDecoded? {
         val started = SystemClock.elapsedRealtime()
         // 后台优先级：解码与界面渲染抢 CPU 时让界面先走
-        val thread = HandlerThread("AutoMixDecode", android.os.Process.THREAD_PRIORITY_BACKGROUND).also { it.start() }
+        // Java 优先级 4 对应安卓的后台优先级：播放器在这两个线程上新建的加载线程（读盘、解析）会继承它，
+        // 否则加载线程是普通优先级，启动时全速读入一大段缓冲会与界面抢核心
+        val thread = HandlerThread("AutoMixDecode", android.os.Process.THREAD_PRIORITY_BACKGROUND)
+            .apply { priority = BACKGROUND_JAVA_PRIORITY; start() }
         // 播放器内部的播放线程默认是音频优先级（比界面还高），离线解码时会一直全速运转抢界面 CPU，必须单独给一个后台优先级线程
-        val playbackThread = HandlerThread("AutoMixDecodePlayback", android.os.Process.THREAD_PRIORITY_BACKGROUND).also { it.start() }
+        val playbackThread = HandlerThread("AutoMixDecodePlayback", android.os.Process.THREAD_PRIORITY_BACKGROUND)
+            .apply { priority = BACKGROUND_JAVA_PRIORITY; start() }
         val handler = Handler(thread.looper)
         val done = CompletableDeferred<Boolean>()
         val capture = CaptureSink(keepTail, seconds, unsupported = { handler.post { done.complete(false) } }) {
@@ -137,7 +144,10 @@ internal class AutoMixDecoder(private val context: Context, private val mediaSou
         return if (ok) capture.result() else null
     }
 
-    /** 抓取输出端：不建 AudioTrack，收到即消费，位置随写入推进，因此解码以最快速度进行。 */
+    /**
+     * 抓取输出端：不建 AudioTrack，收到即消费，位置随写入推进。按 AUTOMIX_DECODE_MAX_SPEED 限速，
+     * 歌词切句、切歌换色期间暂不收数据（返回 false 让播放器稍后重试），解码随之停下。
+     */
     private class CaptureSink(private val keepTail: Boolean, private val seconds: Double,
         private val unsupported: () -> Unit, private val enough: () -> Unit) :
         @Suppress("DEPRECATION") ForwardingAudioSink(DefaultAudioSink.Builder().build()) {
@@ -154,6 +164,10 @@ internal class AutoMixDecoder(private val context: Context, private val mediaSou
         private var failed = false
         /** 最近一次收到数据的时刻（含开始时刻），用于判断解码是否卡死。 */
         @Volatile var progressAt = SystemClock.elapsedRealtime()
+        /** 限速起算点（实际时刻与已解媒体时长）；避让停顿后整体后移，恢复时不全速追赶。 */
+        private var paceAtMs = 0L
+        private var paceMediaMs = 0L
+        private var heldSince = 0L
         /** 已解码的媒体时长（毫秒）。 */
         val decodedMs: Long get() = format?.let { nativeFrames * 1000L / it.sampleRate } ?: 0L
         /** 抓取到的最后一个样本的呈现时间（毫秒，含输出流偏移），诊断用。 */
@@ -180,6 +194,7 @@ internal class AutoMixDecoder(private val context: Context, private val mediaSou
             val f = format
             val r = store
             if (f == null || r == null || failed || stopped) { buffer.position(buffer.limit()); return true }
+            if (!mayConsume(f)) return false
             if (firstMediaUs == C.TIME_UNSET) firstMediaUs = presentationTimeUs - offsetUs
             val frames = buffer.remaining() / f.bytesPerFrame
             if (scratch.size < frames * 2) scratch = FloatArray(frames * 2)
@@ -190,6 +205,31 @@ internal class AutoMixDecoder(private val context: Context, private val mediaSou
             progressAt = SystemClock.elapsedRealtime()
             lastEndUs = presentationTimeUs + f.framesToUs(frames.toLong())
             if (!keepTail && r.headComplete) { stopped = true; enough() }
+            return true
+        }
+
+        /** 限速与避让：现在不该收数据时返回 false；避让期间刷新进度时刻，不被误判为卡死。 */
+        private fun mayConsume(f: AutoMixPcmFormat): Boolean {
+            val now = SystemClock.elapsedRealtime()
+            if (AutoMixYieldGate.holding()) {
+                if (heldSince == 0L) heldSince = now
+                progressAt = now
+                return false
+            }
+            if (heldSince != 0L) {
+                val held = now - heldSince
+                AutoMixYieldGate.reportHeld(held)
+                paceAtMs += held
+                heldSince = 0L
+            }
+            val mediaMs = nativeFrames * 1000L / f.sampleRate
+            if (paceAtMs == 0L) { paceAtMs = now; paceMediaMs = mediaMs }
+            if (autoMixDecodePauseMs(mediaMs - paceMediaMs, now - paceAtMs, AUTOMIX_DECODE_MAX_SPEED) > 0L) {
+                progressAt = now
+                return false
+            }
+            // 读取卡顿导致落后太多时重新起算，避免恢复后一口气全速追赶
+            if (now - paceAtMs - (mediaMs - paceMediaMs) / AUTOMIX_DECODE_MAX_SPEED > PACE_SLACK_MS) { paceAtMs = now; paceMediaMs = mediaMs }
             return true
         }
 
@@ -222,8 +262,12 @@ internal class AutoMixDecoder(private val context: Context, private val mediaSou
 
     companion object {
         private const val TAG = "MusicOneAutoMix"
+        /** Java 线程优先级 4：安卓映射为 THREAD_PRIORITY_BACKGROUND（nice 10），子线程创建时继承。 */
+        private const val BACKGROUND_JAVA_PRIORITY = Thread.NORM_PRIORITY - 1
         /** 连续这么久没有新解码数据就视为卡死（含建连、首包等待）。 */
         private const val DECODE_STALL_MS = 15_000L
+        /** 实际进度落后限速线超过这么久就重新起算。 */
+        private const val PACE_SLACK_MS = 500L
         /** 后台解码播放器的缓冲：时长足够覆盖整首，内存与当前播放同样封顶 64 MiB。 */
         private const val DECODE_BUFFER_MS = 60 * 60_000
         private const val DECODE_BUFFER_BYTES = 64 * 1024 * 1024

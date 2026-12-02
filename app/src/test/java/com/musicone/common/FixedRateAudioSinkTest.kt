@@ -24,8 +24,9 @@ class FixedRateAudioSinkTest {
 
     /** 假转换器：每帧原样输出一次，冲出时给 2 帧 0.9。 */
     private class FakeResampler : FixedRateResampler {
-        override fun convert(src: FloatArray, frames: Int) = src.copyOf(frames * 2)
-        override fun drain() = FloatArray(4) { 0.9f }
+        override var output = FloatArray(0)
+        override fun convert(src: FloatArray, frames: Int): Int { output = src.copyOf(frames * 2); return frames }
+        override fun drain(): Int { output = FloatArray(4) { 0.9f }; return 2 }
         override fun close() = Unit
     }
 
@@ -86,8 +87,7 @@ class FixedRateAudioSinkTest {
         sink.configure(format(f44), 0, null)
         feed(f44, 4) { 0.2f }
         sink.configure(format(f44i16), 0, null)
-        assertEquals(2, inner.configured.size)
-        assertEquals("两首交给内层的格式完全相同，AudioTrack 才能复用", inner.configured[0], inner.configured[1])
+        assertEquals("交给内层的固定格式不变，内层只配置一次", 1, inner.configured.size)
         feed(f44i16, 2, 100_000L) { 0.6f }
         assertEquals(8, inner.frames)
         assertEquals(0.2f, inner.left(3), 1e-6f)
@@ -135,6 +135,58 @@ class FixedRateAudioSinkTest {
         assertEquals(12, inner.frames)
         assertEquals(0.4f, inner.left(9), 1e-6f)
         assertEquals(0.7f, inner.left(10), 1e-6f)
+    }
+
+    @Test fun switchingInputFormatMidBlockKeepsTheInnerConfigurationAndResumesTheBlock() {
+        sink.configure(format(f44), 0, null)
+        inner.acceptBytes = 3 * 8
+        assertTrue(sink.handleBuffer(autoMixPcmBuffer(f44, 8) { 0.4f }, 0L, 1))
+        assertTrue("内层还压着半块", sink.hasPendingData())
+        // 自然过渡在播放中途交出 B 的真实格式：不能重配内层
+        sink.configure(format(f44i16), 0, null)
+        assertEquals(1, inner.configured.size)
+        inner.acceptBytes = null
+        feed(f44i16, 2, 200_000L) { 0.6f }
+        assertEquals("半块续交 + 上一条链尾巴 + 新数据", 12, inner.frames)
+        assertEquals(0.4f, inner.left(7), 1e-6f)
+        assertEquals(0.9f, inner.left(8), 1e-6f)
+        assertEquals(0.6f, inner.left(10), 1e-4f)
+    }
+
+    @Test fun innerIsConfiguredAgainAfterBypassResetOrRateChange() {
+        sink.configure(format(f44), 0, null)
+        bypass = true
+        sink.configure(format(f44i16), 0, null)
+        bypass = false
+        sink.configure(format(f44), 0, null)
+        assertEquals("透传后回到归一化要重新配置内层", 3, inner.configured.size)
+        sink.reset()
+        sink.configure(format(f44), 0, null)
+        assertEquals(4, inner.configured.size)
+        rate = 44_100
+        sink.configure(format(f44), 0, null)
+        assertEquals("系统主输出采样率变了要重新配置", 5, inner.configured.size)
+        assertEquals(44_100, inner.configured.last().sampleRate)
+    }
+
+    @Test fun heldOutputIsDeliveredOnPositionQueriesWithoutNewInput() {
+        sink.configure(format(f44), 0, null)
+        inner.acceptBytes = 3 * 8
+        assertTrue(sink.handleBuffer(autoMixPcmBuffer(f44, 8) { 0.4f }, 0L, 1))
+        assertEquals(3, inner.frames)
+        inner.acceptBytes = null
+        sink.getCurrentPositionUs(false)
+        assertEquals("查位置时续交，不等下一块输入", 8, inner.frames)
+        assertFalse(sink.hasPendingData())
+    }
+
+    @Test fun previousTrackTailIsDeliveredOnPositionQueriesAfterAFormatSwitch() {
+        sink.configure(format(f44), 0, null)
+        feed(f44, 4) { 0.2f }
+        sink.configure(format(f44i16), 0, null)
+        sink.getCurrentPositionUs(false)
+        assertEquals("上一首处理链的尾巴在查位置时写出", 6, inner.frames)
+        assertEquals(0.9f, inner.left(5), 1e-6f)
     }
 
     @Test fun endOfStreamWritesTheResamplerTail() {

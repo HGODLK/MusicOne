@@ -22,9 +22,10 @@ internal data class KugouLibrary(
     val collected: List<MusicPlaylist>,
 )
 
-internal class KugouSessionClient(private val membership: KugouMembershipClient = KugouMembershipClient()) {
-    fun createQrCode(): KugouQrCode {
-        val deviceCookie = KugouProtocol.createDeviceCookie()
+internal class KugouSessionClient(
+    private val membership: KugouMembershipClient = KugouMembershipClient.forConceptEdition(),
+) {
+    fun createQrCode(deviceCookie: String = KugouProtocol.createDeviceCookie()): KugouQrCode {
         val params = mapOf(
             "appid" to "1001", "type" to "1", "plat" to "4",
             "qrcode_txt" to "https://h5.kugou.com/apps/loginQRCode/html/index.html?appid=${KugouProtocol.appId}&",
@@ -33,6 +34,7 @@ internal class KugouSessionClient(private val membership: KugouMembershipClient 
         val response = JSONObject(loginGet("https://login-user.kugou.com/v2/qrcode", params, deviceCookie).text)
         val key = response.optJSONObject("data")?.optString("qrcode").orEmpty()
         if (key.isBlank()) throw PlatformApiException(response.optString("error").ifBlank { "酷狗音乐二维码生成失败" })
+        // 服务端已通过 qrcode_txt 绑定 appid=3116，展示 URL 保持干净格式不追加多余参数。
         return KugouQrCode(
             key,
             "https://h5.kugou.com/apps/loginQRCode/html/index.html?qrcode=${key.urlEncoded()}",
@@ -41,19 +43,22 @@ internal class KugouSessionClient(private val membership: KugouMembershipClient 
     }
 
     fun checkQrCode(key: String, deviceCookie: String): KugouQrCheckResult {
+        val dev = deviceCookie.cookieValues()["KUGOU_API_DEV"].orEmpty()
+        val query = linkedMapOf(
+            "plat" to "4",
+            "appid" to KugouProtocol.appId,
+            "srcappid" to "2919",
+            "qrcode" to key,
+        ).apply {
+            if (dev.isNotBlank()) put("dev", dev)
+        }
         val response = JSONObject(loginGet(
             "https://login-user.kugou.com/v2/get_userinfo_qrcode",
-            mapOf("plat" to "4", "appid" to KugouProtocol.appId, "srcappid" to "2919", "qrcode" to key),
+            query,
             deviceCookie,
         ).text)
         val data = response.optJSONObject("data") ?: JSONObject()
-        val status = when (data.optInt("status", Int.MIN_VALUE)) {
-            4 -> PlatformQrLoginStatus.SUCCESS
-            2, 3 -> PlatformQrLoginStatus.WAITING_CONFIRM
-            -1, 5, 6 -> PlatformQrLoginStatus.EXPIRED
-            0, 1 -> PlatformQrLoginStatus.WAITING_SCAN
-            else -> PlatformQrLoginStatus.FAILED
-        }
+        val status = parseKugouQrStatus(data.optInt("status", Int.MIN_VALUE))
         if (status != PlatformQrLoginStatus.SUCCESS) {
             val hint = when (status) {
                 PlatformQrLoginStatus.WAITING_SCAN -> "请使用酷狗音乐扫码"
@@ -68,12 +73,14 @@ internal class KugouSessionClient(private val membership: KugouMembershipClient 
         if (token.isBlank() || userId.isBlank() || userId == "0") {
             return KugouQrCheckResult(PlatformQrLoginStatus.FAILED, "酷狗音乐没有返回登录凭据", deviceCookie)
         }
-        val cookie = deviceCookie.cookieValues().toMutableMap().apply {
+        val baseCookie = deviceCookie.cookieValues().toMutableMap().apply {
             put("token", token)
             put("userid", userId)
             data.kugouProfileNickname()?.let { put("nickname", it) }
             data.kugouProfileAvatar()?.let { put("avatar", it) }
         }.asCookieHeader()
+        val check = membership.verifyAccount(baseCookie)
+        val cookie = kugouMergeProfileIntoCookie(baseCookie, check)
         return KugouQrCheckResult(
             PlatformQrLoginStatus.SUCCESS,
             "登录成功",
@@ -81,9 +88,9 @@ internal class KugouSessionClient(private val membership: KugouMembershipClient 
             MusicAccount(
                 MusicSource.KUGOU,
                 userId,
-                data.kugouProfileNickname() ?: "酷狗用户 $userId",
-                data.kugouProfileAvatar(),
-                hasVipAccess = membership.hasVipAccess(cookie),
+                check.nickname ?: data.kugouProfileNickname() ?: "酷狗用户 $userId",
+                check.avatarUrl ?: data.kugouProfileAvatar(),
+                hasVipAccess = check.hasVipAccess == true,
             ),
         )
     }
@@ -95,12 +102,17 @@ internal class KugouSessionClient(private val membership: KugouMembershipClient 
         if (userId.isBlank() || userId == "0" || token.isBlank()) {
             throw PlatformApiException("酷狗音乐登录状态已失效", 301)
         }
+        val check = membership.verifyAccount(cookie)
+        if (check.sessionExpired) {
+            val code = check.errorCode.takeIf { it != 0 } ?: 301
+            throw PlatformApiException("酷狗音乐登录状态已失效（$code），请重新登录", code)
+        }
         return MusicAccount(
             MusicSource.KUGOU,
             userId,
-            values["nickname"].orEmpty().ifBlank { "酷狗用户 $userId" },
-            values["avatar"]?.takeIf(String::isNotBlank),
-            hasVipAccess = membership.hasVipAccess(cookie),
+            check.nickname ?: values["nickname"].orEmpty().ifBlank { "酷狗用户 $userId" },
+            check.avatarUrl ?: values["avatar"]?.takeIf(String::isNotBlank),
+            hasVipAccess = check.hasVipAccess == true,
         )
     }
 
@@ -358,4 +370,13 @@ private fun JSONObject.kugouProfileAvatar(): String? =
     listOf("pic", "userpic", "avatar", "headimgurl", "img")
         .firstNotNullOfOrNull { name -> optString(name).takeIf(String::isNotBlank) }
         ?.let { if (it.startsWith("//")) "https:$it" else it.replaceFirst("http://", "https://") }
+
+/** 酷狗扫码状态码：0 为已过期、1 为待扫码、2/3 为已扫码待确认、4 为授权成功。 */
+internal fun parseKugouQrStatus(statusCode: Int): PlatformQrLoginStatus = when (statusCode) {
+    4 -> PlatformQrLoginStatus.SUCCESS
+    2, 3 -> PlatformQrLoginStatus.WAITING_CONFIRM
+    0, -1, 5, 6 -> PlatformQrLoginStatus.EXPIRED
+    1 -> PlatformQrLoginStatus.WAITING_SCAN
+    else -> PlatformQrLoginStatus.FAILED
+}
 

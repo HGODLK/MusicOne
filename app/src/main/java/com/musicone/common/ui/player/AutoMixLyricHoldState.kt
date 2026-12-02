@@ -1,6 +1,7 @@
 package com.musicone
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableStateOf
@@ -46,3 +47,25 @@ internal fun autoMixHeldLyricWindow(plan: AutoMixPlan): LyricWindow? {
 
 internal fun LyricPresentation?.isAutoMixHeldFrom(plan: AutoMixPlan?): Boolean =
     this != null && plan != null && id == plan.from.id && source == plan.from.source
+
+/** 把正在跟随播放的歌词窗口的切句时刻（已扣整行提前量）登记给分析避让闸门；不再跟随或离开时注销。 */
+@Composable
+internal fun AutoMixLyricYieldRegistration(
+    trackId: String,
+    lines: List<TimedLyric>,
+    lineLeadMs: Long,
+    following: Boolean,
+    ready: Boolean = true,
+) {
+    val owner = remember { Any() }
+    DisposableEffect(owner, trackId, lines, lineLeadMs, following, ready) {
+        if (following) {
+            // 只有一行占位（暂无歌词、加载失败）或未就绪时登记空数组，避免与“不在歌词页”混淆
+            val switches = if (ready && lines.size > 1) {
+                LongArray(lines.size) { lines[it].timeMs - lineLeadMs }.also { it.sort() }
+            } else LongArray(0)
+            AutoMixYieldGate.registerLyrics(owner, trackId, switches, ready = ready)
+        } else AutoMixYieldGate.clearLyrics(owner)
+        onDispose { AutoMixYieldGate.clearLyrics(owner) }
+    }
+}

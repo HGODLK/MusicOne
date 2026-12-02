@@ -5,7 +5,6 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.intl.LocaleList
@@ -15,42 +14,43 @@ import java.util.Locale
 
 internal enum class MusicOneScript { SC, TC, JA, KO, LATIN, ARABIC }
 
+/** 内置字体经 BundledFontFiles 加载：已解压到私有目录就走文件映射，不占 Java 堆。 */
 internal object MusicOneUiFontFamilies {
     val sc = FontFamily(
-        Font(R.font.sarasa_ui_sc_regular, FontWeight.Normal),
-        Font(R.font.sarasa_ui_sc_semibold, FontWeight.Medium),
-        Font(R.font.sarasa_ui_sc_semibold, FontWeight.SemiBold),
-        Font(R.font.sarasa_ui_sc_bold, FontWeight.Bold),
+        BundledFontFiles.font(R.font.sarasa_ui_sc_regular, FontWeight.Normal),
+        BundledFontFiles.font(R.font.sarasa_ui_sc_semibold, FontWeight.Medium),
+        BundledFontFiles.font(R.font.sarasa_ui_sc_semibold, FontWeight.SemiBold),
+        BundledFontFiles.font(R.font.sarasa_ui_sc_bold, FontWeight.Bold),
     )
-    val tc = FontFamily(Font(R.font.sarasa_ui_tc_regular, FontWeight.Normal))
-    val ja = FontFamily(Font(R.font.sarasa_ui_j_regular, FontWeight.Normal))
-    val ko = FontFamily(Font(R.font.sarasa_ui_k_regular, FontWeight.Normal))
+    val tc = FontFamily(BundledFontFiles.font(R.font.sarasa_ui_tc_regular, FontWeight.Normal))
+    val ja = FontFamily(BundledFontFiles.font(R.font.sarasa_ui_j_regular, FontWeight.Normal))
+    val ko = FontFamily(BundledFontFiles.font(R.font.sarasa_ui_k_regular, FontWeight.Normal))
     val arabic = FontFamily(
-        Font(R.font.vazirmatn_regular, FontWeight.Normal),
-        Font(R.font.vazirmatn_semibold, FontWeight.Medium),
-        Font(R.font.vazirmatn_semibold, FontWeight.SemiBold),
-        Font(R.font.vazirmatn_bold, FontWeight.Bold),
+        BundledFontFiles.font(R.font.vazirmatn_regular, FontWeight.Normal),
+        BundledFontFiles.font(R.font.vazirmatn_semibold, FontWeight.Medium),
+        BundledFontFiles.font(R.font.vazirmatn_semibold, FontWeight.SemiBold),
+        BundledFontFiles.font(R.font.vazirmatn_bold, FontWeight.Bold),
     )
 }
 
 internal object MusicOneDisplayFontFamilies {
     val sc = FontFamily(
-        Font(R.font.source_han_serif_sc_regular, FontWeight.Normal),
-        Font(R.font.source_han_serif_sc_medium, FontWeight.Medium),
-        Font(R.font.source_han_serif_sc_semibold, FontWeight.SemiBold),
+        BundledFontFiles.font(R.font.source_han_serif_sc_regular, FontWeight.Normal),
+        BundledFontFiles.font(R.font.source_han_serif_sc_medium, FontWeight.Medium),
+        BundledFontFiles.font(R.font.source_han_serif_sc_semibold, FontWeight.SemiBold),
     )
-    val tc = FontFamily(Font(R.font.source_han_serif_tc_regular, FontWeight.Normal))
-    val ja = FontFamily(Font(R.font.source_han_serif_j_regular, FontWeight.Normal))
-    val ko = FontFamily(Font(R.font.source_han_serif_k_regular, FontWeight.Normal))
+    val tc = FontFamily(BundledFontFiles.font(R.font.source_han_serif_tc_regular, FontWeight.Normal))
+    val ja = FontFamily(BundledFontFiles.font(R.font.source_han_serif_j_regular, FontWeight.Normal))
+    val ko = FontFamily(BundledFontFiles.font(R.font.source_han_serif_k_regular, FontWeight.Normal))
     val latin = FontFamily(
-        Font(R.font.source_serif_4_regular, FontWeight.Normal),
-        Font(R.font.source_serif_4_semibold, FontWeight.SemiBold),
+        BundledFontFiles.font(R.font.source_serif_4_regular, FontWeight.Normal),
+        BundledFontFiles.font(R.font.source_serif_4_semibold, FontWeight.SemiBold),
     )
-    val displayLatin = FontFamily(Font(R.font.source_serif_4_display_regular, FontWeight.Normal))
+    val displayLatin = FontFamily(BundledFontFiles.font(R.font.source_serif_4_display_regular, FontWeight.Normal))
     val arabic = FontFamily(
-        Font(R.font.noto_naskh_arabic_regular, FontWeight.Normal),
-        Font(R.font.noto_naskh_arabic_medium, FontWeight.Medium),
-        Font(R.font.noto_naskh_arabic_semibold, FontWeight.SemiBold),
+        BundledFontFiles.font(R.font.noto_naskh_arabic_regular, FontWeight.Normal),
+        BundledFontFiles.font(R.font.noto_naskh_arabic_medium, FontWeight.Medium),
+        BundledFontFiles.font(R.font.noto_naskh_arabic_semibold, FontWeight.SemiBold),
     )
 }
 

@@ -7,6 +7,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.MotionDurationScale
 import kotlinx.coroutines.CompletableDeferred
@@ -294,8 +295,8 @@ internal class LyricPlaybackStepMotion(
         if (!uniform) emphasisIndex = current
         wake()
         try {
-            // 调用方挂起等待期间持有列表滚动权，由统一帧循环在主线程按帧推进滚动。
-            return operation.finished.await()
+            // 调用方挂起等待期间持有列表滚动权，由统一帧循环在主线程按帧推进滚动；期间自然过渡分析暂停
+            return AutoMixYieldGate.busyDuring { operation.finished.await() }
         } finally {
             if (request === operation) {
                 request = null
@@ -339,6 +340,9 @@ internal class LyricPlaybackStepMotion(
                         val elapsed = (time - previous).coerceAtLeast(0L)
                         frameTimeNanos = maxOf(previous, time)
                         advance(if (scale > 0f) (elapsed / scale).toLong() else 0L, scale == 0f)
+                        // 歌词时钟与 Recomposer 是各自独立的帧回调：这里写入的列表滚动（摆放失效）和行偏移必须立即发出变更通知，
+                        // 否则可能赶不上本帧布局，列表晚一帧才动、行偏移却已生效，切句滚动会“停一帧再跳两步”。
+                        Snapshot.sendApplyNotifications()
                     }
                 }
                 frameTimeNanos = null
@@ -360,10 +364,17 @@ internal class LyricPlaybackStepMotion(
             scroll.snapTo(scrollPosition, retainedVelocity)
         }
         val operation = request
+        var diagRequested = Float.NaN
+        var diagConsumed = Float.NaN
         if (operation != null) {
             scroll.advance(elapsed, finish)
-            val requested = scroll.value - (if (operation.uniform) operation.consumed else scrollPosition)
+            // 列表只能按整像素摆放，小数部分会留到下一帧，逐帧位移变成 9、9、10 或 1、2、1 的台阶。
+            // 播放切句只交给列表整像素，余下的小数由各行位置弹簧（offsetPx）呈现，视觉位置始终是连续的浮点值。
+            val requested = if (operation.uniform) scroll.value - operation.consumed
+                else kotlin.math.round(scroll.value - scrollPosition)
             val consumed = operation.scrollBy(requested)
+            diagRequested = requested
+            diagConsumed = consumed
             if (operation.uniform) operation.consumed += consumed else scrollPosition += consumed
             if (abs(requested - consumed) > .5f) {
                 // 滚到列表顶部或底部滚不动时，按实际滚动距离截断终点，防止行图层一直偏着回不来。
@@ -383,6 +394,8 @@ internal class LyricPlaybackStepMotion(
             if (operation.uniform) scroll.snapTo(scrollPosition)
             operation.finished.complete(true)
         }
+        if (MusicOneDiagnostics.enabled) DiagnosticsLyricMotion.frame(frameTimeNanos ?: 0L, elapsed, diagRequested, diagConsumed,
+            rows.values.count { it.position.running }, offsetPx(presentedIndex), presentedIndex)
     }
 
     private fun wake() {

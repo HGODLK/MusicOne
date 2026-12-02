@@ -19,6 +19,8 @@ internal data class ExperienceOptions(
     val fontMode: AppFontMode = AppFontMode.DEFAULT,
     val lyricDisplayContent: LyricDisplayContent = LyricDisplayContent.TRANSLATION,
     val lyricFontSize: LyricFontSize = LyricFontSize.MEDIUM,
+    // 整个应用的界面大小，中档跟随系统显示大小。
+    val uiScale: UiScale = UiScale.MEDIUM,
     val compactPlayerControls: Boolean = false,
     // 仅作用于公共模板“我的”页：手机改为左右并排，隐藏对手机和平板都生效。
     val phoneSideBySideLibraryCards: Boolean = false,
@@ -56,6 +58,7 @@ internal object ExperiencePreferences {
             fontMode = AppFontMode.fromStored(store.getString("font_mode", null)),
             lyricDisplayContent = LyricDisplayContent.fromStored(store.getString("lyric_display_content", null)),
             lyricFontSize = LyricFontSize.fromStored(store.getString("lyric_font_size", null)),
+            uiScale = UiScale.fromStored(store.getString("ui_scale", null)),
             compactPlayerControls = store.getBoolean("compact_player_controls", false),
             phoneSideBySideLibraryCards = store.getBoolean("phone_side_by_side_library_cards", false),
             hideUnifiedPlaylist = store.getBoolean("hide_unified_playlist", false),
@@ -80,6 +83,7 @@ internal object ExperiencePreferences {
             ?.putString("font_mode", value.fontMode.storedValue)
             ?.putString("lyric_display_content", value.lyricDisplayContent.storedValue)
             ?.putString("lyric_font_size", value.lyricFontSize.storedValue)
+            ?.putString("ui_scale", value.uiScale.storedValue)
             ?.putBoolean("compact_player_controls", value.compactPlayerControls)
             ?.putBoolean("phone_side_by_side_library_cards", value.phoneSideBySideLibraryCards)
             ?.putBoolean("hide_unified_playlist", value.hideUnifiedPlaylist)

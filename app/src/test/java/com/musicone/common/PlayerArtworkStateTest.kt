@@ -16,10 +16,11 @@ class PlayerArtworkStateTest {
         assertNotEquals(original.artworkIdentity(), original.copy(artworkUrl = "https://example.com/new.jpg").artworkIdentity())
     }
 
-    @Test fun atmosphereUsesThreeByThreeArtworkSampling() {
+    @Test fun atmosphereUsesFourByFourArtworkSampling() {
         val colors = ArtworkColorSampler.placeholder(track("grid").artworkIdentity())
-        assertEquals(3, ArtworkColorSampler.GRID_SIDE)
-        assertEquals(9, colors.size)
+        assertEquals(4, ArtworkColorSampler.GRID_SIDE)
+        assertEquals(16, colors.size)
+        assertEquals(16, atmosphereBlobMotions().size)
         assertNotEquals(colors.first(), colors.last())
     }
 

@@ -1,4 +1,5 @@
 #include "am_analysis.h"
+#include "am_yield.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -137,11 +138,9 @@ Features frameFeatures(const Stereo &x, double sr) {
     ff.sr = sr;
     ff.fr = sr / HOP;
     size_t n = x.n();
-    vecd mid(n), side(n);
-    for (size_t i = 0; i < n; ++i) {
-        mid[i] = (double)((x.L[i] + x.R[i]) * 0.5f);
-        side[i] = (double)((x.L[i] - x.R[i]) * 0.5f);
-    }
+    // 中声道与侧声道各占整段双精度，先后计算、用完即放，避免同时驻留
+    vecd mid(n);
+    for (size_t i = 0; i < n; ++i) mid[i] = (double)((x.L[i] + x.R[i]) * 0.5f);
     // 频带：低频按 FFT 分辨率、高频 1/6 倍频程
     double fmin = 30.0, fmax = std::min(16000.0, sr / 2 * 0.95);
     double nOct = std::log2(fmax / fmin);
@@ -166,15 +165,36 @@ Features frameFeatures(const Stereo &x, double sr) {
         }
         total.push_back(b);
     });
-    int t = 0;
-    framesPower(side, N_FFT, HOP, [&](int i, const vecd &p) {
-        for (int k = 0; k < nb; ++k) {
-            double s = 0;
-            for (int f = edges[k]; f < edges[k + 1]; ++f) s += p[f];
-            total[i][k] += s;
+    // chroma 同样只依赖中声道，提前算完后释放中声道
+    int nfreq = CHROMA_FFT / 2 + 1;
+    std::vector<int> pc(nfreq, -1);
+    vecd weight(nfreq, 0.0);
+    for (int f = 0; f < nfreq; ++f) {
+        double hz = (double)f * sr / CHROMA_FFT;
+        if (hz >= 60 && hz <= 5000) {
+            double midi = 69 + 12 * std::log2(hz / 440.0);
+            double r = nround(midi);
+            pc[f] = (int)(((long)r % 12 + 12) % 12);
+            weight[f] = std::exp(-0.5 * std::pow((midi - r) / 0.25, 2));
         }
-        ++t;
+    }
+    framesPower(mid, CHROMA_FFT, CHROMA_HOP, [&](int, const vecd &p) {
+        std::array<double, 12> c{};
+        for (int f = 0; f < nfreq; ++f) if (pc[f] >= 0) c[pc[f]] += std::sqrt(p[f]) * weight[f];
+        ff.chroma.push_back(c);
     });
+    vecd().swap(mid);
+    {
+        vecd side(n);
+        for (size_t i = 0; i < n; ++i) side[i] = (double)((x.L[i] - x.R[i]) * 0.5f);
+        framesPower(side, N_FFT, HOP, [&](int i, const vecd &p) {
+            for (int k = 0; k < nb; ++k) {
+                double s = 0;
+                for (int f = edges[k]; f < edges[k + 1]; ++f) s += p[f];
+                total[i][k] += s;
+            }
+        });
+    }
     ff.nframes = (int)total.size();
     ff.times.resize(ff.nframes);
     for (int i = 0; i < ff.nframes; ++i) ff.times[i] = i / ff.fr;
@@ -199,35 +219,21 @@ Features frameFeatures(const Stereo &x, double sr) {
         ff.onsetLow[i] = nLow ? l / nLow : 0.0;
     }
     // 响度曲线
-    vecd power(n, 0.0);
+    // 先逐样本累加两声道功率，再原地改成前缀和（加法顺序与 csum[i+1] = csum[i] + power[i] 一致），省一整段缓冲
+    vecd csum;
+    csum.reserve(n + 1);
+    csum.assign(n, 0.0);
     for (int ch = 0; ch < 2; ++ch) {
         const vecf &src = ch == 0 ? x.L : x.R;
         vecd d(src.begin(), src.end());
         kWeight(d, sr);
-        for (size_t i = 0; i < n; ++i) power[i] += d[i] * d[i];
+        for (size_t i = 0; i < n; ++i) csum[i] += d[i] * d[i];
     }
-    vecd csum(n + 1, 0.0);
-    for (size_t i = 0; i < n; ++i) csum[i + 1] = csum[i] + power[i];
+    double run = 0.0;
+    for (size_t i = 0; i < n; ++i) { double p = csum[i]; csum[i] = run; run = run + p; }
+    csum.push_back(run);
     ff.momentary = loudnessCurve(csum, sr, ff.times, 0.4);
     ff.shortTerm = loudnessCurve(csum, sr, ff.times, 3.0);
-    // chroma
-    int nfreq = CHROMA_FFT / 2 + 1;
-    std::vector<int> pc(nfreq, -1);
-    vecd weight(nfreq, 0.0);
-    for (int f = 0; f < nfreq; ++f) {
-        double hz = (double)f * sr / CHROMA_FFT;
-        if (hz >= 60 && hz <= 5000) {
-            double midi = 69 + 12 * std::log2(hz / 440.0);
-            double r = nround(midi);
-            pc[f] = (int)(((long)r % 12 + 12) % 12);
-            weight[f] = std::exp(-0.5 * std::pow((midi - r) / 0.25, 2));
-        }
-    }
-    framesPower(mid, CHROMA_FFT, CHROMA_HOP, [&](int, const vecd &p) {
-        std::array<double, 12> c{};
-        for (int f = 0; f < nfreq; ++f) if (pc[f] >= 0) c[pc[f]] += std::sqrt(p[f]) * weight[f];
-        ff.chroma.push_back(c);
-    });
     ff.chromaTimes.resize(ff.chroma.size());
     for (size_t i = 0; i < ff.chroma.size(); ++i) ff.chromaTimes[i] = (double)i * CHROMA_HOP / sr;
     return ff;
@@ -319,6 +325,7 @@ vecd trackBeats(const vecd &o, double fr, double bpm, double tightness) {
     for (int k = -P; k <= P; ++k) kern[k + P] = std::exp(-0.5 * std::pow(k * 32.0 / period, 2));
     vecd local(n, 0.0);
     for (long i = 0; i < n; ++i) {
+        if ((i & 16383) == 0) yieldPoint();
         double s = 0;
         for (int k = -P; k <= P; ++k) {
             long j = i - k;
@@ -336,6 +343,7 @@ vecd trackBeats(const vecd &o, double fr, double bpm, double tightness) {
     bool first = true;
     double thresh = 0.01 * *std::max_element(local.begin(), local.end());
     for (long i = 0; i < n; ++i) {
+        if ((i & 16383) == 0) yieldPoint();
         double bestV = -1e300;
         long bestZ = -1;
         for (size_t k = 0; k < offs.size(); ++k) {
