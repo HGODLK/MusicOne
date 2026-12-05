@@ -83,6 +83,8 @@ MusicOne 采用音源解耦设计，各音源作为独立模块与播放核心�
 | **bili** | 补充音源 | 支持输入 BV 号或链接解析播放，亦可订阅同步账号收藏夹 |
 | **WebDAV** | 补充音源（预览版） | 支持连接网盘或自建目录浏览、读取内嵌封面歌词、播放与书签订阅，尚未经过大规模验证 |
 
+
+- **LX 主音源（社区独立维护）**：详见[独立项目仓库](https://github.com/Cocoeew/lx-source-musicone)与[最新 Release](https://github.com/Cocoeew/lx-source-musicone/releases)。
 ## 📑 歌单体系
 
 在“我的”页面中，歌单按入口与管理维度分为两级结构，支持分区左右滑动切换：
