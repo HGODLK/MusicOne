@@ -27,7 +27,7 @@ internal class QqCredentialExpiredException(code: Int, diagnostic: String) :
     QqSessionRequestException("QQ 音乐登录状态已失效，请重新登录", code, diagnostic)
 
 internal class QqRequestRejectedException(code: Int, diagnostic: String) : QqSessionRequestException(
-    "QQ 音乐请求被拒绝（$code），请在 Musicss 重新登录后重试", code, diagnostic,
+    "QQ 音乐请求被拒绝（$code），请在 MusicOne 重新登录后重试", code, diagnostic,
 )
 
 internal class QqPlaybackItemUnavailableException(

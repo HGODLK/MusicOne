@@ -100,8 +100,9 @@ internal fun ImmersiveLyrics(
         verbatimProgressMs?.let { clock -> { lyricWordDisplayPosition(clock(), track.timing) } }
     }
     val lyricContent = ExperiencePreferences.options.lyricDisplayContent
-    val lines = remember(track.id, onlineLines, track.retryable, lyricContent) {
-        lyricDisplayLines(onlineLines, lyricContent).ifEmpty { listOf(TimedLyric(0L, if (track.retryable) "歌词加载失败，点击重试" else "暂无歌词")) }
+    val styledTranslation = LocalLyricStyleOverride.current?.translation
+    val lines = remember(track.id, onlineLines, track.retryable, lyricContent, styledTranslation) {
+        lyricStyledLines(onlineLines, lyricContent, styledTranslation).ifEmpty { listOf(TimedLyric(0L, if (track.retryable) "歌词加载失败，点击重试" else "暂无歌词")) }
     }
     AutoMixLyricYieldRegistration(track.id, lines, track.timing.lineLeadMs, followPlayback, ready = true)
     val tapFocus = remember(track.id, lines) { LyricTapFocus() }
@@ -509,8 +510,10 @@ internal fun ImmersiveLyrics(
         }
         SideEffect { if (layoutStamp != null) displayReadiness?.expect(layoutStamp) }
         DisposableEffect(displayReadiness, layoutOwner) { onDispose { displayReadiness?.clear(layoutOwner) } }
-        val anchor = lyricReadingAnchorDp(maxHeight.value, readingBounds, density,
-            typography.estimatedRowHeightDp).dp
+        val lyricStyle = LocalLyricStyleOverride.current
+        val anchor = lyricStyledAnchorDp(maxHeight.value, typography.estimatedRowHeightDp, lyricStyle) {
+            lyricReadingAnchorDp(maxHeight.value, readingBounds, density, typography.estimatedRowHeightDp)
+        }.dp
         LyricTurnReadingPreparation(controller, readingAnchor, preparationTurn, preparationRotation,
             LyricPlacementGeometry(with(density) { maxWidth.roundToPx() },
                 with(density) { maxHeight.roundToPx() }, with(density) { anchor.roundToPx() }),
@@ -701,20 +704,26 @@ internal fun LyricListView(
     val settleProgress = remember { { latestSettle() } }
     val latestLineClick by rememberUpdatedState(onLineClick)
     // 按全曲主歌词语言一次判定整屏对齐方向；切歌时新旧窗口各自保留自身对齐。
-    val alignRight = remember(lines) { isRtlPrimaryLyrics(lines) }
+    val lyricStyle = LocalLyricStyleOverride.current
+    val rightToLeft = remember(lines) { isRtlPrimaryLyrics(lines) }
+    val align = lyricRowAlign(rightToLeft, lyricStyle?.align)
     // 列表本身订阅焦点（重组只到这一层），由它登记真实焦点句。
     val presentedLine = pane.currentLine
-    SideEffect { if (!freezeVisual) pane.playbackStep.presentEmphasis(presentedLine) }
+    SideEffect {
+        pane.playbackStep.lineStyle = lyricStyle?.lineMotion
+        if (!freezeVisual) pane.playbackStep.presentEmphasis(presentedLine)
+    }
     // 屏外预建窗口逐帧放行歌词行；未放行的先用等高占位，窗口不可见，接用时一次补齐。
     val rowAdmission = LocalLyricRowAdmission.current
     LazyColumn(
         state = pane.listState,
         modifier = modifier.fillMaxSize().lyricListHost(pane, LocalPhonePlayerTurn.current).then(fling.modifier),
         flingBehavior = fling.behavior,
-        userScrollEnabled = active && !pane.isFrozen,
+        // 只显示几句时没有可翻看的内容，手势留给页面。
+        userScrollEnabled = active && !pane.isFrozen && (lyricStyle?.lines ?: 0) == 0,
         contentPadding = PaddingValues(start = LocalLandscapeLyricsTouchPadding.current,
             top = anchor, bottom = bottomPadding),
-        verticalArrangement = Arrangement.spacedBy(18.dp),
+        verticalArrangement = Arrangement.spacedBy((lyricStyle?.spacingDp ?: LYRIC_ROW_SPACING_DP).dp),
     ) {
         itemsIndexed(
             lines,
@@ -742,7 +751,8 @@ internal fun LyricListView(
                 playbackMotion = pane.playbackStep,
                 playbackStepActive = active && !pane.isFrozen && !isSeeking && !shortSeeking,
                 smoothProgressMs = smoothProgressMs,
-                alignRight = alignRight,
+                align = align,
+                rightToLeft = rightToLeft,
                 onClick = remember(index, line) { { latestLineClick(index, line) } },
                 boundary = remember(lineWindow, boundaryLayout, boundaryViewport, index, viewportGeometry) {
                     lineWindow?.let { bounds -> LyricLineBoundary(bounds,

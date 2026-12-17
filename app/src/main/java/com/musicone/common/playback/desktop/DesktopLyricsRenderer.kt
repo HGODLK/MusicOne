@@ -413,6 +413,7 @@ internal class DesktopLyricsRenderer {
 }
 
 /** 渲染线程上的补间，代替只能在主线程跑的 ValueAnimator；多个目标值按等距关键帧依次经过。 */
+@RequiresApi(31)
 private class DesktopTween(initial: Float) {
     private var keys = floatArrayOf(initial)
     private var startMs = 0L

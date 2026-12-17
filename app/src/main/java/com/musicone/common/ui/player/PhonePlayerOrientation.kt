@@ -6,13 +6,10 @@ import android.content.res.Configuration
 import android.database.ContentObserver
 import android.os.Handler
 import android.os.Looper
-import android.os.SystemClock
 import android.provider.Settings
-import android.view.OrientationEventListener
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -22,8 +19,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 
-internal data class PhonePlayerOrientationState(val isPhone: Boolean, val rotationDegrees: Int,
-    val native: PhonePlayerNativeOrientation)
+internal data class PhonePlayerOrientationState(val isPhone: Boolean, val native: PhonePlayerNativeOrientation)
 
 internal fun isPhonePlayerConfiguration(configuration: Configuration): Boolean =
     PhonePlayerOrientationPolicy.isPhone(configuration.smallestScreenWidthDp)
@@ -51,7 +47,6 @@ internal fun rememberPhonePlayerOrientation(enabled: Boolean): PhonePlayerOrient
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val isPhone = isPhonePlayerConfiguration(LocalConfiguration.current)
     val ignoreRotationLock = PhonePlayerPreferences.allowLandscapeWhenRotationLocked
-    var rotation by remember(isPhone) { mutableIntStateOf(0) }
     var nativeOrientation by remember(isPhone) { mutableStateOf(PhonePlayerNativeOrientation()) }
 
     DisposableEffect(context, lifecycle, enabled, isPhone, ignoreRotationLock) {
@@ -64,40 +59,19 @@ internal fun rememberPhonePlayerOrientation(enabled: Boolean): PhonePlayerOrient
         val nativeSensor = PhonePlayerNativeOrientationSensor(context, handler, nativeOrientation.rotationDegrees) {
             nativeOrientation = it
         }
-        val stability = PhonePlayerOrientationStability(rotation)
-        val settleDirection = Runnable {
-            if (active && sensorEnabled) rotation = stability.settle(SystemClock.uptimeMillis())
-        }
-        val sensor = object : OrientationEventListener(context) {
-            override fun onOrientationChanged(orientation: Int) {
-                if (active && sensorEnabled) {
-                    rotation = stability.update(orientation, SystemClock.uptimeMillis())
-                    handler.removeCallbacks(settleDirection)
-                    stability.decisionAtMs?.let { handler.postAtTime(settleDirection, it) }
-                }
-            }
-        }
 
         fun refreshRotationPermission() {
             val systemAllowsRotation = Settings.System.getInt(
                 resolver, Settings.System.ACCELEROMETER_ROTATION, 0,
             ) == 1
             val shouldListen = PhonePlayerOrientationPolicy.shouldListen(
-                active, systemAllowsRotation, ignoreRotationLock, sensor.canDetectOrientation(),
+                active, systemAllowsRotation, ignoreRotationLock, nativeSensor.available,
             )
             if (shouldListen != sensorEnabled) {
                 sensorEnabled = shouldListen
-                if (shouldListen) {
-                    sensor.enable()
-                    nativeSensor.start()
-                } else sensor.disable()
+                if (shouldListen) nativeSensor.start()
             }
-            if (!shouldListen) {
-                handler.removeCallbacks(settleDirection)
-                stability.reset(0)
-                rotation = 0
-                nativeSensor.stop(resetRotation = true)
-            }
+            if (!shouldListen) nativeSensor.stop(resetRotation = true)
         }
 
         val settingsObserver = object : ContentObserver(handler) {
@@ -120,11 +94,8 @@ internal fun rememberPhonePlayerOrientation(enabled: Boolean): PhonePlayerOrient
             if (!active) return
             active = false
             resolver.unregisterContentObserver(settingsObserver)
-            sensor.disable()
             nativeSensor.stop()
             sensorEnabled = false
-            handler.removeCallbacks(settleDirection)
-            stability.reset(rotation)
         }
 
         val lifecycleObserver = LifecycleEventObserver { _, event ->
@@ -141,5 +112,5 @@ internal fun rememberPhonePlayerOrientation(enabled: Boolean): PhonePlayerOrient
             stop()
         }
     }
-    return PhonePlayerOrientationState(isPhone, rotation, nativeOrientation)
+    return PhonePlayerOrientationState(isPhone, nativeOrientation)
 }

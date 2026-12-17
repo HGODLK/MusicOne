@@ -19,17 +19,27 @@ private data class AiChatTailLayout(val count: Int, val lastIndex: Int?, val las
 
 /** 只有用户停在底部时才跟着流式输出自动往下滚，整个流式过程复用同一段连续滚动动画。 */
 @Composable
-internal fun rememberAiChatAutoFollow(list: LazyListState, firstMessageId: String? = null): Modifier {
+internal fun rememberAiChatAutoFollow(
+    list: LazyListState,
+    firstMessageId: String? = null,
+    lastUserMessageId: String? = null,
+): Modifier {
     val intent = remember(list) { AiChatFollowIntent() }
     var followJob by remember(list) { mutableStateOf<Job?>(null) }
     var previousFirst by remember(list) { mutableStateOf(firstMessageId) }
+    var previousLastUser by remember(list) { mutableStateOf(lastUserMessageId) }
     SideEffect {
         // 往上翻加载更多历史消息后停在当前阅读位置，别因为列表变长把用户拉回底部。
         if (previousFirst != null && firstMessageId != null && previousFirst != firstMessageId) {
             intent.readEarlier()
             followJob?.cancel()
         }
+        // 用户发出新消息时恢复自动追底，确保后续思维链与正文回复持续可见。
+        if (lastUserMessageId != null && lastUserMessageId != previousLastUser) {
+            intent.resumeFollow()
+        }
         previousFirst = firstMessageId
+        previousLastUser = lastUserMessageId
     }
     val threshold = with(LocalDensity.current) { 48.dp.toPx() }
     fun nearBottom(): Boolean {

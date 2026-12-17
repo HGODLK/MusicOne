@@ -147,6 +147,8 @@ internal class AiConversationRunner(
                         put("status", "error").put("message", error.message ?: "工具执行失败")
                     }
                 } }
+                // 图片编号放在消息上，不写进给模型看的文字。
+                val images = output.remove(AI_IMAGE_REFS)
                 AiReadDependencies(checkpoint).record(call, output)
                 val failures = aiExhaustedToolFailures(output)
                 failures.forEach { failure ->
@@ -155,6 +157,7 @@ internal class AiConversationRunner(
                 }
                 if (failures.isNotEmpty()) publish(displayedText, displayedReasoning, false)
                 history += JSONObject().put("role", "tool").put("tool_call_id", call.id).put("content", output.toString())
+                    .apply { images?.let { put(AI_IMAGE_REFS, it) } }
                 persist()
             }
             if (pending()) return false
@@ -197,6 +200,6 @@ internal class AiConversationRunner(
         "read_lyrics" -> "正在读取歌词…"
         "prepare_lyric_annotations", "prepare_write_lyrics", "prepare_remove_lyrics" -> "正在整理歌词…"
         "play_tracks" -> "正在提交播放请求…"
-        else -> "正在整理歌单资料…"
+        else -> aiPlayerToolProgress(name) ?: "正在整理歌单资料…"
     }
 }

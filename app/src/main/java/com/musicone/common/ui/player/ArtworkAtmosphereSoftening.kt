@@ -49,7 +49,7 @@ internal object ArtworkAtmosphereFieldRepository {
     }
 }
 
-private fun srgbToOklab(color: Int): FloatArray {
+internal fun srgbToOklab(color: Int): FloatArray {
     // 直接按位拆分 ARGB，不依赖 android.graphics.Color，便于在 JVM 单测中验证。
     val r = srgbChannelToLinear((color shr 16 and 0xFF) / 255f)
     val g = srgbChannelToLinear((color shr 8 and 0xFF) / 255f)
@@ -64,7 +64,7 @@ private fun srgbToOklab(color: Int): FloatArray {
     )
 }
 
-private fun oklabToSrgb(lightness: Float, a: Float, b: Float, alpha: Int): Int {
+internal fun oklabToSrgb(lightness: Float, a: Float, b: Float, alpha: Int): Int {
     val l = (lightness + .3963377774f * a + .2158037573f * b).let { it * it * it }
     val m = (lightness - .1055613458f * a - .0638541728f * b).let { it * it * it }
     val s = (lightness - .0894841775f * a - 1.2914855480f * b).let { it * it * it }

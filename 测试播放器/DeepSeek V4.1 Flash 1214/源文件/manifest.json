@@ -1,0 +1,68 @@
+{
+ "format": "musicone-player",
+ "schemaVersion": 1,
+ "id": "foldline.deepseek-v4.1-flash-1214",
+ "name": "DeepSeek V4.1 Flash 1214",
+ "author": "DeepSeek V4.1 Flash 1214",
+ "version": "1",
+ "description": "一张折页，封面在上，歌词在下。",
+ "states": [
+  {
+   "key": "lyrics",
+   "default": true,
+   "remember": true
+  }
+ ],
+ "settings": [
+  {
+   "key": "showTranslation",
+   "label": "歌词翻译",
+   "type": "switch",
+   "default": true
+  },
+  {
+   "key": "lyricSpacing",
+   "label": "歌词句间距",
+   "type": "slider",
+   "min": 10,
+   "max": 32,
+   "default": 18
+  }
+ ],
+ "layouts": {
+  "phonePortrait": "layouts/phone-portrait.json",
+  "phoneLandscape": "layouts/phone-landscape.json",
+  "tabletPortrait": "layouts/tablet-portrait.json",
+  "tabletLandscape": "layouts/tablet-landscape.json"
+ },
+ "colors": {
+  "ink": {
+   "light": "@cover.onLight",
+   "dark": "@cover.onDark"
+  },
+  "top": {
+   "light": "@cover.light",
+   "dark": "@cover.dark"
+  },
+  "paper": {
+   "light": "#F1EDE5",
+   "dark": "#151210"
+  },
+  "mat": {
+   "light": "#FAF6EE",
+   "dark": "#302A25"
+  },
+  "disc": {
+   "light": "#FAF6EE",
+   "dark": "#37302A"
+  },
+  "shade": {
+   "light": "#3D1A130D",
+   "dark": "#8C000000"
+  },
+  "accent": {
+   "light": "#A9452B",
+   "dark": "#E5805C"
+  }
+ }
+}

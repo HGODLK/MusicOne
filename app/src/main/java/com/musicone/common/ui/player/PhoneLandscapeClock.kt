@@ -36,7 +36,8 @@ import des.c5inco.torph.compose.rememberTextMorphState
 
 /** 时钟只在当前面板可见时每秒更新，不跟随播放进度刷新。 */
 @Composable
-internal fun PhoneLandscapeClock(visible: Boolean, canvasWidthDp: Float, artwork: PlayerArtworkFrame, modifier: Modifier) {
+internal fun PhoneLandscapeClock(visible: Boolean, canvasWidthDp: Float, artwork: PlayerArtworkFrame, modifier: Modifier,
+    color: Color? = null) {
     val format = remember { SimpleDateFormat("HH:mm:ss", Locale.getDefault()) }
     var time by remember { mutableStateOf(format.format(Date())) }
     val density = LocalDensity.current
@@ -44,7 +45,7 @@ internal fun PhoneLandscapeClock(visible: Boolean, canvasWidthDp: Float, artwork
     val referenceSize = 170f * canvasWidthDp / 736f
     val fontMode = ExperiencePreferences.options.fontMode
     val customConfig = CustomFontStore.config
-    val customRevision = if (fontMode == AppFontMode.CUSTOM) CustomFontStore.revision else 0L
+    val customRevision = if (fontMode == AppFontMode.CUSTOM) fontContentRevision(fontMode) else 0L
     val defaultClockFamily = remember { FontFamily(Font(R.font.fredoka_medium, FontWeight.Medium)) }
     val family = remember(fontMode, customConfig, customRevision, defaultClockFamily) {
         resolvePhoneLandscapeClockFontFamily(fontMode, customConfig, defaultClockFamily, CustomFontStore::fontFamily)
@@ -85,11 +86,11 @@ internal fun PhoneLandscapeClock(visible: Boolean, canvasWidthDp: Float, artwork
     Box(modifier, contentAlignment = Alignment.Center) {
         val snap = !visible || ExperiencePreferences.options.reduceMotion
         Row(verticalAlignment = Alignment.Bottom) {
-            PhoneClockDigits(mainText, mainStyle, { ink.primary.value }, shadow,
+            PhoneClockDigits(mainText, mainStyle, { color ?: ink.primary.value }, shadow,
                 snap, animationClock, Modifier.alignBy { it.measuredHeight - mainBottomInset })
             Spacer(Modifier.width(8.dp))
             PhoneClockDigits(secondsText, secondsStyle,
-                { ink.secondary.value }, shadow, snap, animationClock,
+                { color ?: ink.secondary.value }, shadow, snap, animationClock,
                 Modifier.alignBy { it.measuredHeight - secondsBottomInset })
         }
     }
@@ -137,8 +138,8 @@ internal fun resolvePhoneLandscapeClockFontFamily(
         CustomClockFontBinding.FollowLyricLatin -> {
             fontFamilyOf(config.resolveLyricFontId(MusicOneScript.LATIN)) ?: when (config.fallback) {
                 CustomFontFallback.SYSTEM -> FontFamily.Default
-                CustomFontFallback.SANS_SERIF -> MusicOneUiFontFamilies.sc
-                CustomFontFallback.DEFAULT -> MusicOneDisplayFontFamilies.latin
+                CustomFontFallback.DEFAULT -> MusicOneUiFontFamilies.sc
+                CustomFontFallback.CLASSIC -> ClassicFontStore.families?.family(MusicOneScript.LATIN) ?: MusicOneUiFontFamilies.sc
             }
         }
         is CustomClockFontBinding.Font -> fontFamilyOf(binding.fontId) ?: defaultFamily

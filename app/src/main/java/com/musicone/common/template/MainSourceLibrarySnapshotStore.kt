@@ -17,6 +17,7 @@ internal class MainSourceLibrarySnapshotStore(
         favoritePlaylist = readList(key(session, "favorites")).firstOrNull()?.copy(isPlatformFavorites = true),
         createdPlaylists = readList(key(session, "created")),
         collectedPlaylists = readList(key(session, "collected")),
+        collectedAlbums = readList(key(session, "albums")),
     )
 
     fun saveFavorites(session: PlatformSession, playlist: MusicPlaylist) =
@@ -27,4 +28,7 @@ internal class MainSourceLibrarySnapshotStore(
 
     fun saveCollected(session: PlatformSession, playlists: List<MusicPlaylist>) =
         saveList(key(session, "collected"), playlists)
+
+    fun saveAlbums(session: PlatformSession, albums: List<MusicPlaylist>) =
+        saveList(key(session, "albums"), albums)
 }

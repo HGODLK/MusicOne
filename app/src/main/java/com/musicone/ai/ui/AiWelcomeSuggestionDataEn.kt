@@ -6,7 +6,8 @@ import com.musicone.AiWelcomeSlot.*
 
 /** 英文版靈感句（備用，尚未接入介面）；結構與標籤同中文版，語氣貼近英文母語聽眾日常習慣。 */
 internal val aiWelcomeSuggestionPoolEn: List<AiWelcomeSuggestion> by lazy {
-    timePool() + scenePool() + moodPool() + genrePool() + artistPool() + listeningPool() + playlistPool() + playbackPool() + knowledgePool()
+    timePool() + scenePool() + moodPool() + genrePool() + artistPool() + listeningPool() +
+        playlistPool() + playbackPool() + knowledgePool() + playerUiPoolEn()
 }
 
 /** 英文版大標題與副標題池。 */
@@ -855,4 +856,10 @@ private fun knowledgePool() = aiWelcomePool(KNOWLEDGE) {
         +"Look up who wrote and produced the song playing now"
         +"Any great new Korean indie tracks out lately?"
     }
+}
+
+private fun playerUiPoolEn() = aiWelcomePool(PLAYER_UI) {
+    +"Design a clean minimalist custom player screen for me"
+    +"Build a spinning vinyl player layout that follows album colors"
+    +"Sketch a retro cassette tape player interface draft"
 }

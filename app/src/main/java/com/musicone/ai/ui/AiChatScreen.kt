@@ -15,6 +15,8 @@ import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -32,7 +34,8 @@ internal fun AiChatScreen(state: AiAssistantUiState, onAction: (AiUiAction) -> U
     val presentation = remember(state.currentConversationId) { AiVisibleMessagesCache() }
     val projectedMessages = remember(state.currentConversationId, state.messages) { presentation.update(state.messages) }
     val shownCards = remember(state.currentConversationId) {
-        state.messages.filter { it.playlist != null || it.tracks.isNotEmpty() }.mapTo(mutableSetOf()) { it.id }
+        state.messages.filter { it.playlist != null || it.tracks.isNotEmpty() || it.draftCard != null || (it.role != "user" && it.images.isNotEmpty()) }
+            .mapTo(mutableSetOf()) { it.id }
     }
     val preparer = rememberAiMarkdownPreparer()
     var initialPrepared by remember(state.currentConversationId, preparer) {
@@ -45,7 +48,11 @@ internal fun AiChatScreen(state: AiAssistantUiState, onAction: (AiUiAction) -> U
         LazyListState(firstVisibleItemIndex = (projectedMessages.lastIndex +
             if (state.hasEarlierMessages) 1 else 0).coerceAtLeast(0))
     }
-    val autoFollow = rememberAiChatAutoFollow(listState, state.messages.firstOrNull()?.id)
+    val autoFollow = rememberAiChatAutoFollow(
+        listState,
+        firstMessageId = state.messages.firstOrNull()?.id,
+        lastUserMessageId = state.messages.lastOrNull { it.role == "user" }?.id,
+    )
     // 会话 ID 变化会重置 initialPrepared，必须纳入 key 确保预热协程必定重新触发。
     LaunchedEffect(state.currentConversationId, projectedMessages, preparer) {
         if (!initialPrepared) {
@@ -78,8 +85,13 @@ internal fun AiChatScreen(state: AiAssistantUiState, onAction: (AiUiAction) -> U
             }
     }
     val activeAssistant = messages.lastOrNull()?.takeIf { it.role == "assistant" }?.id
-    CompositionLocalProvider(LocalMiniPlayerGlassSampling provides rememberMiniPlayerGlassSampling(backdrop)) {
-    SubcomposeLayout(modifier.fillMaxSize()) { constraints ->
+    var previewImage by remember(state.currentConversationId) { mutableStateOf<AiImagePreviewRequest?>(null) }
+    CompositionLocalProvider(
+        LocalMiniPlayerGlassSampling provides rememberMiniPlayerGlassSampling(backdrop),
+        LocalAiImagePreview provides { previewImage = it },
+    ) {
+    Box(modifier.fillMaxSize()) {
+    SubcomposeLayout(Modifier.fillMaxSize()) { constraints ->
         val pageBottom = bottomClearance()
         val loose = constraints.copy(minHeight = 0, minWidth = 0)
         // 玻璃顶栏铺满整屏，聊天正文和输入框仍保持 800dp 阅读宽度与 16dp 边距。
@@ -89,7 +101,8 @@ internal fun AiChatScreen(state: AiAssistantUiState, onAction: (AiUiAction) -> U
             CompositionLocalProvider(LocalMiniPlayerGlassSampling provides rememberMiniPlayerGlassSampling(samplingLayer)) {
                 Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
                     Box(Modifier.widthIn(max = AiReadingWidth).fillMaxWidth().padding(horizontal = AiReadingMargin)) {
-                        AiChatComposer(state, onAction, samplingLayer, bounds, Modifier.padding(bottom = 8.dp))
+                        AiChatComposer(state, onAction, samplingLayer, bounds, Modifier.padding(bottom = 8.dp),
+                            onPreviewImage = { previewImage = AiImagePreviewRequest(it) })
                     }
                 }
             }
@@ -97,8 +110,14 @@ internal fun AiChatScreen(state: AiAssistantUiState, onAction: (AiUiAction) -> U
         val composerHeight = composer.maxOfOrNull { it.height } ?: 0
         val effectiveComposerHeight = maxOf(with(density) { composerHeight.toDp() }, AiChatDefaultComposerHeight)
         val toolbar = subcompose("header") {
-            // 顶栏玻璃整条铺满屏幕，含状态栏；文字仍按阅读宽度居中，内容从玻璃下方滚过。
-            MusicOneBackdropGlass(backdrop, bounds, Modifier.fillMaxWidth(), RectangleShape, border = null) {
+            val dark = MaterialTheme.colorScheme.background.luminance() < .5f
+            val headerGlass = if (dark) MaterialTheme.colorScheme.surface.copy(alpha = .78f) else Color.White.copy(alpha = .76f)
+            val headerFallback = if (dark) MaterialTheme.colorScheme.surface else Color.White
+            // 顶栏玻璃整条铺满屏幕，含状态栏；浅色用纯净半透白保留模糊且不泛紫，内容从下方滚过。
+            MusicOneBackdropGlass(
+                backdrop, bounds, Modifier.fillMaxWidth(), RectangleShape,
+                containerColor = headerGlass, fallbackColor = headerFallback, border = null,
+            ) {
                 Box(Modifier.fillMaxWidth().statusBarsPadding(), contentAlignment = Alignment.Center) {
                     // 12dp 上边距与根层统一返回按钮同高；左右 24dp 是原阅读列的 16dp 加按钮自身 8dp。
                     Box(Modifier.widthIn(max = AiReadingWidth).fillMaxWidth()
@@ -136,7 +155,9 @@ internal fun AiChatScreen(state: AiAssistantUiState, onAction: (AiUiAction) -> U
                     progress = state.progress.takeIf { state.running && message.id == activeAssistant }, onPlayTrack = onPlayTrack,
                     onOpenPlaylist = onOpenPlaylist, streaming = state.running && message.id == activeAssistant,
                     showCards = !state.running || message.turnId != messages.lastOrNull()?.turnId,
-                    animateCards = message.id !in shownCards, onCardsEntered = { shownCards.add(message.id) })
+                    animateCards = message.id !in shownCards, onCardsEntered = { shownCards.add(message.id) },
+                    onPreviewImage = { previewImage = AiImagePreviewRequest(it) },
+                    onTrialDraft = { onAction(AiUiAction.PreviewDraft(it)) })
                 }
             }
             if (state.running && activeAssistant == null) item(key = "pending") {
@@ -165,6 +186,8 @@ internal fun AiChatScreen(state: AiAssistantUiState, onAction: (AiUiAction) -> U
                 it.placeRelative(0, (constraints.maxHeight - height - pageBottom.roundToPx()).coerceAtLeast(0), zIndex = 1f)
             }
         }
+    }
+    AiImageLightbox(previewImage) { previewImage = null }
     }
     }
 }

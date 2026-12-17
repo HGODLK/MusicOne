@@ -5,6 +5,14 @@ import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 
+/** 酷狗包显式声明的资料库分区；不用 entries 通配，避免宿主新增分区时酷狗被动声称支持。 */
+internal val kugouLibrarySections: Set<SourceLibrarySection> = setOf(
+    SourceLibrarySection.FAVORITE_TRACKS,
+    SourceLibrarySection.CREATED_COLLECTIONS,
+    SourceLibrarySection.SAVED_COLLECTIONS,
+    SourceLibrarySection.SAVED_ALBUMS,
+)
+
 internal class KugouSourceCatalog(private val state: () -> KugouPackageState) : SourceDiscovery, SourceDailyRecommendations, SourceSearch,
     SourceCollections, SourceFavorites, SourceCollectionEditing, SourceCollectionCachePolicy, SourceCollectionReturnBehavior {
     override val refreshLibraryAfterAnyReturn = true
@@ -13,7 +21,7 @@ internal class KugouSourceCatalog(private val state: () -> KugouPackageState) : 
     private val cached = ConcurrentHashMap<String, MusicPlaylist>()
     @Synchronized fun clearMemory() { cached.clear() }
     override val kinds: Set<SourceSearchKind> = setOf(SourceSearchKind.TRACK, SourceSearchKind.COLLECTION, SourceSearchKind.ALBUM)
-    override val librarySections = SourceLibrarySection.entries.toSet()
+    override val librarySections = kugouLibrarySections
     override val supportedOperations = setOf(SourceCollectionOperation.CHANGE_TRACKS)
     @Synchronized fun remember(playlist: MusicPlaylist, request: KugouAccountRequest): MusicPlaylist {
         state().check(request)

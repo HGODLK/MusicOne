@@ -1,0 +1,10 @@
+{
+  "players": [
+    {
+      "id": "example",
+      "name": "示例播放器",
+      "asset": "players/example.mscs",
+      "default": true
+    }
+  ]
+}

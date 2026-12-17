@@ -6,7 +6,8 @@ import com.musicone.AiWelcomeSlot.*
 
 /** 繁體中文版靈感句（備用，尚未接入介面）；結構與標籤同簡體版，語氣與詞彙貼近台灣樂迷習慣。 */
 internal val aiWelcomeSuggestionPoolTw: List<AiWelcomeSuggestion> by lazy {
-    timePoolTw() + scenePoolTw() + moodPoolTw() + genrePoolTw() + artistPoolTw() + listeningPoolTw() + playlistPoolTw() + playbackPoolTw() + knowledgePoolTw()
+    timePoolTw() + scenePoolTw() + moodPoolTw() + genrePoolTw() + artistPoolTw() + listeningPoolTw() +
+        playlistPoolTw() + playbackPoolTw() + knowledgePoolTw() + playerUiPoolTw()
 }
 
 /** 繁體中文版大標題與副標題池。 */
@@ -862,4 +863,10 @@ private fun knowledgePoolTw() = aiWelcomePool(KNOWLEDGE) {
         +"查查看正在放的這首歌作詞作曲和製作人是誰"
         +"最近有哪些韓國獨立音樂人發了好聽的新歌？"
     }
+}
+
+private fun playerUiPoolTw() = aiWelcomePool(PLAYER_UI) {
+    +"幫我設計一個極簡留白風格的自訂播放頁"
+    +"做一款帶黑膠唱片轉動與隨封面變色的播放頁"
+    +"設計一套復古卡帶機質感的播放器介面草稿"
 }

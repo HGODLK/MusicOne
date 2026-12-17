@@ -81,7 +81,10 @@ internal fun PlayerScreenCornerEffect() {
     val view = LocalView.current
     val density = LocalDensity.current.density
     DisposableEffect(view, density) {
-        val update = { MiniPlayerSurfaceCorner.screenDp = screenCornerPx(view) / density }
+        val update = {
+            MiniPlayerSurfaceCorner.screenDp = screenCornerPx(view) / density
+            PlayerScreenCutout.update(view)
+        }
         val listener = View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> update() }
         view.addOnLayoutChangeListener(listener)
         update()

@@ -33,27 +33,6 @@ internal object MusicOneUiFontFamilies {
     )
 }
 
-internal object MusicOneDisplayFontFamilies {
-    val sc = FontFamily(
-        BundledFontFiles.font(R.font.source_han_serif_sc_regular, FontWeight.Normal),
-        BundledFontFiles.font(R.font.source_han_serif_sc_medium, FontWeight.Medium),
-        BundledFontFiles.font(R.font.source_han_serif_sc_semibold, FontWeight.SemiBold),
-    )
-    val tc = FontFamily(BundledFontFiles.font(R.font.source_han_serif_tc_regular, FontWeight.Normal))
-    val ja = FontFamily(BundledFontFiles.font(R.font.source_han_serif_j_regular, FontWeight.Normal))
-    val ko = FontFamily(BundledFontFiles.font(R.font.source_han_serif_k_regular, FontWeight.Normal))
-    val latin = FontFamily(
-        BundledFontFiles.font(R.font.source_serif_4_regular, FontWeight.Normal),
-        BundledFontFiles.font(R.font.source_serif_4_semibold, FontWeight.SemiBold),
-    )
-    val displayLatin = FontFamily(BundledFontFiles.font(R.font.source_serif_4_display_regular, FontWeight.Normal))
-    val arabic = FontFamily(
-        BundledFontFiles.font(R.font.noto_naskh_arabic_regular, FontWeight.Normal),
-        BundledFontFiles.font(R.font.noto_naskh_arabic_medium, FontWeight.Medium),
-        BundledFontFiles.font(R.font.noto_naskh_arabic_semibold, FontWeight.SemiBold),
-    )
-}
-
 internal object MusicOneTextStyles {
     val lyricActive = TextStyle(fontSize = 32.sp, lineHeight = 42.sp, fontWeight = FontWeight.Medium)
     val lyricTranslation = TextStyle(fontSize = 13.sp, lineHeight = 19.sp, fontWeight = FontWeight.Normal)
@@ -99,13 +78,18 @@ internal fun musicOneUiFontFamily(script: MusicOneScript): FontFamily = when (sc
     MusicOneScript.ARABIC -> MusicOneUiFontFamilies.arabic
 }
 
-internal fun musicOneDisplayFontFamily(script: MusicOneScript): FontFamily = when (script) {
-    MusicOneScript.SC -> MusicOneDisplayFontFamilies.sc
-    MusicOneScript.TC -> MusicOneDisplayFontFamilies.tc
-    MusicOneScript.JA -> MusicOneDisplayFontFamilies.ja
-    MusicOneScript.KO -> MusicOneDisplayFontFamilies.ko
-    MusicOneScript.LATIN -> MusicOneDisplayFontFamilies.latin
-    MusicOneScript.ARABIC -> MusicOneDisplayFontFamilies.arabic
+/** 思源宋体一份文件含各地区字形，靠语言标记选用当地写法。 */
+private val cjkLocaleLists = mapOf(MusicOneScript.SC to LocaleList("zh-Hans"), MusicOneScript.TC to LocaleList("zh-Hant"),
+    MusicOneScript.JA to LocaleList("ja"), MusicOneScript.KO to LocaleList("ko"))
+
+/** 按基础字体模式取样式；没有对应的经典字体时与默认相同。 */
+private fun bundledSpanStyle(mode: AppFontMode, script: MusicOneScript, display: Boolean, editorial: Boolean,
+    arabicLocale: LocaleList?): SpanStyle {
+    val locale = if (script == MusicOneScript.ARABIC) arabicLocale else null
+    val classic = if (display && mode == AppFontMode.CLASSIC) ClassicFontStore.families else null
+    val family = if (editorial && script == MusicOneScript.LATIN) classic?.displayLatin else classic?.family(script)
+    if (classic == null || family == null) return SpanStyle(fontFamily = if (mode == AppFontMode.SYSTEM) null else musicOneUiFontFamily(script), localeList = locale)
+    return SpanStyle(fontFamily = family, localeList = locale ?: cjkLocaleLists[script]?.takeIf { classic.sharedHan })
 }
 
 internal fun musicOneScriptOf(text: String, hint: MusicOneScript? = null): MusicOneScript {
@@ -125,7 +109,7 @@ internal fun musicOneUiAnnotatedString(text: String, hint: MusicOneScript? = nul
 
 internal fun musicOneDisplayAnnotatedString(text: String, hint: MusicOneScript? = null,
     mode: AppFontMode = ExperiencePreferences.options.fontMode): AnnotatedString =
-    musicOneAnnotatedString(text, display = mode != AppFontMode.SANS_SERIF, editorial = false, hint = hint, mode = mode)
+    musicOneAnnotatedString(text, display = true, editorial = false, hint = hint, mode = mode)
 
 internal fun musicOneEditorialAnnotatedString(text: String, hint: MusicOneScript? = null,
     mode: AppFontMode = ExperiencePreferences.options.fontMode): AnnotatedString =
@@ -146,7 +130,6 @@ private fun musicOneAnnotatedString(
         val customConfig = CustomFontStore.config
         CustomFontStore.revision
         val fallbackMode = customConfig.fallback.asBaseFontMode()
-        val fallbackDisplay = display && fallbackMode != AppFontMode.SANS_SERIF
         val cjkScript = musicOneScriptOf(text, hint)
         return buildAnnotatedString {
             for (run in musicOneScriptRuns(text, cjkScript)) {
@@ -154,17 +137,9 @@ private fun musicOneAnnotatedString(
                 val customId = if (display) customConfig.resolveLyricFontId(run.script)
                 else customConfig.resolveUiFontId(run.script)
                 val customFamily = customId?.let(CustomFontStore::fontFamily)
-                val family = customFamily ?: if (fallbackMode == AppFontMode.SYSTEM) null else {
-                    if (!fallbackDisplay) musicOneUiFontFamily(run.script)
-                    else if (editorial && run.script == MusicOneScript.LATIN) MusicOneDisplayFontFamilies.displayLatin
-                    else musicOneDisplayFontFamily(run.script)
-                }
-                val locale = if (run.script == MusicOneScript.ARABIC) arabicLocale else null
-                if (family != null || locale != null) {
-                    withStyle(SpanStyle(fontFamily = family, localeList = locale)) { append(slice) }
-                } else {
-                    append(slice)
-                }
+                val style = if (customFamily == null) bundledSpanStyle(fallbackMode, run.script, display, editorial, arabicLocale)
+                    else SpanStyle(fontFamily = customFamily, localeList = if (run.script == MusicOneScript.ARABIC) arabicLocale else null)
+                if (style.fontFamily != null || style.localeList != null) withStyle(style) { append(slice) } else append(slice)
             }
         }.withMusicOneSymbolFallback(fallbackMode)
     }
@@ -184,29 +159,9 @@ private fun musicOneAnnotatedString(
     val cjkScript = musicOneScriptOf(text, hint)
     return buildAnnotatedString {
         for (run in musicOneScriptRuns(text, cjkScript)) {
-            appendFontSpan(text.substring(run.start, run.end), run.script, display, editorial, arabicLocale)
+            withStyle(bundledSpanStyle(mode, run.script, display, editorial, arabicLocale)) { append(text.substring(run.start, run.end)) }
         }
     }.withMusicOneSymbolFallback(mode)
-}
-
-private fun AnnotatedString.Builder.appendFontSpan(
-    text: String,
-    script: MusicOneScript,
-    display: Boolean,
-    editorial: Boolean,
-    arabicLocale: LocaleList?,
-) {
-    val family = if (!display) {
-        musicOneUiFontFamily(script)
-    } else if (editorial && script == MusicOneScript.LATIN) {
-        MusicOneDisplayFontFamilies.displayLatin
-    } else {
-        musicOneDisplayFontFamily(script)
-    }
-    val locale = if (script == MusicOneScript.ARABIC) arabicLocale else null
-    withStyle(SpanStyle(fontFamily = family, localeList = locale)) {
-        append(text)
-    }
 }
 
 internal fun scriptFor(char: Char, cjkScript: MusicOneScript): MusicOneScript = when {

@@ -1,0 +1,589 @@
+{
+ "contentColor": "@cover.onDark",
+ "background": [
+  {
+   "type": "flow"
+  },
+  {
+   "type": "image",
+   "asset": "$wallpaper",
+   "opacity": 0.8,
+   "blur": 14,
+   "visibleWhen": "wallpaper"
+  },
+  {
+   "type": "gradient",
+   "gradient": "linear",
+   "angle": 180,
+   "colors": [
+    "#33000000",
+    "#73000000",
+    "#A6000000"
+   ],
+   "visibleWhen": "wallpaper"
+  }
+ ],
+ "elements": [
+  {
+   "id": "artwork",
+   "type": "artwork",
+   "x": 0.5,
+   "y": 0.269,
+   "widthDp": 310,
+   "heightDp": 310,
+   "style": {
+    "circle": true,
+    "shadow": 18,
+    "shadowColor": "#B3000000",
+    "shadowY": 8,
+    "border": 2.5,
+    "borderColor": "@cover.onDark/18",
+    "transition": "slide",
+    "swipe": true
+   },
+   "tap": "toggle:lyrics",
+   "longPress": "menu",
+   "animate": [
+    {
+     "when": "playing",
+     "property": "rotate",
+     "to": 360,
+     "duration": 24000,
+     "loop": true,
+     "curve": "linear",
+     "onStop": "hold"
+    }
+   ],
+   "states": {
+    "paused": {
+     "scale": 0.92
+    },
+    "lyrics": {
+     "x": 0.08000000000000002,
+     "y": 0.115,
+     "widthDp": 76,
+     "heightDp": 76,
+     "dx": 38.0
+    }
+   }
+  },
+  {
+   "id": "ringProgress",
+   "type": "progress",
+   "x": 0.5,
+   "y": 0.269,
+   "widthDp": 338,
+   "heightDp": 338,
+   "style": {
+    "progress": "ring",
+    "startAngle": 210,
+    "sweepAngle": 300,
+    "thickness": 5,
+    "color": "$accentColor",
+    "trackColor": "@cover.onDark/26",
+    "thumb": "assets/thumb-dot.png",
+    "thumbSize": 16,
+    "tint": "$accentColor"
+   },
+   "states": {
+    "paused": {
+     "scale": 0.92
+    },
+    "lyrics": {
+     "visible": false
+    }
+   }
+  },
+  {
+   "id": "label",
+   "type": "group",
+   "x": 0.5,
+   "y": 0.269,
+   "widthDp": 92,
+   "heightDp": 92,
+   "tap": "toggle:lyrics",
+   "bind": {
+    "scale": {
+     "from": "@audio.level",
+     "range": [
+      1,
+      1.05
+     ]
+    }
+   },
+   "states": {
+    "paused": {
+     "opacity": 0.55
+    },
+    "lyrics": {
+     "visible": false
+    }
+   },
+   "elements": [
+    {
+     "id": "labelDisc",
+     "type": "shape",
+     "shape": "circle",
+     "x": 0.5,
+     "y": 0.5,
+     "widthDp": 92,
+     "heightDp": 92,
+     "style": {
+      "color": "@cover.dark/92",
+      "border": 2,
+      "borderColor": "@cover.onDark/22"
+     }
+    },
+    {
+     "id": "barBass",
+     "type": "shape",
+     "shape": "rect",
+     "anchor": "bottomCenter",
+     "x": 0.36,
+     "y": 0.65,
+     "widthDp": 6,
+     "heightDp": 24,
+     "pivot": [
+      0.5,
+      1
+     ],
+     "visibleWhen": "$showEq",
+     "style": {
+      "color": "$accentColor",
+      "corner": 3
+     },
+     "bind": {
+      "scaleY": {
+       "from": "@audio.bass",
+       "range": [
+        0.22,
+        1.15
+       ]
+      }
+     }
+    },
+    {
+     "id": "barMid",
+     "type": "shape",
+     "shape": "rect",
+     "anchor": "bottomCenter",
+     "x": 0.5,
+     "y": 0.65,
+     "widthDp": 6,
+     "heightDp": 30,
+     "pivot": [
+      0.5,
+      1
+     ],
+     "visibleWhen": "$showEq",
+     "style": {
+      "color": "$accentColor",
+      "corner": 3
+     },
+     "bind": {
+      "scaleY": {
+       "from": "@audio.mid",
+       "range": [
+        0.18,
+        1.1
+       ]
+      }
+     }
+    },
+    {
+     "id": "barTreble",
+     "type": "shape",
+     "shape": "rect",
+     "anchor": "bottomCenter",
+     "x": 0.64,
+     "y": 0.65,
+     "widthDp": 6,
+     "heightDp": 24,
+     "pivot": [
+      0.5,
+      1
+     ],
+     "visibleWhen": "$showEq",
+     "style": {
+      "color": "$accentColor",
+      "corner": 3
+     },
+     "bind": {
+      "scaleY": {
+       "from": "@audio.treble",
+       "range": [
+        0.15,
+        1.05
+       ]
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "tonearmBase",
+   "asset": "assets/tonearm-base.png",
+   "type": "image",
+   "fit": "contain",
+   "x": 0.5,
+   "y": 0.269,
+   "dx": 116.61,
+   "dy": -109.71,
+   "widthDp": 264.57,
+   "heightDp": 264.57,
+   "states": {
+    "lyrics": {
+     "visible": false
+    }
+   }
+  },
+  {
+   "id": "tonearm",
+   "asset": "assets/tonearm-arm.png",
+   "type": "image",
+   "fit": "contain",
+   "x": 0.5,
+   "y": 0.269,
+   "dx": 116.61,
+   "dy": -109.71,
+   "widthDp": 264.57,
+   "heightDp": 264.57,
+   "pivot": [
+    0.7057,
+    0.2884
+   ],
+   "bind": {
+    "rotate": {
+     "from": "@progress",
+     "range": [
+      -35.5,
+      -13.7
+     ]
+    }
+   },
+   "states": {
+    "paused": {
+     "rotate": -9,
+     "scale": 1.04
+    },
+    "lyrics": {
+     "visible": false
+    }
+   }
+  },
+  {
+   "id": "time",
+   "type": "time",
+   "anchor": "topCenter",
+   "x": 0.5,
+   "y": 0.437,
+   "width": 0.6,
+   "heightDp": 26,
+   "style": {
+    "fontSize": 14.5,
+    "fontWeight": 400,
+    "align": "center",
+    "color": "@cover.onDark/80"
+   },
+   "states": {
+    "lyrics": {
+     "x": 0.5,
+     "y": 0.825
+    },
+    "queuePanel": {
+     "visible": false
+    }
+   }
+  },
+  {
+   "id": "title",
+   "type": "title",
+   "anchor": "topCenter",
+   "x": 0.5,
+   "y": 0.466,
+   "width": 0.82,
+   "heightDp": 52,
+   "style": {
+    "fontSize": 33,
+    "fontWeight": 600,
+    "align": "center"
+   },
+   "animate": [
+    {
+     "when": "track",
+     "property": "opacity",
+     "from": 0,
+     "to": 1,
+     "duration": 420,
+     "curve": "easeOut",
+     "onStop": "hold"
+    }
+   ],
+   "states": {
+    "lyrics": {
+     "anchor": "topLeft",
+     "x": 0.08000000000000002,
+     "dx": 90,
+     "y": 0.115,
+     "width": 0.62,
+     "dy": -35.8,
+     "heightDp": 41.6,
+     "style": {
+      "fontSize": 26,
+      "align": "left"
+     }
+    },
+    "queuePanel": {
+     "visible": false
+    }
+   }
+  },
+  {
+   "id": "artist",
+   "type": "artist",
+   "anchor": "topCenter",
+   "x": 0.5,
+   "y": 0.517,
+   "width": 0.82,
+   "heightDp": 30,
+   "style": {
+    "fontSize": 18.5,
+    "fontWeight": 400,
+    "align": "center",
+    "color": "@cover.onDark/75"
+   },
+   "animate": [
+    {
+     "when": "track",
+     "property": "opacity",
+     "from": 0,
+     "to": 1,
+     "duration": 420,
+     "delay": 60,
+     "curve": "easeOut",
+     "onStop": "hold"
+    }
+   ],
+   "states": {
+    "lyrics": {
+     "anchor": "topLeft",
+     "x": 0.08000000000000002,
+     "dx": 90,
+     "y": 0.115,
+     "width": 0.62,
+     "dy": 5.800000000000001,
+     "style": {
+      "align": "left"
+     }
+    },
+    "queuePanel": {
+     "visible": false
+    }
+   }
+  },
+  {
+   "id": "lyrics",
+   "type": "lyrics",
+   "anchor": "topCenter",
+   "x": 0.5,
+   "y": 0.565,
+   "width": 0.84,
+   "height": 0.33,
+   "style": {
+    "fontSize": "$tabletLyricSize",
+    "fontWeight": 600,
+    "lineHeight": 1.4,
+    "spacing": "$lyricGap",
+    "align": "center",
+    "color": "#FFFFFF",
+    "unplayedColor": "@cover.onDark/76",
+    "translation": "$showTrans",
+    "translationColor": "@cover.onDark/60",
+    "position": 0.36,
+    "activeScale": 1.04,
+    "farOpacity": 0.6
+   },
+   "states": {
+    "lyrics": {
+     "x": 0.5,
+     "y": 0.18,
+     "width": 0.84,
+     "height": 0.585
+    },
+    "queuePanel": {
+     "visible": false
+    }
+   }
+  },
+  {
+   "id": "seekbar",
+   "type": "progress",
+   "x": 0.5,
+   "y": 0.79,
+   "width": 0.8,
+   "heightDp": 26,
+   "visibleWhen": "@lyrics",
+   "style": {
+    "thickness": 5,
+    "color": "$accentColor",
+    "trackColor": "@cover.onDark/26",
+    "thumb": "assets/thumb-dot.png",
+    "thumbSize": 16,
+    "tint": "$accentColor"
+   },
+   "states": {
+    "queuePanel": {
+     "visible": false
+    }
+   }
+  },
+  {
+   "id": "favorite",
+   "type": "favorite",
+   "x": 0.11,
+   "y": 0.945,
+   "widthDp": 56,
+   "heightDp": 56,
+   "style": {
+    "iconSize": 27,
+    "color": "@cover.onDark/85",
+    "activeColor": "$accentColor"
+   },
+   "states": {
+    "favorite": {
+     "scale": 1.12
+    }
+   }
+  },
+  {
+   "id": "controls",
+   "type": "controls",
+   "x": 0.5,
+   "y": 0.945,
+   "widthDp": 230,
+   "heightDp": 74,
+   "style": {
+    "iconSize": 30,
+    "color": "@cover.onDark"
+   }
+  },
+  {
+   "id": "playPause",
+   "type": "playPause",
+   "x": 0.5,
+   "y": 0.945,
+   "widthDp": 70,
+   "heightDp": 70
+  },
+  {
+   "id": "queue",
+   "type": "queue",
+   "x": 0.89,
+   "y": 0.945,
+   "widthDp": 56,
+   "heightDp": 56,
+   "style": {
+    "iconSize": 27,
+    "color": "@cover.onDark/85"
+   },
+   "tap": "toggle:queuePanel",
+   "longPress": "queue",
+   "states": {
+    "queuePanel": {
+     "scale": 1.12
+    }
+   }
+  },
+  {
+   "id": "menu",
+   "type": "menu",
+   "anchor": "topLeft",
+   "x": 0.04,
+   "y": 0.028,
+   "widthDp": 48,
+   "heightDp": 48,
+   "style": {
+    "iconSize": 23,
+    "color": "@cover.onDark/85"
+   }
+  },
+  {
+   "id": "panelPlate",
+   "type": "shape",
+   "shape": "rect",
+   "x": 0.5,
+   "y": 0.7075,
+   "width": 0.92,
+   "height": 0.375,
+   "visibleWhen": "@queuePanel",
+   "style": {
+    "color": "@cover.dark/92",
+    "corner": 28,
+    "border": 1,
+    "borderColor": "@cover.onDark/12"
+   }
+  },
+  {
+   "id": "queueList",
+   "type": "queueList",
+   "anchor": "topCenter",
+   "x": 0.5,
+   "y": 0.559,
+   "width": 0.72,
+   "heightDp": 342,
+   "visibleWhen": "@queuePanel",
+   "count": 5,
+   "start": "next",
+   "direction": "vertical",
+   "item": {
+    "heightDp": 62,
+    "gap": 8,
+    "elements": [
+     {
+      "id": "rowArt",
+      "type": "artwork",
+      "anchor": "centerLeft",
+      "x": 0.035,
+      "y": 0.5,
+      "widthDp": 52,
+      "heightDp": 52,
+      "style": {
+       "corner": 12
+      }
+     },
+     {
+      "id": "rowTitle",
+      "type": "title",
+      "anchor": "topLeft",
+      "x": 0.235,
+      "y": 0.12,
+      "width": 0.72,
+      "heightDp": 26,
+      "style": {
+       "fontSize": 16,
+       "fontWeight": 500,
+       "align": "left",
+       "color": "@cover.onDark"
+      }
+     },
+     {
+      "id": "rowArtist",
+      "type": "artist",
+      "anchor": "topLeft",
+      "x": 0.235,
+      "y": 0.55,
+      "width": 0.72,
+      "heightDp": 20,
+      "style": {
+       "fontSize": 12.5,
+       "fontWeight": 400,
+       "align": "left",
+       "color": "@cover.onDark/55"
+      }
+     }
+    ]
+   }
+  }
+ ],
+ "baseColor": "@cover.dark"
+}

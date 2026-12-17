@@ -52,11 +52,11 @@ internal fun JSONObject.kugouQualityHashes(): Map<AudioQuality, String> = buildM
 
 /**
  * 回读“我喜欢”时每条收藏只取一个档位 hash，集合大小与原实现一致。
- * 依次尝试常见档位字段，避免只有 HQ／SQ 字段的记录被忽略；收藏项编号不参与判定。
+ * 字段顺序对齐 toKugouTrack 的主 hash 选择，同时跳过全 0 占位并兼容只有 HQ／SQ 字段的记录；收藏项编号不参与判定。
  */
 internal fun JSONObject.kugouFavoriteHash(): String? =
-    listOf("FileHash", "HQFileHash", "SQFileHash", "hash", "Hash").firstNotNullOfOrNull { name ->
-        optString(name).trim().takeIf { it.isNotEmpty() && it != "null" }
+    listOf("FileHash", "filehash", "hash", "Hash", "HQFileHash", "SQFileHash").firstNotNullOfOrNull { name ->
+        optString(name).trim().takeIf { it.isNotEmpty() && it.any { char -> char != '0' } && it != "null" }
     }
 
 internal fun Int.kugouQualityFromLevel(): AudioQuality? = when (this) {

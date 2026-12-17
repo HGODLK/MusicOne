@@ -28,7 +28,7 @@ internal fun aiToolSchema(configuration: AiConfiguration): JSONArray {
     tool("read_playback_queue", "只读获取当前歌曲、播放/暂停、循环/随机/电台状态，以及实际顺序的播放队列第一页。playback是capturedAt时刻快照，currentPosition和条目position从1开始；长队列用返回handle及cursor调用read_result翻页，cursor为空才读完。电台只含已加载曲目。再次调用获取最新快照，不改变播放。")
     tool("list_sources", "读取当前启用音源和搜索、远端歌单读取能力。")
     tool("remote_playlists", "只读分页获取音源账号的远端歌单。", mapOf("sourceId" to string("音源ID"),
-        "section" to string("CREATED_COLLECTIONS、SAVED_COLLECTIONS或FAVORITE_TRACKS"), "cursor" to string("分页游标")), listOf("sourceId", "section"))
+        "section" to string("CREATED_COLLECTIONS、SAVED_COLLECTIONS、SAVED_ALBUMS或FAVORITE_TRACKS"), "cursor" to string("分页游标")), listOf("sourceId", "section"))
     tool("remote_tracks", "只读分页获取远端歌单，歌曲可用于播放或加入本地；返回nextCursor非空需继续。", mapOf(
         "playlistRef" to string("remote_playlists返回的真实引用"), "cursor" to string("分页游标")), listOf("playlistRef"))
     tool("supplemental_collections", "只读分页浏览补充音源收藏夹/歌单，不修改远端；list_sources声明supplementalCollections时可用。", mapOf(
@@ -89,6 +89,7 @@ internal fun aiToolSchema(configuration: AiConfiguration): JSONArray {
         "notes" to string("结构清晰的任务记录，不包含私有凭证；应含所有待办和分批结论"),
         "processed" to number("已处理歌曲数"), "total" to number("已知总数")), listOf("notes"))
     tool("read_task", "分页读取完整持久任务记录、用户要求和最近结果句柄/游标。", mapOf("cursor" to string("上一页返回的游标")))
+    aiPlayerToolSchema().forEach(tools::put)
     // 聊天供应商与网页工具独立；未配置 DeepSeek 时不向模型开放网页工具。
     if (configuration.webSearchEnabled) {
         tool("web_search", "使用DeepSeek官方独立搜索接口查询公开网页。", mapOf("query" to string("搜索关键词")), listOf("query"))

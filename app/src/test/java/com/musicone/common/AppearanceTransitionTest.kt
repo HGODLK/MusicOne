@@ -23,5 +23,6 @@ class AppearanceTransitionTest {
         assertFalse(useDarkStatusIcons(.1f, 0f))
         assertFalse(useDarkStatusIcons(1f, 1f))
         assertTrue(useDarkStatusIcons(1f, .2f))
+        assertTrue(useDarkStatusIcons(.1f, 1f, playerDarkIcons = true))
     }
 }

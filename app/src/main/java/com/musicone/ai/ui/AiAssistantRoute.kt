@@ -8,6 +8,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.unit.Dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.musicone.playerstyle.preview.PlayerDraftTrialOverlay
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.distinctUntilChanged
 
@@ -36,7 +37,7 @@ internal fun AiAssistantRoute(controller: AiAssistantController, onBack: () -> U
         LocalPlaylistCardTransition provides navigation.cards,
         LocalAiComposerBackdrop provides composerBackdrop,
         LocalAiCardPlayback provides playback) {
-        AiGlassOverlayHost {
+        AiGlassOverlayHost(bottomInset) {
             Box(Modifier.fillMaxSize()) {
                 AiAssistantScreen(state, controller::dispatch, onBack, controller::playTrack, bottomInset,
                     onOpenPlaylist = { playlist ->
@@ -45,6 +46,12 @@ internal fun AiAssistantRoute(controller: AiAssistantController, onBack: () -> U
                 // 没打开歌单详情时不挂这层全屏节点，避免挡住顶栏设置按钮的点击。
                 if (navigation.motion.mounted) navigation.playlist?.let { playlist ->
                     AiPlaylistDetailRoute(playlist, controller, bottomInset, navigation.motion, close)
+                }
+                state.previewDraftId?.let { draftId ->
+                    val playbackFull = controller.playbackState?.collectAsStateWithLifecycle()?.value
+                    PlayerDraftTrialOverlay(draftId, playbackFull) {
+                        controller.dispatch(AiUiAction.CloseDraftPreview)
+                    }
                 }
             }
         }

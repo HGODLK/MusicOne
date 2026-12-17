@@ -34,7 +34,8 @@ internal class LyricWindowMotion {
 
     // 单次与自然切歌保持原曲线；快切只更新连续运动目标，停手后从当前速度收束。
     fun request(scope: CoroutineScope, slot: Float, browsing: Boolean = false) {
-        if (requestedSlot == slot && this.browsing == browsing && animation?.isCancelled != true) {
+        if (requestedSlot == slot && this.browsing == browsing && animation?.isCancelled != true &&
+            (isRunning || settledAt(slot))) {
             RapidSwitchDiagnostics.note { "窗口运动：同槽 $slot 重复请求，忽略" }
             return
         }

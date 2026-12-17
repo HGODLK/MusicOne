@@ -140,24 +140,66 @@ internal data class LyricRubyPlacement(val left: Float, val scale: Float)
 
 /**
  * 同一视觉行内的注音定位：优先居中于字组；放不下时伸向相邻字上方；
- * 伸出太多才缩小这一组（不低于 0.75），绝不撑开正文。
+ * 单组缩小后仍挤不下整行时，隐藏超出最多的组，避免注音互相覆盖。
  */
-internal fun placeLyricRubyLine(spans: List<LyricRubySpan>, maxRight: Float, overhang: Float, gap: Float): List<LyricRubyPlacement> {
-    val scales = FloatArray(spans.size) { index ->
+internal fun placeLyricRubyLine(
+    spans: List<LyricRubySpan>,
+    maxRight: Float,
+    overhang: Float,
+    gap: Float,
+    minimumScale: Float = .5f,
+): List<LyricRubyPlacement> {
+    val baseScales = FloatArray(spans.size) { index ->
         val span = spans[index]
         val allowed = span.anchorRight - span.anchorLeft + overhang * 2f
-        if (span.width <= allowed) 1f else (allowed / span.width).coerceAtLeast(.75f)
+        if (span.width <= allowed) 1f else (allowed / span.width).coerceAtLeast(minimumScale)
     }
-    val widths = FloatArray(spans.size) { spans[it].width * scales[it] }
-    val lefts = FloatArray(spans.size) { (spans[it].anchorLeft + spans[it].anchorRight - widths[it]) / 2f }
+    val scales = baseScales.copyOf()
+    val widths = FloatArray(spans.size)
+    val visible = BooleanArray(spans.size) { true }
+    val lineWidth = maxRight.coerceAtLeast(0f)
+
+    while (visible.any { it }) {
+        val count = visible.count { it }
+        val baseWidth = spans.indices.sumOf { index ->
+            if (visible[index]) (spans[index].width * baseScales[index]).toDouble() else 0.0
+        }.toFloat()
+        val availableForRuby = (lineWidth - (count - 1).coerceAtLeast(0) * gap).coerceAtLeast(0f)
+        val fitScale = if (baseWidth > 0f) (availableForRuby / baseWidth).coerceAtMost(1f) else 1f
+        for (index in spans.indices) {
+            if (!visible[index]) continue
+            scales[index] = (baseScales[index] * fitScale).coerceAtLeast(minimumScale)
+            widths[index] = spans[index].width * scales[index]
+        }
+        val required = spans.indices.sumOf { if (visible[it]) widths[it].toDouble() else 0.0 }.toFloat() +
+            (count - 1).coerceAtLeast(0) * gap
+        if (required <= lineWidth) break
+
+        val crowded = spans.indices.filter { visible[it] }.maxByOrNull { index ->
+            val span = spans[index]
+            widths[index] - (span.anchorRight - span.anchorLeft)
+        } ?: break
+        visible[crowded] = false
+        scales[crowded] = 0f
+        widths[crowded] = 0f
+    }
+
+    val lefts = FloatArray(spans.size) { index ->
+        (spans[index].anchorLeft + spans[index].anchorRight - widths[index]) / 2f
+    }
+    var previous = -1
     for (index in lefts.indices) {
-        val floor = if (index == 0) 0f else lefts[index - 1] + widths[index - 1] + gap
+        if (!visible[index]) continue
+        val floor = if (previous < 0) 0f else lefts[previous] + widths[previous] + gap
         lefts[index] = maxOf(lefts[index], floor)
+        previous = index
     }
+    var next = -1
     for (index in lefts.indices.reversed()) {
-        val ceiling = if (index == lefts.lastIndex) maxRight else lefts[index + 1] - gap
+        if (!visible[index]) continue
+        val ceiling = if (next < 0) lineWidth else lefts[next] - gap
         lefts[index] = minOf(lefts[index], ceiling - widths[index])
+        next = index
     }
-    if (lefts.isNotEmpty() && lefts[0] < 0f) lefts[0] = 0f
-    return spans.indices.map { LyricRubyPlacement(lefts[it], scales[it]) }
+    return spans.indices.map { LyricRubyPlacement(lefts[it].coerceAtLeast(0f), scales[it]) }
 }

@@ -12,7 +12,11 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.first
 
 @Composable
@@ -69,8 +73,8 @@ internal fun PlayerMotionHost(
     // 播放页（含音源自绘播放器）内不能出现下层页面残留焦点弹出的输入法
     PlayerImeGuard(motion.mounted)
     if (sourcePlayer != null) {
-        if (motion.mounted) com.musicone.sourceintegration.SourcePlayerMotionHost(motion, sourcePlayer, viewModel, dismiss,
-            transitionBackdrop)
+        com.musicone.sourceintegration.RetainedSourcePlayer(motion, sourcePlayer, viewModel, dismiss, transitionBackdrop,
+            retention, launchCovering)
         return
     }
     if (!retention.shouldMount(motion.mounted)) return
@@ -110,7 +114,27 @@ private fun PlayerMotionContent(motion: PageMotion, state: MusicOneUiState,
     viewModel: MusicPlaybackRuntime, controlHandoff: PlayerControlHandoff, dismiss: () -> Unit) {
     val track = state.currentTrack ?: PlayerWarmupTrack
     val visualTrack by rememberPlayerVisualTrack(track, viewModel.rapidTrackSwitch, viewModel.state)
+    val rapid by viewModel.rapidTrackSwitch.presentation.collectAsStateWithLifecycle()
     val prewarming = LocalPlayerPrewarming.current
+    val playerVisible = LocalPlayerVisible.current
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    // 宿主页展开期间作为轻量切歌视觉等待方：确保新封面与背景先上屏起动动画，再提交真实换轨与落盘。
+    val visualOwner = remember(viewModel) { Any() }
+    val hostVisualActive = playerVisible && !prewarming && motion.mounted
+    LaunchedEffect(viewModel.rapidTrackSwitch, visualOwner, hostVisualActive, lifecycle) {
+        if (hostVisualActive) lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            viewModel.rapidTrackSwitch.attachVisual(visualOwner)
+            try { awaitCancellation() } finally { viewModel.rapidTrackSwitch.detachVisual(visualOwner) }
+        }
+    }
+    LaunchedEffect(viewModel.rapidTrackSwitch, visualOwner, hostVisualActive, rapid?.token, rapid?.phase) {
+        val request = rapid ?: return@LaunchedEffect
+        if (!hostVisualActive || request.phase != RapidTrackSwitchPhase.SETTLING) return@LaunchedEffect
+        snapshotFlow { visualTrack.id == request.track.id }.first { it }
+        withFrameNanos { }
+        withFrameNanos { }
+        viewModel.rapidTrackSwitch.visualSettled(visualOwner, request.token)
+    }
     val regions = remember { PlayerTouchRegions() }
     val qualityMenu = remember { PlayerQualityMenuState() }
     val qualityBackdrop = androidx.compose.ui.graphics.rememberGraphicsLayer()

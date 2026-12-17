@@ -11,6 +11,11 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.first
 
+/** 自建播放页换方向时的画面交接。 */
+internal fun interface PhoneCustomPlayerTurn {
+    suspend fun rotate(target: Int, allowed: () -> Boolean, change: () -> Unit)
+}
+
 /** 管理手机播放页的横竖屏方向、转向动画及关联详情页返回状态，避免塞进页面主 Composable。 */
 @Stable
 internal class PhonePlayerPresentation(private val scope: CoroutineScope) {
@@ -35,13 +40,24 @@ internal class PhonePlayerPresentation(private val scope: CoroutineScope) {
     val portraitLyrics = mutableStateOf(false)
     // 同一次打开共享歌词选择，横竖切换保留；prepareOpen 统一清为关闭。
     val landscapeLyrics = portraitLyrics
-    var latestRotation by mutableIntStateOf(0)
     var nativeOrientation by mutableStateOf(PhonePlayerNativeOrientation())
     val nativeRotation get() = PhonePlayerOrientationPolicy.playerRotation(nativeOrientation.rotationDegrees,
         PhonePlayerPreferences.disableLandscapePlayer)
     val nativeOpeningRotation get() = PhonePlayerOrientationPolicy.playerRotation(nativeOrientation.openingRotation,
         PhonePlayerPreferences.disableLandscapePlayer)
     val nativeRotationReady get() = PhonePlayerPreferences.disableLandscapePlayer || nativeOrientation.ready
+    /** 宿主按“关闭横屏播放页”和系统方向锁等条件赋值；为 false 时自建播放页锁定竖屏。 */
+    var customLandscapeAllowed by mutableStateOf(true)
+    /** 自建播放页目标视觉角度：0 为竖屏，±90 为左右横屏；锁定竖屏或非手机时为 0。 */
+    val customRotation: Int get() = if (isPhone && customLandscapeAllowed) customTarget else 0
+    private var customTarget by mutableIntStateOf(0)
+    private var customRequested = 0
+    private var customJob: Job? = null
+    private var customEntered = false
+    /** 自建页换方向前后的画面交接：准备好后先问 allowed，仍可转再调用 change 换布局；未提供时直接换。 */
+    var customTurn: PhoneCustomPlayerTurn? = null
+    /** 自建页收起前接管还没转完的姿态，由它的动画宿主提供。 */
+    var customDismiss: (() -> Unit)? = null
     var customPlayer by mutableStateOf(false)
     var isPhone = false
     var relatedPages by mutableStateOf(false)
@@ -64,10 +80,39 @@ internal class PhonePlayerPresentation(private val scope: CoroutineScope) {
 
     fun additionalMotion(key: String, moving: Boolean) { additionalMotions[key] = moving }
 
-    suspend fun updateCustomPresentation(rotation: Int, mounted: Boolean) {
-        reset()
-        // 播放页关闭时强制归正为 0 度，防止影响到普通页面和播放队列；传感器方向仍留在后台供下次打开用。
-        rotationDegrees = if (isPhone && mounted) rotation else 0
+    /** 自建页与内置页使用同一方向和同一放行条件；canTurn 为 false 时保持当前方向。 */
+    suspend fun updateCustomPresentation(rotation: Int, mounted: Boolean, canTurn: Boolean = true) {
+        if (!customEntered || !mounted) reset()
+        customEntered = mounted
+        if (!mounted) {
+            // 关闭后归正为 0 度，防止影响到普通页面和播放队列；下次打开由 prepareOpen 重新取方向。
+            customJob?.cancel()
+            placeCustom(0)
+        } else if (canTurn) showCustomRotation(rotation)
+        rotationDegrees = if (mounted) customRotation else 0
+    }
+
+    private fun placeCustom(target: Int) {
+        customRequested = target
+        customTarget = target
+        rotationDegrees = customRotation
+    }
+
+    private fun showCustomRotation(target: Int) {
+        if (customRequested == target) return
+        customRequested = target
+        val previous = customJob
+        previous?.cancel()
+        customJob = scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            previous?.cancelAndJoin()
+            if (customTarget == target) return@launch
+            val turn = customTurn
+            // 锁定竖屏时画面不会变，不必准备交接。
+            if (turn == null || !customLandscapeAllowed) { placeCustom(target); return@launch }
+            turn.rotate(target, allowed = { canStartRotation(target) }) { placeCustom(target) }
+            // 准备期间已经开始收起或打开了菜单，这次不转；留待条件恢复后重新请求。
+            if (customTarget != target && customRequested == target) customRequested = customTarget
+        }
     }
 
     fun relatedPagesChanged(open: Boolean) {
@@ -80,9 +125,11 @@ internal class PhonePlayerPresentation(private val scope: CoroutineScope) {
         if (!isPhone) return
         if (customPlayer) {
             closingRequested = false
-            rotationDegrees = latestRotation
+            customJob?.cancel()
+            placeCustom(nativeOpeningRotation)
             return
         }
+        customEntered = false
         rotationJob?.cancel()
         settlingJob?.cancel()
         settlingJob = null
@@ -113,7 +160,8 @@ internal class PhonePlayerPresentation(private val scope: CoroutineScope) {
         rotationJob?.cancel()
         settlingJob?.cancel()
         settlingJob = null
-        if (!customPlayer && !flight.handoffActive && (rotationDegrees != 0 || bodyMoving || preparation.active)) {
+        if (customPlayer) customDismiss?.invoke()
+        else if (!flight.handoffActive && (rotationDegrees != 0 || bodyMoving || preparation.active)) {
             // 点击返回按钮时同样接管当前实际姿态，直接沿收起动画回到迷你播放条。
             flight.beginTurnDrag(turn)
             turn.releasePreparation()
@@ -267,11 +315,10 @@ internal fun rememberPhonePlayerPresentation(expanded: Boolean, motion: PageMoti
     val orientation = rememberPhonePlayerOrientation(true)
     val scope = rememberCoroutineScope()
     val presentation = remember(scope) { PhonePlayerPresentation(scope) }
-    val nativeRotation = if (presentation.customPlayer) orientation.rotationDegrees else
-        PhonePlayerOrientationPolicy.playerRotation(orientation.native.rotationDegrees, PhonePlayerPreferences.disableLandscapePlayer)
-    val nativeRotationReady = presentation.customPlayer || PhonePlayerPreferences.disableLandscapePlayer || orientation.native.ready
+    val nativeRotation = PhonePlayerOrientationPolicy.playerRotation(orientation.native.rotationDegrees,
+        PhonePlayerPreferences.disableLandscapePlayer)
+    val nativeRotationReady = PhonePlayerPreferences.disableLandscapePlayer || orientation.native.ready
     SideEffect {
-        presentation.latestRotation = orientation.rotationDegrees
         presentation.nativeOrientation = orientation.native
         presentation.isPhone = orientation.isPhone
         presentation.canStartRotation = { requested ->
@@ -286,11 +333,14 @@ internal fun rememberPhonePlayerPresentation(expanded: Boolean, motion: PageMoti
     LaunchedEffect(presentation.relatedPages) {
         if (presentation.relatedPages) queue.dismiss()
     }
-    LaunchedEffect(orientation.isPhone, orientation.rotationDegrees, nativeRotation, nativeRotationReady, motion.phase,
-        presentation.relatedPages, queue.visible, presentation.menuLocks.active, presentation.customPlayer) {
+    LaunchedEffect(orientation.isPhone, nativeRotation, nativeRotationReady, motion.phase,
+        presentation.relatedPages, queue.visible, presentation.menuLocks.active, presentation.customPlayer,
+        presentation.customLandscapeAllowed) {
         when {
             presentation.customPlayer -> {
-                presentation.updateCustomPresentation(orientation.rotationDegrees, motion.mounted)
+                presentation.updateCustomPresentation(nativeRotation, motion.mounted,
+                    canTurn = nativeRotationReady && motion.phase == MotionPhase.SHOWN && !presentation.relatedPages &&
+                        !queue.visible && !presentation.menuLocks.active && !presentation.pendingDismissActive)
             }
             !orientation.isPhone || !motion.mounted -> presentation.reset()
             !nativeRotationReady -> Unit

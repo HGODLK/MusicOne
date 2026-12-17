@@ -13,9 +13,10 @@ import androidx.compose.ui.unit.dp
 internal fun SettingsHomeScreen(state: PlatformSettingsUiState, onBack: () -> Unit, onOpenSources: () -> Unit,
     bottomInset: androidx.compose.ui.unit.Dp = 0.dp, onOpenCachedMusic: () -> Unit = {},
     onOpenLibrary: () -> Unit = {}, onOpenSupplemental: () -> Unit = {}, onOpenAiAssistant: () -> Unit = {},
-    onOpenCustomFonts: () -> Unit = {}, onOpenAudioEffects: () -> Unit = {}) {
-    PlaybackSettingsMenuHost {
-        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+    onOpenCustomFonts: () -> Unit = {}, onOpenAudioEffects: () -> Unit = {},
+    onOpenPlayerManager: () -> Unit = {}, managerStyles: List<com.musicone.playerstyle.PlayerStyle>) {
+    PlaybackSettingsMenuHost { ClassicFontOverlayHost { backdrop ->
+        Surface(Modifier.fillMaxSize().then(backdrop), color = MaterialTheme.colorScheme.background) {
             LazyColumn(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding(),
                 contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 20.dp, bottom = bottomInset + 24.dp), verticalArrangement = Arrangement.spacedBy(32.dp)) {
                 item { SettingsHeader("设置", onBack) }
@@ -30,7 +31,7 @@ internal fun SettingsHomeScreen(state: PlatformSettingsUiState, onBack: () -> Un
                                 Text(" ›", color = MaterialTheme.colorScheme.onSurfaceVariant)
                             },
                             onClick = onOpenSources)
-                        LibraryActionRow("Mio", "找歌推荐、品味点评与歌单整理", onClick = onOpenAiAssistant)
+                        LibraryActionRow("Mio", "找歌推荐、品味点评、歌单整理与界面定制", onClick = onOpenAiAssistant)
                     }
                 }
                 item {
@@ -43,9 +44,9 @@ internal fun SettingsHomeScreen(state: PlatformSettingsUiState, onBack: () -> Un
                     }
                 }
                 item { PlaybackSettings(state.selectedSource, onOpenAudioEffects) }
-                item { DisplaySettings(onOpenCustomFonts) }
+                item { DisplaySettings(onOpenCustomFonts, state.selectedSource.id, managerStyles, onOpenPlayerManager) }
                 item { AboutSettings() }
             }
         }
-    }
+    } }
 }

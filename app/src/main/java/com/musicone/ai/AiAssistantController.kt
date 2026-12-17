@@ -1,6 +1,7 @@
 package com.musicone
 
 import android.content.Context
+import com.musicone.playerstyle.draft.PlayerWorkspace
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -14,13 +15,15 @@ internal class AiAssistantController private constructor(context: Context) {
     private val app = context.applicationContext
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val configuration = AiConfigurationStore(app)
-    private val client = AiProviderClient(configuration)
+    private val client = AiProviderClient(configuration) { aiChatImageDataUrl(app, it) }
     private val session = AiSessionStore(app)
     private val compressor = AiMemoryCompressor(client)
     private val checkpoint = JSONObject()
     private val history = mutableListOf<JSONObject>()
+    @Volatile private var liveContextImages: Set<String> = emptySet()
     private val mutable = MutableStateFlow(AiAssistantUiState())
     val state = mutable.asStateFlow()
+    private val pendingImages = AiPendingImages(app, scope, mutable)
     private var player: MusicPlaybackRuntime? = null
     private var running: Job? = null
     private var initialized = false
@@ -37,13 +40,38 @@ internal class AiAssistantController private constructor(context: Context) {
     private val deferredCards = AiDeferredCards(checkpoint)
     private val providerSettings = AiProviderSettings(configuration, client, scope, { state.value }, ::updateProvider, ::refreshProviderCapabilities)
     private val library: AiLibraryTools = AiLibraryTools(app, validateTracks = { executor.sources.validateTracks(it) })
+    private val playerPlans: AiPlayerPlans = AiPlayerPlans(app)
     private val executor: AiToolExecutor = AiToolExecutor(app, library, client, checkpoint,
         showTracks = deferredCards::stage,
         showPlan = ::presentPlan,
         play = { tracks, mode -> aiPlay(player, tracks, mode) }, showPlaylist = deferredCards::stage,
-        playback = { withContext(Dispatchers.Main.immediate) { player?.state?.value } })
+        showDraft = deferredCards::stageDraft, showImages = deferredCards::stageImages,
+        playerPlans = playerPlans,
+        playback = { withContext(Dispatchers.Main.immediate) { player?.state?.value } },
+        conversation = { session.currentConversationId })
     private val runner = AiConversationRunner(client, ::currentConfiguration, executor, history, checkpoint,
         ::upsert, { text -> mutable.update { it.copy(progress = text) } }, { state.value.pendingPlan != null }, ::persist, memory::compact)
+
+    init {
+        PlayerWorkspace.get(app).setProtectedSnapshotsProvider {
+            session.protectedSnapshotIds(excludeCurrent = true) + liveContextImages
+        }
+    }
+
+    private fun refreshLiveContextImages(messages: List<AiChatMessageUi> = state.value.messages) {
+        liveContextImages = collectLiveImageRefs(history, messages)
+    }
+
+    private fun collectLiveImageRefs(protocol: List<JSONObject>, messages: List<AiChatMessageUi>): Set<String> {
+        val refs = LinkedHashSet<String>()
+        refs.addAll(aiCollectImageRefs(protocol))
+        messages.forEach { row ->
+            refs.addAll(row.images)
+            row.draftCard?.images?.let(refs::addAll)
+            refs.addAll(aiExtractMarkdownImageIds(row.text))
+        }
+        return refs
+    }
 
     private fun initialize() {
         if (initialized || initializing) return
@@ -61,6 +89,7 @@ internal class AiAssistantController private constructor(context: Context) {
                 }
                 lastOperation = aiUndoForCurrentTurn(saved.optional("lastOperation"), checkpoint, restored.messages)
                 runner.closeInterruptedTools()
+                refreshLiveContextImages(restored.messages)
                 val providers = restored.providers
                 val selected = restored.configuration
                 initialized = true
@@ -85,6 +114,7 @@ internal class AiAssistantController private constructor(context: Context) {
     fun bindPlayback(value: MusicPlaybackRuntime) { player = value }
     val playbackState get() = player?.state
     fun backFromConfiguration(): Boolean {
+        if (state.value.previewDraftId != null) { dispatch(AiUiAction.CloseDraftPreview); return true }
         if (state.value.openedPlaylist != null) { dispatch(AiUiAction.ClosePlaylist); return true }
         if (state.value.historyVisible) { dispatch(AiUiAction.CloseHistory); return true }
         if (!state.value.configVisible || !ready()) return false
@@ -117,7 +147,13 @@ internal class AiAssistantController private constructor(context: Context) {
             is AiUiAction.SearchHistory -> historyNavigation.search(action.query)
             is AiUiAction.OpenPlaylist -> mutable.update { it.copy(openedPlaylist = action.playlist) }
             AiUiAction.ClosePlaylist -> mutable.update { it.copy(openedPlaylist = null) }
+            is AiUiAction.PreviewDraft -> mutable.update { it.copy(previewDraftId = action.draftId) }
+            AiUiAction.CloseDraftPreview -> mutable.update { it.copy(previewDraftId = null) }
             is AiUiAction.Input -> mutable.update { it.copy(input = action.value) }
+            is AiUiAction.PickImages -> pendingImages.pick(action.uris)
+            is AiUiAction.RemovePendingImage -> pendingImages.remove(action.id)
+            AiUiAction.VisionDisabledClick -> pendingImages.notifyVisionDisabled()
+            AiUiAction.DismissVisionNotice -> pendingImages.dismissNotice()
             AiUiAction.Stop -> if (!committing) running?.cancel()
             AiUiAction.ShowConfig -> mutable.update { it.copy(configVisible = true) }
             AiUiAction.CloseConfig, AiUiAction.SaveConfiguration -> if (ready()) {
@@ -132,10 +168,12 @@ internal class AiAssistantController private constructor(context: Context) {
             AiUiAction.RefreshModels -> providerSettings.verify(provider())
             is AiUiAction.SelectModel -> if (!state.value.running && action.id in selected().models) {
                 configuration.selectModel(provider(), action.id)
-                editProvider { it.copy(selectedModel = action.id, modelInput = action.id) }
+                editProvider { it.copy(selectedModel = action.id, modelInput = action.id,
+                    visionEnabled = configuration.visionEnabled(provider(), action.id)) }
                 mutable.update { it.copy(thinkingSupported = currentModel()?.supportsThinking == true,
                     thinkingNotice = null) }
             }
+            is AiUiAction.Vision -> if (!state.value.running && !selected().refreshing) providerSettings.editVision(provider(), action.enabled)
             is AiUiAction.Thinking, is AiUiAction.ContextTokens, is AiUiAction.OutputTokens, is AiUiAction.ReasoningEffort ->
                 if (!state.value.running && !selected().refreshing) providerSettings.editOptions(provider(), action)
             is AiUiAction.Web, is AiUiAction.AddReference, is AiUiAction.RemoveReference, AiUiAction.ClearMemory -> Unit
@@ -161,20 +199,32 @@ internal class AiAssistantController private constructor(context: Context) {
 
     private fun send() {
         val text = state.value.input.trim()
-        if (text.isEmpty() || state.value.running || !ready() || state.value.pendingPlan != null) return
+        val images = state.value.pendingImages
+        if ((text.isEmpty() && images.isEmpty()) || state.value.running || state.value.uploadingImages ||
+            !ready() || state.value.pendingPlan != null) return
+        if (images.isNotEmpty() && !state.value.currentVisionEnabled) {
+            pendingImages.notifyVisionDisabled()
+            return
+        }
         val turn = newId()
         // 新问题开启新轮次，上一轮的快捷撤销不再出现在本轮回答下。
         lastOperation = null
         checkpoint.remove("undoTurnId")
         val sentAt = System.currentTimeMillis()
-        append(AiChatMessageUi(newId(), "user", text, turnId = turn, sentAt = sentAt))
-        history += JSONObject().put("role", "user").put("content", text).put("musiconeTurnId", turn).put("musiconeSentAt", sentAt)
-        checkpoint.put("latestUserRequest", text).put("activeTurnId", turn)
+        val summaryText = text.ifBlank { "[图片]" }
+        append(AiChatMessageUi(newId(), "user", text, turnId = turn, sentAt = sentAt, images = images))
+        history += JSONObject().put("role", "user").put("content", text)
+            .put("musiconeTurnId", turn).put("musiconeSentAt", sentAt)
+            .apply { if (images.isNotEmpty()) put(AI_IMAGE_REFS, JSONArray(images)) }
+        refreshLiveContextImages()
+        checkpoint.put("latestUserRequest", summaryText).put("activeTurnId", turn)
         checkpoint.remove("references"); checkpoint.remove("responseOnly"); checkpoint.remove("taskRecoveryRequired")
-        checkpoint.put("userRequests", (checkpoint.optJSONArray("userRequests") ?: JSONArray()).put(text))
-        checkpoint.put("preferenceCandidates", (checkpoint.optJSONArray("preferenceCandidates") ?: JSONArray())
-            .put(JSONObject().put("at", System.currentTimeMillis()).put("text", text)))
-        mutable.update { it.copy(input = "", error = null, canUndo = false) }
+        checkpoint.put("userRequests", (checkpoint.optJSONArray("userRequests") ?: JSONArray()).put(summaryText))
+        if (text.isNotBlank()) {
+            checkpoint.put("preferenceCandidates", (checkpoint.optJSONArray("preferenceCandidates") ?: JSONArray())
+                .put(JSONObject().put("at", System.currentTimeMillis()).put("text", text)))
+        }
+        mutable.update { it.copy(input = "", pendingImages = emptyList(), visionNotice = null, error = null, canUndo = false) }
         start()
     }
 
@@ -209,7 +259,12 @@ internal class AiAssistantController private constructor(context: Context) {
                 val cards = if (completed) deferredCards.finish() else null
                 mutable.update { current -> current.copy(running = false, messages = current.messages.map { row ->
                     val finished = if (row.isThinking) row.copy(isThinking = false) else row
-                    if (cards?.id == row.id) finished.copy(tracks = cards.tracks, playlist = cards.playlist) else finished
+                    if (cards?.id == row.id) finished.copy(
+                        tracks = cards.tracks,
+                        playlist = cards.playlist,
+                        images = (finished.images + cards.images).distinct(),
+                        draftCard = cards.draftCard ?: finished.draftCard,
+                    ) else finished
                 }.let { rows -> if (cards != null && rows.none { it.id == cards.id }) rows + cards else rows }) }
                 withContext(NonCancellable) { runCatching {
                     persistSnapshot(state.value.copy(running = false)); refreshConversationList()
@@ -230,7 +285,11 @@ internal class AiAssistantController private constructor(context: Context) {
         running = scope.launch {
             mutable.update { it.copy(running = true, error = null) }
             try {
-                val result = if (confirm) library.confirm(id) else library.cancel(id)
+                val result = if (isAiPlayerPlanId(id)) {
+                    if (confirm) playerPlans.confirm(id) else playerPlans.cancel(id)
+                } else {
+                    if (confirm) library.confirm(id) else library.cancel(id)
+                }
                 if (confirm && result.optString("kind") != "undo") lastOperation = result.getString("operationId")
                 if (confirm && result.optString("kind") == "undo") lastOperation = null
                 if (lastOperation != null) checkpoint.put("undoTurnId", checkpoint.optString("activeTurnId"))
@@ -243,7 +302,7 @@ internal class AiAssistantController private constructor(context: Context) {
             } catch (error: Exception) {
                 if (error is CancellationException) throw error
                 // 发生冲突就必须重新生成计划，旧的确认授权不能复用。
-                runCatching { library.cancel(id) }
+                runCatching { if (isAiPlayerPlanId(id)) playerPlans.cancel(id) else library.cancel(id) }
                 upsert(aiFailedNativeReceipt(id, error.message ?: "操作失败"))
                 mutable.update { it.copy(pendingPlan = null, error = error.message ?: "操作失败", canContinue = true) }
             } finally {
@@ -259,7 +318,11 @@ internal class AiAssistantController private constructor(context: Context) {
             aiUndoForCurrentTurn(lastOperation, checkpoint, state.value.messages) == null) return
         running = scope.launch {
             mutable.update { it.copy(running = true, error = null) }
-            try { guarded { presentPlan(library.prepareUndo(checkNotNull(lastOperation)).getString("planId")) } }
+            try { guarded {
+                val opId = checkNotNull(lastOperation)
+                val undo = if (isAiPlayerPlanId(opId)) playerPlans.prepareUndo(opId) else library.prepareUndo(opId)
+                presentPlan(undo.getString("planId"))
+            } }
             finally { withContext(NonCancellable) { persistSnapshot(state.value.copy(running = false)) }; mutable.update { it.copy(running = false) } }
         }
     }
@@ -270,6 +333,20 @@ internal class AiAssistantController private constructor(context: Context) {
     }
 
     private suspend fun presentPlan(id: String) {
+        if (isAiPlayerPlanId(id)) {
+            val plan = withContext(Dispatchers.IO) { playerPlans.pendingPlan(id) } ?: return
+            if (plan.status == "pending") mutable.update { it.copy(pendingPlan = plan.ui) }
+            else if (plan.status == "executed") {
+                val receipt = playerPlans.confirm(id)
+                lastOperation = id.takeIf { plan.kind != "undo" }
+                if (lastOperation != null) checkpoint.put("undoTurnId", checkpoint.optString("activeTurnId"))
+                else checkpoint.remove("undoTurnId")
+                checkpoint.put("lastNativeOperation", receipt)
+                upsert(aiNativeReceipt(receipt, confirmed = true).copy(turnId = checkpoint.optString("activeTurnId")))
+                mutable.update { it.copy(canUndo = lastOperation != null) }
+            }
+            return
+        }
         val plan = withContext(Dispatchers.IO) { library.pendingPlan(id) } ?: return
         if (plan.status == "pending") mutable.update { it.copy(pendingPlan = plan.toUiPlan()) }
         else if (plan.status == "executed") {
@@ -294,7 +371,10 @@ internal class AiAssistantController private constructor(context: Context) {
         scope.launch {
             try {
                 guarded {
-                    withContext(Dispatchers.IO) { session.deleteConversations(ids) }
+                    withContext(Dispatchers.IO) {
+                        val orphanUploads = session.deleteConversations(ids)
+                        if (orphanUploads.isNotEmpty()) PlayerWorkspace.get(app).deleteUploads(orphanUploads)
+                    }
                     refreshConversationList()
                     historyNavigation.search(state.value.historyQuery)
                 }
@@ -305,6 +385,7 @@ internal class AiAssistantController private constructor(context: Context) {
     private fun switchConversation(id: String?, deletedIds: Set<String> = emptySet()) {
         if (switching || (id == state.value.currentConversationId && deletedIds.isEmpty())) return
         switching = true
+        pendingImages.discardAll()
         historyNavigation.close()
         historyPaging.cancel()
         val previous = running
@@ -319,7 +400,10 @@ internal class AiAssistantController private constructor(context: Context) {
                 // 在同一次后台读取里把新会话 ID、列表和消息一起切过来，避免旧会话 ID 配上新消息导致界面错位。
                 val switched = withContext(Dispatchers.IO) {
                     if (id == null) session.newConversation() else session.selectConversation(id)
-                    if (deletedIds.isNotEmpty()) session.deleteConversations(deletedIds)
+                    if (deletedIds.isNotEmpty()) {
+                        val orphanUploads = session.deleteConversations(deletedIds)
+                        if (orphanUploads.isNotEmpty()) PlayerWorkspace.get(app).deleteUploads(orphanUploads)
+                    }
                     val saved = session.read()
                     AiSwitchedConversation(
                         saved = saved,
@@ -335,11 +419,13 @@ internal class AiAssistantController private constructor(context: Context) {
                 if (saved.optBoolean("historyTruncated")) history.add(0, JSONObject().put("role", "user").put("content",
                     "对话从断点恢复，请先read_task读取完整任务与约束。"))
                 runner.closeInterruptedTools()
+                refreshLiveContextImages(switched.messages)
                 lastOperation = aiUndoForCurrentTurn(saved.optional("lastOperation"), checkpoint, switched.messages)
                 mutable.update { it.copy(currentConversationId = switched.conversationId, conversations = switched.conversations,
                     messages = switched.messages,
                     input = "", pendingPlan = null, error = null, progress = null, canUndo = lastOperation != null, canRetry = false,
-                    canContinue = saved.optBoolean("running") || saved.optBoolean("canContinue"), references = emptyList(), openedPlaylist = null,
+                    canContinue = saved.optBoolean("running") || saved.optBoolean("canContinue"), references = emptyList(),
+                    openedPlaylist = null, previewDraftId = null,
                     hasEarlierMessages = saved.optBoolean("hasEarlierMessages"), loadingEarlierMessages = false) }
                 saved.optional("pendingPlan")?.let { presentPlan(it) }
                 if (deletedIds.isNotEmpty()) historyNavigation.open()
@@ -363,6 +449,7 @@ internal class AiAssistantController private constructor(context: Context) {
     private suspend fun persist() = persistSnapshot(state.value)
     private suspend fun persistSnapshot(snapshot: AiAssistantUiState) {
         val protocol = history.toList()
+        liveContextImages = collectLiveImageRefs(protocol, snapshot.messages)
         val task = JSONObject(checkpoint.toString())
         val operation = lastOperation
         val conversation = session.currentConversationId
@@ -372,7 +459,8 @@ internal class AiAssistantController private constructor(context: Context) {
     private fun provider() = AiProvider.entries.firstOrNull { it.uiId == state.value.providerId } ?: AiProvider.DEEPSEEK
     private fun selected() = state.value.providers.first { it.id == state.value.providerId }
     private fun currentConfiguration() = selected().applyRequestOptions(AiConfiguration(provider(), selected().selectedModel,
-        state.value.webEnabled, personality = state.value.personality, personalityEnabled = state.value.personalityEnabled, baseUrl = selected().baseUrl))
+        state.value.webEnabled, personality = state.value.personality, personalityEnabled = state.value.personalityEnabled,
+        baseUrl = selected().baseUrl, visionEnabled = if (provider() == AiProvider.DEEPSEEK) true else selected().visionEnabled))
     private fun currentModel(config: AiConfiguration = configuration.configuration(provider()).copy(modelId = selected().selectedModel)) = configuration.models(config.provider).firstOrNull { it.id == config.modelId }
     private fun ready(providers: List<AiProviderUiState> = state.value.providers, selected: AiProvider = provider()) = providers.any {
         it.id == selected.uiId && it.verified && it.selectedModel.isNotBlank() && it.selectedModel in it.models && it.requestOptionsError() == null
@@ -397,7 +485,9 @@ internal class AiAssistantController private constructor(context: Context) {
     private fun upsert(message: AiChatMessageUi) { mutable.update { old ->
         old.copy(messages = if (old.messages.any { it.id == message.id }) old.messages.map {
             if (it.id == message.id) message.copy(tracks = (it.tracks + message.tracks).distinctBy { track -> track.source.id to track.id },
-                playlist = message.playlist ?: it.playlist, receipt = message.receipt ?: it.receipt) else it
+                playlist = message.playlist ?: it.playlist, receipt = message.receipt ?: it.receipt,
+                images = (it.images + message.images).distinct(),
+                draftCard = message.draftCard ?: it.draftCard) else it
         } else old.messages + message)
     } }
     private suspend fun guarded(action: suspend () -> Unit) { try { action() } catch (error: Exception) {

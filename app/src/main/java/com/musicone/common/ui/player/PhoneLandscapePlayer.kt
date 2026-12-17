@@ -1,7 +1,6 @@
 package com.musicone
 
 import androidx.compose.animation.core.Animatable
-import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -138,7 +137,7 @@ internal fun PhoneLandscapePlayer(state: MusicOneUiState, track: MusicTrack, vis
                     modifier = shared("title", text = true).landscapePlayerInformation(actionTrack, visible, showLyrics),
                     style = MusicOneTextStyles.playerTitle.copy(fontSize = CompactPlayerLayoutSpec.titleSize),
                     color = ink, marquee = true, marqueeRunning = visible,
-                    badgeOnDark = ink.luminance() > .5f, showBadges = false, primaryTitleOnly = true)
+                    badgeOnDark = ink.luminance() > .5f, showBadges = false, primaryTitleOnly = true, turnKey = "title")
                 }
                 PhoneTurnElement("artist", uniformScale = true) {
                 val artistText = playerPrimaryArtists(visualTrack.artists)
@@ -150,7 +149,7 @@ internal fun PhoneLandscapePlayer(state: MusicOneUiState, track: MusicTrack, vis
                             textDirection = contentTextDirection(artistText)),
                         color = ink.copy(alpha = .62f), maxLines = 1,
                         modifier = shared("subtitle", text = true).landscapePlayerInformation(actionTrack, visible, showLyrics)
-                            .basicMarquee(iterations = if (visible) Int.MAX_VALUE else 0))
+                            .softMarquee(visible, artistText, "artist"))
                 }
                 }
                 PhoneTurnElement("favorite") {

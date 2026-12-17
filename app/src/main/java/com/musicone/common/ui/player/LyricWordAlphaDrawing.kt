@@ -23,6 +23,9 @@ internal fun Modifier.lyricWordAlphaDrawing(
     color: Color,
     prepareAhead: Boolean = false,
     prepareForTurn: Boolean = false,
+    unplayed: Color? = null,
+    played: Color? = null,
+    effects: LyricWordEffects = LyricWordEffects.None,
 ): Modifier {
     if (ranges.isEmpty()) return this
 
@@ -33,7 +36,7 @@ internal fun Modifier.lyricWordAlphaDrawing(
     LaunchedEffect(preparation, color, prepareAhead) {
         if (prepareAhead) preparation?.prepare(color)
     }
-    val drawing = remember(ranges, textLayout, motion, color, preparation) {
+    val drawing = remember(ranges, textLayout, motion, color, unplayed, played, effects, preparation) {
         Modifier.lyricDrawWithCache {
             val layout = textLayout()
             if (layout == null || size.width <= 0f || size.height <= 0f) {
@@ -48,7 +51,7 @@ internal fun Modifier.lyricWordAlphaDrawing(
                     bitmapWidth - overhang.toInt(), bitmapHeight - overhang.toInt()), color)
                 val scene = playbackTrace("MusicOne:lyric-scene-prepare") {
                     LyricWordRenderScene.create(this, layout, ranges, bitmap, overhang, color, isolateInk,
-                        preparation?.takeIf { it.layout == layout })
+                        preparation?.takeIf { it.layout == layout }, unplayed, played, effects)
                 }
                 onDrawWithContent {
                     if (scene == null) {

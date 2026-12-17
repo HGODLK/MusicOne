@@ -23,7 +23,7 @@ internal fun phonePlayerGravityPose(x: Float, y: Float, z: Float): PhonePlayerGr
     return PhonePlayerGravityPose(orientation, inclination)
 }
 
-/** 内置手机页独立收紧，不改变音源自定义页原有方向策略。 */
+/** 手机播放页的方向区间，内置页与自建页共用。 */
 internal fun phonePlayerStrictRotation(orientation: Int): Int? = when (orientation) {
     in 75..105 -> -90
     in 255..285 -> 90

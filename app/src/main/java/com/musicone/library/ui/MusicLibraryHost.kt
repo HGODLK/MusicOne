@@ -88,7 +88,8 @@ internal fun MusicLibraryHost(playback: MusicPlaybackRuntime, content: @Composab
     }
     val playbackActions = remember(playback) { LibraryPlaybackActions(playback::playTrack, { playback.playPlaylist(it) }) }
     val selectionBar = remember { PlaylistSelectionBarHost() }
-    CompositionLocalProvider(LocalMusicLibraryUi provides ui, LocalLibraryPlaybackActions provides playbackActions,
+    CompositionLocalProvider(LocalMusicLibraryUi provides ui, LocalMusicLibraryUiOrNull provides ui,
+        LocalLibraryPlaybackActions provides playbackActions,
         LocalPlaylistSelectionBarHost provides selectionBar) {
         PlaybackSettingsMenuHost {
             Box(Modifier.fillMaxSize().onGloballyPositioned { bounds = it.boundsInRoot() }) {

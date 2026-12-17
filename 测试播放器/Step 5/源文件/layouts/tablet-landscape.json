@@ -1,0 +1,258 @@
+{
+ "contentColor": "#F5F1E8",
+ "background": [
+  {
+   "type": "solid",
+   "color": "#0B0D10"
+  },
+  {
+   "type": "flow"
+  },
+  {
+   "type": "gradient",
+   "gradient": "linear",
+   "angle": 180,
+   "colors": [
+    "#66000000",
+    "#8C000000",
+    "#F2131010"
+   ],
+   "stops": [
+    0,
+    0.52,
+    1
+   ]
+  }
+ ],
+ "elements": [
+  {
+   "id": "menu",
+   "type": "menu",
+   "anchor": "topRight",
+   "x": 0.97,
+   "y": 0.02,
+   "widthDp": 44,
+   "heightDp": 44,
+   "style": {
+    "iconSize": 22,
+    "color": "#CCF5F1E8"
+   }
+  },
+  {
+   "id": "orbit",
+   "type": "shape",
+   "shape": "ring",
+   "anchor": "centerLeft",
+   "x": 0.064,
+   "y": 0.5,
+   "widthDp": 312,
+   "heightDp": 312,
+   "opacity": 0.58,
+   "visibleWhen": "dynamicOrbit",
+   "style": {
+    "color": "$accentColor",
+    "gradient": "sweep",
+    "colors": [
+     "$accentColor",
+     "#00000000",
+     "#00000000",
+     "$accentColor"
+    ],
+    "stops": [
+     0,
+     0.2,
+     0.72,
+     1
+    ],
+    "thickness": 1.2
+   },
+   "animate": [
+    {
+     "when": "playing",
+     "property": "rotate",
+     "from": 0,
+     "to": 360,
+     "duration": 36000,
+     "curve": "linear",
+     "loop": true,
+     "onStop": "hold"
+    }
+   ],
+   "states": {
+    "paused": {
+     "opacity": 0.28
+    }
+   }
+  },
+  {
+   "id": "artwork",
+   "type": "artwork",
+   "anchor": "centerLeft",
+   "x": 0.08,
+   "y": 0.5,
+   "widthDp": 280,
+   "heightDp": 280,
+   "longPress": "menu",
+   "style": {
+    "corner": 28,
+    "shadow": 14,
+    "shadowColor": "#59000000",
+    "shadowX": 0,
+    "shadowY": 7,
+    "border": 1,
+    "borderColor": "#33FFFFFF",
+    "transition": "fade",
+    "swipe": true,
+    "neighborScale": 0.94,
+    "neighborOpacity": 0,
+    "neighborGap": 8
+   },
+   "states": {
+    "paused": {
+     "scale": 0.975
+    }
+   }
+  },
+  {
+   "id": "title",
+   "type": "title",
+   "anchor": "topLeft",
+   "x": 0.38,
+   "y": 0.11,
+   "width": 0.5,
+   "heightDp": 44,
+   "style": {
+    "fontSize": 30,
+    "fontWeight": 700,
+    "align": "left",
+    "color": "#F5F1E8",
+    "maxLines": 1,
+    "marquee": true
+   }
+  },
+  {
+   "id": "artist",
+   "type": "artist",
+   "anchor": "topLeft",
+   "x": 0.38,
+   "y": 0.225,
+   "width": 0.5,
+   "heightDp": 26,
+   "style": {
+    "fontSize": 15,
+    "fontWeight": 500,
+    "align": "left",
+    "color": "#B8F5F1E8",
+    "maxLines": 1,
+    "marquee": true
+   }
+  },
+  {
+   "id": "lyrics",
+   "type": "lyrics",
+   "anchor": "topLeft",
+   "x": 0.38,
+   "y": 0.33,
+   "width": 0.57,
+   "height": 0.33,
+   "style": {
+    "fontSize": "$tabletLyricSize",
+    "fontWeight": 600,
+    "lineHeight": 1.45,
+    "spacing": 9,
+    "align": "left",
+    "color": "$accentColor",
+    "unplayedColor": "#C7F5F1E8",
+    "translation": "$showTranslation",
+    "translationSize": 17,
+    "translationColor": "#B8F5F1E8",
+    "position": 0.34,
+    "farOpacity": 0.6
+   }
+  },
+  {
+   "id": "progress",
+   "type": "progress",
+   "anchor": "topLeft",
+   "x": 0.38,
+   "y": 0.7,
+   "width": 0.57,
+   "heightDp": 24,
+   "style": {
+    "thickness": 3,
+    "color": "$accentColor",
+    "trackColor": "#33F5F1E8",
+    "thumb": "assets/thumb.png",
+    "thumbSize": 10
+   }
+  },
+  {
+   "id": "time",
+   "type": "time",
+   "anchor": "topLeft",
+   "x": 0.38,
+   "y": 0.765,
+   "width": 0.57,
+   "heightDp": 18,
+   "visibleWhen": "showTime",
+   "style": {
+    "fontSize": 12,
+    "fontWeight": 500,
+    "color": "#99F5F1E8"
+   }
+  },
+  {
+   "id": "favorite",
+   "type": "favorite",
+   "x": 0.415,
+   "y": 0.895,
+   "widthDp": 48,
+   "heightDp": 48,
+   "style": {
+    "iconSize": 23,
+    "color": "#CCF5F1E8",
+    "activeColor": "$accentColor"
+   },
+   "states": {
+    "favorite": {
+     "scale": 1.06
+    }
+   }
+  },
+  {
+   "id": "controls",
+   "type": "controls",
+   "x": 0.665,
+   "y": 0.895,
+   "widthDp": 232,
+   "heightDp": 72,
+   "style": {
+    "iconSize": 29,
+    "color": "#F5F1E8",
+    "background": "transparent",
+    "corner": 36
+   }
+  },
+  {
+   "id": "playPause",
+   "type": "playPause",
+   "x": 0.665,
+   "y": 0.895,
+   "widthDp": 68,
+   "heightDp": 68
+  },
+  {
+   "id": "queue",
+   "type": "queue",
+   "x": 0.915,
+   "y": 0.895,
+   "widthDp": 48,
+   "heightDp": 48,
+   "style": {
+    "iconSize": 23,
+    "color": "#CCF5F1E8"
+   }
+  }
+ ],
+ "baseColor": "#0B0D10"
+}

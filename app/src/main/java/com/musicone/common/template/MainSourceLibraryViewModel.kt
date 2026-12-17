@@ -20,12 +20,16 @@ internal data class MainSourceLibraryUiState(
     val favoritePlaylist: MusicPlaylist? = null,
     val createdPlaylists: List<MusicPlaylist> = emptyList(),
     val collectedPlaylists: List<MusicPlaylist> = emptyList(),
+    // 收藏的专辑与收藏的歌单分开存放，两个分区各自加载、各自失败。
+    val collectedAlbums: List<MusicPlaylist> = emptyList(),
     val loadingFavorites: Boolean = false,
     val loadingCreated: Boolean = false,
     val loadingCollected: Boolean = false,
+    val loadingAlbums: Boolean = false,
     val favoritesMessage: String? = null,
     val createdMessage: String? = null,
     val collectedMessage: String? = null,
+    val albumsMessage: String? = null,
     val updatingCollections: Set<String> = emptySet(),
     val collectionMessage: String? = null,
     val artworkVersions: Map<String, Long> = emptyMap(),
@@ -41,6 +45,7 @@ internal class MainSourceLibraryViewModel(application: Application) : AndroidVie
     private var favoritesJob: Job? = null
     private var createdJob: Job? = null
     private var collectedJob: Job? = null
+    private var albumsJob: Job? = null
     private val collectionJobs = mutableMapOf<String, Job>()
     private var favoriteChanges: Map<String, Pair<MusicTrack, Boolean>> = emptyMap()
     private val favoriteSnapshot = MainSourceFavoritePlaylistSnapshot()
@@ -62,6 +67,9 @@ internal class MainSourceLibraryViewModel(application: Application) : AndroidVie
         val service = requireNotNull(controller.running(source.id)?.entry?.collections) { "音源未启用资料库" }
         return service.loadMainSourceLibrary(section, policy).map { it.toMusicPlaylist() }
     }
+    private fun collectionsOf(state: MainSourceLibraryUiState, album: Boolean): List<MusicPlaylist> =
+        if (album) state.collectedAlbums else state.collectedPlaylists
+
     fun syncFavoriteChanges(changes: Map<String, Pair<MusicTrack, Boolean>>) {
         favoriteChanges = changes
         _state.update { state -> state.copy(favoritePlaylist = favoriteSnapshot.present(changes)) }
@@ -73,20 +81,25 @@ internal class MainSourceLibraryViewModel(application: Application) : AndroidVie
         if (playlist.id in _state.value.updatingCollections) return
         val session = preferences.readSession(configuredSource)
         val requestedKey = configurationKey
-        val collected = _state.value.collectedPlaylists.none { sameSourceCollection(it, playlist, favorites, session.account?.userId) }
+        // 专辑与歌单各有一份收藏列表，切换时只改对应的那一份。
+        val album = playlist.isSourceAlbum
+        val collected = collectionsOf(_state.value, album).none { sameSourceCollection(it, playlist, favorites, session.account?.userId) }
         collectionJobs[playlist.id] = viewModelScope.launch {
             _state.update { it.copy(updatingCollections = it.updatingCollections + playlist.id, collectionMessage = null) }
             try {
                 requireNotNull(controller.running(session.source.id)?.entry?.favorites).setCollectionFavorite(playlist.toSourceCollection(session.account?.userId), collected)
                 if (configurationKey == requestedKey) {
-                    collectedJob?.cancel()
+                    if (album) albumsJob?.cancel() else collectedJob?.cancel()
                     _state.update {
-                        val remaining = it.collectedPlaylists.filterNot { item -> sameSourceCollection(item, playlist, favorites, session.account?.userId) }
-                        it.copy(collectedPlaylists = if (collected) listOf(playlist) + remaining else remaining,
-                            loadingCollected = false)
+                        val remaining = collectionsOf(it, album).filterNot { item -> sameSourceCollection(item, playlist, favorites, session.account?.userId) }
+                        val updated = if (collected) listOf(playlist) + remaining else remaining
+                        if (album) it.copy(collectedAlbums = updated, loadingAlbums = false)
+                        else it.copy(collectedPlaylists = updated, loadingCollected = false)
                     }
-                    val playlists = _state.value.collectedPlaylists
-                    withContext(Dispatchers.IO) { snapshots.saveCollected(session, playlists) }
+                    val playlists = collectionsOf(_state.value, album)
+                    withContext(Dispatchers.IO) {
+                        if (album) snapshots.saveAlbums(session, playlists) else snapshots.saveCollected(session, playlists)
+                    }
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -111,6 +124,7 @@ internal class MainSourceLibraryViewModel(application: Application) : AndroidVie
         favoritesJob?.cancel()
         createdJob?.cancel()
         collectedJob?.cancel()
+        albumsJob?.cancel()
         collectionJobs.values.forEach { it.cancel() }
         collectionJobs.clear()
         configuredSource = source
@@ -129,7 +143,7 @@ internal class MainSourceLibraryViewModel(application: Application) : AndroidVie
         val restoration = if (readable) restoreRefresh.begin() else null
         // 同账号续期只更新请求归属，不能先清空已显示的目录。
         _state.value = if (sameAccount) _state.value.copy(
-            loadingFavorites = false, loadingCreated = false, loadingCollected = false,
+            loadingFavorites = false, loadingCreated = false, loadingCollected = false, loadingAlbums = false,
             updatingCollections = emptySet(), collectionMessage = null,
         ) else MainSourceLibraryUiState(signedIn = signedIn)
         if (restoration == null) return
@@ -140,6 +154,7 @@ internal class MainSourceLibraryViewModel(application: Application) : AndroidVie
                 if (SourceLibrarySection.FAVORITE_TRACKS in sections) loadFavorites(session, key)
                 if (SourceLibrarySection.CREATED_COLLECTIONS in sections) loadCreated(session, key)
                 if (SourceLibrarySection.SAVED_COLLECTIONS in sections) loadCollected(session, key)
+                if (SourceLibrarySection.SAVED_ALBUMS in sections) loadAlbums(session, key)
             }
         }
         restoreJob = viewModelScope.launch {
@@ -154,6 +169,7 @@ internal class MainSourceLibraryViewModel(application: Application) : AndroidVie
             loadFavorites(session, key, request.forceArtworkIds, request.policy)
             loadCreated(session, key, request.forceArtworkIds, request.policy)
             loadCollected(session, key, request.forceArtworkIds, request.policy)
+            loadAlbums(session, key, request.forceArtworkIds, request.policy)
         }
     }
 
@@ -173,6 +189,7 @@ internal class MainSourceLibraryViewModel(application: Application) : AndroidVie
         loadFavorites(session, configurationKey, forceArtworkIds, policy)
         loadCreated(session, configurationKey, forceArtworkIds, policy)
         loadCollected(session, configurationKey, forceArtworkIds, policy)
+        loadAlbums(session, configurationKey, forceArtworkIds, policy)
     }
 
     private fun loadFavorites(
@@ -290,6 +307,47 @@ internal class MainSourceLibraryViewModel(application: Application) : AndroidVie
             } catch (error: Throwable) {
                 if (requestedKey == configurationKey) {
                     _state.update { it.copy(loadingCollected = false, collectedMessage = error.asUserMessage()) }
+                }
+            }
+        }
+    }
+
+    // 收藏的专辑按账号单独读取，与收藏的歌单互不影响；音源未声明时目录为空。
+    private fun loadAlbums(
+        session: PlatformSession,
+        requestedKey: String,
+        forceArtworkIds: Set<String> = emptySet(),
+        policy: SourceFetchPolicy = SourceFetchPolicy.CACHE_FIRST,
+    ) {
+        if (session.account == null) return
+        albumsJob?.cancel()
+        albumsJob = viewModelScope.launch {
+            _state.update { it.copy(loadingAlbums = true, albumsMessage = null) }
+            try {
+                val albums = withContext(Dispatchers.IO) {
+                    // 收藏专辑分区的条目一律按专辑处理，与搜索结果的专辑标记保持一致，音源包无需自行标记。
+                    loadLibrary(session.source, SourceLibrarySection.SAVED_ALBUMS, policy)
+                        .map { it.copy(providerData = it.providerData + ("templateEntityKind" to "album")) }
+                }
+                if (requestedKey == configurationKey) {
+                    withContext(Dispatchers.IO) { snapshots.saveAlbums(session, albums) }
+                    if (requestedKey != configurationKey) return@launch
+                    _state.update { state -> state.copy(
+                        collectedAlbums = albums,
+                        loadingAlbums = false,
+                        artworkVersions = refreshedArtworkVersions(
+                            state.artworkVersions,
+                            state.collectedAlbums,
+                            albums,
+                            forceArtworkIds,
+                        ),
+                    ) }
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Throwable) {
+                if (requestedKey == configurationKey) {
+                    _state.update { it.copy(loadingAlbums = false, albumsMessage = error.asUserMessage()) }
                 }
             }
         }

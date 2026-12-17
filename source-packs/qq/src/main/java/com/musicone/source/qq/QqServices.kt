@@ -16,7 +16,7 @@ import java.util.concurrent.ConcurrentHashMap
 
 internal class QqServices(private val context: Context, private val auth: QqAuthentication) :
     SourceCatalog, SourceDiscovery, SourceDailyRecommendations, SourceHomeSectionPresentation, SourceHomeContinuation, SourceSearch, SourceCollections, SourceFavorites,
-    SourceCollectionEditing, SourceCollectionMembership, SourceRadio, SourceLyricProvider, SourceTrackTheme, SourceMediaPlayback, SourcePlaybackSessionProvider, SourcePlayback, SourcePlaybackBehavior, SourceLyricBehavior, SourcePlayerPresentation {
+    SourceCollectionFavoritePolicy, SourceCollectionEditing, SourceCollectionMembership, SourceRadio, SourceLyricProvider, SourceTrackTheme, SourceMediaPlayback, SourcePlaybackSessionProvider, SourcePlayback, SourcePlaybackBehavior, SourceLyricBehavior, SourcePlayerPresentation {
     override val missingArtworkHoldMs = 12_000L
     override val waitForSingleSwitchSettlement = true
 
@@ -48,7 +48,8 @@ internal class QqServices(private val context: Context, private val auth: QqAuth
     override val supportsRecent = true
     override val supportsSuggestions = true
     override val kinds = setOf(SourceSearchKind.TRACK, SourceSearchKind.COLLECTION, SourceSearchKind.ARTIST, SourceSearchKind.ALBUM)
-    override val librarySections = setOf(SourceLibrarySection.FAVORITE_TRACKS, SourceLibrarySection.CREATED_COLLECTIONS, SourceLibrarySection.SAVED_COLLECTIONS)
+    override val librarySections = setOf(SourceLibrarySection.FAVORITE_TRACKS, SourceLibrarySection.CREATED_COLLECTIONS,
+        SourceLibrarySection.SAVED_COLLECTIONS, SourceLibrarySection.SAVED_ALBUMS)
     override val supportedOperations = setOf(SourceCollectionOperation.CREATE, SourceCollectionOperation.EDIT,
         SourceCollectionOperation.DELETE, SourceCollectionOperation.CHANGE_TRACKS)
     val entityService: SourceEntities = object : SourceEntities, SourceEntityArtwork {
@@ -232,6 +233,7 @@ internal class QqServices(private val context: Context, private val auth: QqAuth
             SourceLibrarySection.CREATED_COLLECTIONS -> library.createdPlaylists(session.credential, owner)
                 .map { it.copy(providerData = it.providerData + ("qqCoverFromLatest" to "true")) }
             SourceLibrarySection.SAVED_COLLECTIONS -> library.collectedPlaylists(session.credential, owner)
+            SourceLibrarySection.SAVED_ALBUMS -> fetchQqCollectedAlbums(session.credential, owner)
         }
         val offset = request.offset(); val selected = values.drop(offset).take(request.limit.coerceAtLeast(1))
         SourcePage(selected.map { remember(it, session) }, (offset + selected.size).takeIf { it < values.size }?.toString())
@@ -292,7 +294,17 @@ internal class QqServices(private val context: Context, private val auth: QqAuth
             api.setTracksLiked(session.credential, resolved, favorite)
         } }
     }
-    override suspend fun setCollectionFavorite(collection: SourceCollection, favorite: Boolean) = io { session -> setQqPlaylistCollected(session.credential, collection.playlist(), favorite) }
+    override fun favoriteIdentityKeys(collection: SourceCollection): Set<String> = buildSet {
+        add(collection.stableId)
+        qqAlbumMidOrNull(collection.stableId, collection.identity.remoteId, collection.payload.encoded)
+            ?.let { add(QQ_SEARCH_ALBUM_PREFIX + it) }
+    }
+    override suspend fun setCollectionFavorite(collection: SourceCollection, favorite: Boolean) = io { session ->
+        val albumMid = qqAlbumMidOrNull(collection.stableId, collection.identity.remoteId, collection.payload.encoded)
+        // 专辑与歌单走不同的官方收藏模块，专辑按 MID 提交。
+        if (albumMid != null) setQqCollectedAlbum(session.credential, albumMid, favorite)
+        else setQqPlaylistCollected(session.credential, collection.playlist(), favorite)
+    }
     override suspend fun writableCollections(): List<SourceCollection> = io { session ->
         val targets = songRepository.targets(session)
         runCatching { membershipIndex.store.saveTargets(session.owner(), targets) }

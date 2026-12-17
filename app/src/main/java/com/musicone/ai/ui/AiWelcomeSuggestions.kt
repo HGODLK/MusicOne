@@ -8,7 +8,7 @@ internal const val AI_WELCOME_BUBBLE_COUNT = 4
 
 /** 灵感气泡大类；同屏气泡互不同类，权重只决定大类被抽中的频率，与句子数量无关。 */
 internal enum class AiWelcomeCategory(val weight: Int) {
-    TIME(0), SCENE(3), MOOD(3), GENRE(3), ARTIST(3), LISTENING(2), PLAYLIST(2), PLAYBACK(1), KNOWLEDGE(1)
+    TIME(0), SCENE(3), MOOD(3), GENRE(3), ARTIST(3), LISTENING(2), PLAYLIST(2), PLAYBACK(1), KNOWLEDGE(1), PLAYER_UI(2)
 }
 
 /** 按设备本地小时划分的时段。 */

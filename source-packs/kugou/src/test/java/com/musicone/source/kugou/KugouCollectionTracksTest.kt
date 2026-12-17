@@ -58,6 +58,16 @@ class KugouCollectionTracksTest {
         assertTrue(cache.peek("42", 1, second) {}!!.favoriteTrackIds().contains("kugou-hash-1"))
     }
 
+    @Test fun uppercaseFavoriteHashesMatchMappedTrackIdsExactly() = runBlocking {
+        val row = JSONObject().put("ID", 1).put("hash", "ABCDEF0123456789")
+            .put("HQFileHash", "9999999999999999").put("filename", "歌手 - 大写歌曲")
+            .put("album_audio_id", 1).put("album_id", 8).put("duration", 180)
+        val snapshot = Storage().cache().read("42", 1, target(count = 1), {}, { listOf(row) })
+        val track = snapshot.playlist(target(count = 1), false).tracks.single()
+        assertEquals("kugou-ABCDEF0123456789", track.id)
+        assertTrue(track.id in snapshot.favoriteTrackIds())
+    }
+
     @Test fun cachedFavoritesRemainReadableWhileCloudRefreshIsWaiting() = runBlocking {
         for (coldMemory in listOf(false, true)) {
             val cache = Storage().cache()

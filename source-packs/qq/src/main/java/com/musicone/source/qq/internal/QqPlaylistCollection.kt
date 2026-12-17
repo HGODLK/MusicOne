@@ -71,4 +71,4 @@ internal fun MusicPlaylist.isOwnedQqPlaylist(createdPlaylists: List<MusicPlaylis
             createdPlaylists.any { it.id == id }
         )
 
-private const val QQ_MUSIC_U_API = "https://u.y.qq.com/cgi-bin/musicu.fcg"
+internal const val QQ_MUSIC_U_API = "https://u.y.qq.com/cgi-bin/musicu.fcg"

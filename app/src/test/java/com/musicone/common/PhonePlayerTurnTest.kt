@@ -459,7 +459,6 @@ class PhonePlayerTurnTest {
             val presentation = PhonePlayerPresentation(frames.scope)
             presentation.isPhone = true
             for (rotation in listOf(90, -90, 0)) {
-                presentation.latestRotation = rotation
                 presentation.nativeOrientation = PhonePlayerNativeOrientation(rotation, true)
                 presentation.landscapeLyrics.value = true
                 presentation.prepareOpen()
@@ -640,7 +639,6 @@ class PhonePlayerTurnTest {
             for (rotation in listOf(90, -90)) {
             val presentation = PhonePlayerPresentation(frames.scope)
             presentation.isPhone = true
-            presentation.latestRotation = rotation
             presentation.nativeOrientation = PhonePlayerNativeOrientation(rotation, true)
             presentation.prepareOpen()
             val landscape = PhoneTurnPose(Offset(400f, 600f), Size(240f, 240f), rotation.toFloat(), corner = 12f)

@@ -2,6 +2,8 @@ package com.musicone
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.*
@@ -16,7 +18,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
@@ -36,7 +42,8 @@ internal fun ImmersivePlaybackControls(state: MusicOneUiState, track: MusicTrack
     lyricsProgress: () -> Float = { if (lyrics) 1f else 0f }) {
     val metrics = playerControlsMetrics()
     Column(modifier.fillMaxWidth()) {
-        PlayerProgressTimeline(viewModel, motion, Modifier.playerDetailReveal(motion))
+        PlayerProgressTimeline(viewModel, motion, Modifier.playerDetailReveal(motion),
+            timeLabelsShift = if (tablet) 0.dp else metrics.phoneTimeLabelsShift)
         Row(Modifier.fillMaxWidth().height(if (tablet) metrics.tabletRow else metrics.row),
             horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
             PhoneTurnElement("quality") {
@@ -139,8 +146,9 @@ internal fun ImmersivePlaybackControls(state: MusicOneUiState, track: MusicTrack
 }
 
 @Composable
-internal fun PlayerProgressTimeline(viewModel: MusicPlaybackRuntime, motion: PageMotion?, modifier: Modifier,
-    compactBottomTrack: Boolean = false) {
+internal fun PlayerProgressTimeline(viewModel: PlayerPlayback, motion: PageMotion?, modifier: Modifier,
+    compactBottomTrack: Boolean = false, trackStyle: PlayerTrackStyle = PlayerTrackStyle(),
+    timeLabelsShift: Dp = 0.dp) {
     val ink = LocalContentColor.current
     val visible = LocalPlayerVisible.current
     // 横屏底边进度条有自己的布局，不跟随竖屏紧凑模式。
@@ -209,7 +217,7 @@ internal fun PlayerProgressTimeline(viewModel: MusicPlaybackRuntime, motion: Pag
                 tapSeekJob?.cancel()
                 tapSeekJob = scope.launch {
                     // 最多等 120ms 让目标歌词窗口准备好再执行音频 seek，避免和解码抢主线程。
-                    withTimeoutOrNull(120L) { lyricRequest.targetReady.await() }
+                    withTimeoutOrNull(com.musicone.sourceintegration.PLAYER_PROGRESS_LYRIC_WAIT_MS) { lyricRequest.targetReady.await() }
                     if (!viewModel.seekToForTrack(timeline.trackId, target, commit.revision)) return@launch
                     seeking = null
                     userDragged = false
@@ -218,8 +226,8 @@ internal fun PlayerProgressTimeline(viewModel: MusicPlaybackRuntime, motion: Pag
             }
         }, enabled = !switching, interactionSource = sliderInteraction,
             visualValue = { playerProgressVisualValue(seeking, userDragged, progressMotion.value) * (entrance?.value ?: 1f) },
-            compactBottomTrack = compactBottomTrack, height = metrics.timeline)
-        if (!compactBottomTrack) Row(Modifier.fillMaxWidth().playerTimeLabelsLift(metrics.timeLabelsLift),
+            compactBottomTrack = compactBottomTrack, height = metrics.timeline, style = trackStyle)
+        if (!compactBottomTrack) Row(Modifier.fillMaxWidth().offset(y = -timeLabelsShift).playerTimeLabelsLift(metrics.timeLabelsLift),
             horizontalArrangement = Arrangement.SpaceBetween) {
             PhoneTurnElement("elapsed") {
                 Text(formatDuration((progress * timeline.durationMs).toLong()), color = ink.copy(alpha = .48f), fontSize = 11.sp)
@@ -237,27 +245,98 @@ internal fun playerProgressVisualValue(seeking: Float?, dragged: Boolean, animat
 internal fun shouldPreviewLyricsDuringProgressChange(dragging: Boolean, dragged: Boolean): Boolean =
     dragging || dragged
 
+/** 进度条线条外观；颜色为空时按当前墨色取经典透明度。 */
+internal data class PlayerTrackStyle(val thickness: Dp = 5.dp,
+    val color: androidx.compose.ui.graphics.Color? = null, val trackColor: androidx.compose.ui.graphics.Color? = null,
+    /** 跟着进度走的滑块图案；经典进度条没有滑块。 */
+    val thumb: (@Composable (Modifier) -> Unit)? = null, val thumbSize: Dp = 16.dp,
+    /** 换色途中在绘制时读取的颜色，优先于固定颜色。 */
+    val liveColor: androidx.compose.runtime.State<androidx.compose.ui.graphics.Color>? = null, val liveTrackColor: androidx.compose.runtime.State<androidx.compose.ui.graphics.Color>? = null,
+    /** 写了 states 的进度条在绘制/图层阶段读取的粗细与滑块大小（dp）。 */
+    val liveThickness: androidx.compose.runtime.State<Float>? = null, val liveThumbSize: androidx.compose.runtime.State<Float>? = null,
+    /** 拖到两端继续拉时轨道轻微弹性拉伸，松手回弹。 */
+    val overscroll: PlayerOverscrollStyle? = null)
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun PlayerThinSlider(value: Float, onValue: (Float) -> Unit, label: String,
     modifier: Modifier = Modifier, onFinished: (() -> Unit)? = null, enabled: Boolean = true,
     interactionSource: MutableInteractionSource,
-    visualValue: () -> Float = { value }, compactBottomTrack: Boolean = false, height: Dp = 64.dp) {
+    visualValue: () -> Float = { value }, compactBottomTrack: Boolean = false, height: Dp = 64.dp,
+    style: PlayerTrackStyle = PlayerTrackStyle()) {
     val ink = LocalContentColor.current
+    val scope = rememberCoroutineScope()
+    val overscroll = remember(scope) { PlayerOverscrollState(scope) }
+    val widthHolder = remember { IntArray(1) }
+    val overscrollWatcher = if (style.overscroll == null) Modifier else Modifier
+        .onSizeChanged { widthHolder[0] = it.width }
+        .pointerInput(style.overscroll) {
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                try {
+                    while (true) {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                        if (!change.pressed) break
+                        val width = widthHolder[0].coerceAtLeast(1)
+                        val raw = change.position.x / width
+                        overscroll.pull(raw - raw.coerceIn(0f, 1f), style.overscroll)
+                    }
+                } finally {
+                    overscroll.release()
+                }
+            }
+        }
+    val slider: @Composable () -> Unit = {
+        Slider(value, onValue, Modifier.fillMaxWidth()
+            .semantics { contentDescription = label }, enabled = enabled,
+            onValueChangeFinished = onFinished, interactionSource = interactionSource,
+            thumb = { Spacer(Modifier.size(0.dp)) },
+            track = { slider ->
+                val liveThickness = style.liveThickness
+                val line: @Composable () -> Unit = {
+                    Canvas(Modifier.fillMaxWidth().height(if (liveThickness != null) 24.dp else style.thickness)) {
+                        val y = size.height / 2
+                        val stroke = if (liveThickness != null) liveThickness.value.dp.toPx() else size.height
+                        drawLine(style.liveTrackColor?.value ?: style.trackColor ?: ink.copy(alpha = .23f), Offset(0f, y), Offset(size.width, y), stroke, StrokeCap.Round)
+                        drawLine(style.liveColor?.value ?: style.color ?: ink.copy(alpha = .72f), Offset(0f, y), Offset(size.width * visualValue(), y), stroke, StrokeCap.Round)
+                    }
+                }
+                val thumb = style.thumb
+                val body: @Composable () -> Unit = if (thumb == null) line else {
+                    {
+                        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
+                            line()
+                            val liveThumb = style.liveThumbSize
+                            if (liveThumb == null) {
+                                Box(Modifier.fillMaxWidth().graphicsLayer { translationX = size.width * visualValue() - style.thumbSize.toPx() / 2f },
+                                    contentAlignment = Alignment.CenterStart) { thumb(Modifier.size(style.thumbSize)) }
+                            } else {
+                                Box(Modifier.fillMaxWidth().graphicsLayer {
+                                    translationX = size.width * visualValue() - liveThumb.value.dp.toPx() / 2f
+                                }, contentAlignment = Alignment.CenterStart) {
+                                    Box(Modifier.size(style.thumbSize).graphicsLayer {
+                                        val target = style.thumbSize.toPx().coerceAtLeast(.01f)
+                                        val ratio = liveThumb.value.dp.toPx() / target
+                                        scaleX = ratio
+                                        scaleY = ratio
+                                    }) { thumb(Modifier.fillMaxSize()) }
+                                }
+                            }
+                        }
+                    }
+                }
+                if (style.overscroll != null) Box(Modifier.fillMaxWidth().graphicsLayer {
+                    transformOrigin = TransformOrigin(playerProgressOverscrollAnchorX(overscroll.direction), .5f)
+                    scaleX = overscroll.scale
+                }) { body() } else body()
+            })
+    }
     // 扩大上下触摸空间，细线绘制与原有点击、拖动判定保持独立。
     // 底边模式连同滑块的命中区域一起下移，避免只移动细线后触摸仍留在上方。
     PhoneTurnElement("timeline", modifier.fillMaxWidth().height(height)
         .offset(y = if (compactBottomTrack) 27.dp else 0.dp)) {
-    Slider(value, onValue, Modifier.fillMaxWidth()
-        .semantics { contentDescription = label }, enabled = enabled,
-        onValueChangeFinished = onFinished, interactionSource = interactionSource,
-        thumb = { Spacer(Modifier.size(0.dp)) },
-        track = { slider ->
-            Canvas(Modifier.fillMaxWidth().height(5.dp)) {
-                val y = size.height / 2
-                drawLine(ink.copy(alpha = .23f), Offset(0f, y), Offset(size.width, y), size.height, StrokeCap.Round)
-                drawLine(ink.copy(alpha = .72f), Offset(0f, y), Offset(size.width * visualValue(), y), size.height, StrokeCap.Round)
-            }
-        })
+        if (style.overscroll != null) Box(Modifier.fillMaxWidth().then(overscrollWatcher)) { slider() }
+        else slider()
     }
 }

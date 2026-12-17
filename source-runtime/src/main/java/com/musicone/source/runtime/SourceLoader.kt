@@ -29,9 +29,6 @@ class SourceInstance internal constructor(
     @Composable fun SupplementalPage(pageContext: SourceSupplementalPageContext) {
         SourceResourceScope(context) { requireNotNull(entry.supplementalPageProviderOrNull()).SupplementalPage(pageContext) }
     }
-    @Composable fun PlayerUi(playerContext: SourcePlayerUiContext) {
-        SourceResourceScope(context) { requireNotNull(entry.playerUiProviderOrNull()).Player(playerContext) }
-    }
     fun onBack(): Boolean = entry.onBack()
     suspend fun <T> withOperation(block: suspend () -> T): T = lease.operations.call(block = block)
     override fun close() { lease.invalidate(); entry.close() }

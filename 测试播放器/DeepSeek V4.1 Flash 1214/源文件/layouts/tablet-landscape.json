@@ -1,0 +1,321 @@
+{
+ "baseColor": "@color.paper",
+ "background": [
+  {
+   "type": "gradient",
+   "color": "@color.top",
+   "endColor": "@color.paper"
+  },
+  {
+   "type": "image",
+   "asset": "assets/paper/grain.png",
+   "opacity": 0.9,
+   "visibleWhen": "!@dark"
+  }
+ ],
+ "contentColor": "@color.ink",
+ "elements": [
+  {
+   "id": "menu",
+   "type": "menu",
+   "anchor": "center",
+   "x": 0.931,
+   "y": 1,
+   "dy": -84,
+   "dx": -12,
+   "widthDp": 52,
+   "heightDp": 52,
+   "style": {
+    "icon": "assets/icons/more.png",
+    "tint": "@color.ink/74",
+    "iconSize": 22
+   }
+  },
+  {
+   "id": "queue",
+   "type": "queue",
+   "anchor": "center",
+   "x": 0.931,
+   "y": 1,
+   "dy": -84,
+   "dx": -70,
+   "widthDp": 52,
+   "heightDp": 52,
+   "style": {
+    "icon": "assets/icons/list.png",
+    "tint": "@color.ink/74",
+    "iconSize": 22
+   }
+  },
+  {
+   "id": "cover",
+   "type": "artwork",
+   "anchor": "topLeft",
+   "x": 0.069,
+   "y": 0.5,
+   "dy": -250,
+   "widthDp": 408,
+   "heightDp": 408,
+   "style": {
+    "corner": 2,
+    "border": 7,
+    "borderColor": "@color.mat",
+    "shadow": 16,
+    "shadowX": 0,
+    "shadowY": 8,
+    "shadowColor": "@color.shade",
+    "swipe": true,
+    "transition": "slide",
+    "neighborScale": 0.94,
+    "neighborOpacity": 0,
+    "neighborGap": 24
+   },
+   "states": {
+    "paused": {
+     "rotate": -1.5,
+     "scale": 0.962
+    },
+    "favorite": {
+     "style": {
+      "borderColor": "@color.accent"
+     }
+    }
+   },
+   "longPress": "menu"
+  },
+  {
+   "id": "title",
+   "type": "title",
+   "anchor": "topLeft",
+   "x": 0.069,
+   "y": 0.5,
+   "dy": 176,
+   "heightDp": 48,
+   "style": {
+    "fontSize": 32,
+    "fontWeight": 500,
+    "color": "@color.ink",
+    "align": "left",
+    "marquee": true
+   },
+   "widthDp": 408
+  },
+  {
+   "id": "artist",
+   "type": "artist",
+   "anchor": "topLeft",
+   "x": 0.069,
+   "y": 0.5,
+   "dy": 226,
+   "heightDp": 30,
+   "style": {
+    "fontSize": 17,
+    "fontWeight": 500,
+    "color": "@color.ink/70",
+    "align": "left",
+    "marquee": true
+   },
+   "widthDp": 250
+  },
+  {
+   "id": "lyrics",
+   "type": "lyrics",
+   "anchor": "topRight",
+   "x": 0.931,
+   "y": 0,
+   "dy": 44,
+   "width": 0.471,
+   "height": 0.73,
+   "style": {
+    "fontSize": 34,
+    "fontWeight": 500,
+    "lineHeight": 1.55,
+    "spacing": "$lyricSpacing",
+    "align": "left",
+    "color": "@color.ink",
+    "translation": "$showTranslation",
+    "position": 0.38,
+    "activeScale": 1.06,
+    "translationSize": 18,
+    "translationColor": "@color.ink/64"
+   },
+   "dx": 16
+  },
+  {
+   "id": "elapsed",
+   "type": "text",
+   "text": "{position} / {remaining}",
+   "anchor": "centerRight",
+   "x": 1,
+   "y": 1,
+   "dy": 83.0,
+   "widthDp": 150,
+   "heightDp": 30,
+   "style": {
+    "fontSize": 13,
+    "fontWeight": 500,
+    "color": "@color.ink/64",
+    "align": "right",
+    "marquee": false,
+    "maxLines": 1
+   },
+   "relativeTo": "cover"
+  },
+  {
+   "id": "transport",
+   "type": "group",
+   "anchor": "bottomLeft",
+   "x": 0.486,
+   "y": 1,
+   "dy": -32,
+   "widthDp": 360,
+   "heightDp": 104,
+   "elements": [
+    {
+     "id": "seek",
+     "type": "progress",
+     "anchor": "centerLeft",
+     "x": 0,
+     "y": 0.5,
+     "dx": 128,
+     "widthDp": 104,
+     "heightDp": 104,
+     "style": {
+      "progress": "ring",
+      "thickness": 3.5,
+      "color": "@color.accent",
+      "trackColor": "@color.ink/16",
+      "startAngle": 0,
+      "sweepAngle": 360
+     }
+    },
+    {
+     "id": "knob",
+     "type": "image",
+     "anchor": "centerLeft",
+     "x": 0,
+     "y": 0.5,
+     "dx": 128,
+     "widthDp": 104,
+     "heightDp": 104,
+     "asset": "assets/icons/knob.png",
+     "fit": "contain",
+     "style": {
+      "tint": "@color.accent"
+     },
+     "bind": {
+      "rotate": {
+       "from": "@progress",
+       "range": [
+        0,
+        360
+       ]
+      }
+     }
+    },
+    {
+     "id": "disc",
+     "type": "shape",
+     "shape": "circle",
+     "anchor": "centerLeft",
+     "x": 0,
+     "y": 0.5,
+     "dx": 146,
+     "widthDp": 68,
+     "heightDp": 68,
+     "style": {
+      "color": "@color.disc",
+      "shadow": 8,
+      "shadowX": 0,
+      "shadowY": 3,
+      "shadowColor": "@color.shade"
+     }
+    },
+    {
+     "id": "mode",
+     "type": "playMode",
+     "anchor": "centerLeft",
+     "x": 0,
+     "y": 0.5,
+     "dx": 8,
+     "widthDp": 52,
+     "heightDp": 52,
+     "style": {
+      "icon": "assets/icons/mode-list.png",
+      "shuffleIcon": "assets/icons/mode-shuffle.png",
+      "repeatOneIcon": "assets/icons/mode-one.png",
+      "tint": "@color.ink/74",
+      "iconSize": 22
+     }
+    },
+    {
+     "id": "previous",
+     "type": "previous",
+     "anchor": "centerLeft",
+     "x": 0,
+     "y": 0.5,
+     "dx": 68,
+     "widthDp": 52,
+     "heightDp": 52,
+     "style": {
+      "icon": "assets/icons/prev.png",
+      "tint": "@color.ink/80",
+      "iconSize": 24
+     }
+    },
+    {
+     "id": "next",
+     "type": "next",
+     "anchor": "centerLeft",
+     "x": 0,
+     "y": 0.5,
+     "dx": 240,
+     "widthDp": 52,
+     "heightDp": 52,
+     "style": {
+      "icon": "assets/icons/next.png",
+      "tint": "@color.ink/80",
+      "iconSize": 24
+     }
+    },
+    {
+     "id": "fav",
+     "type": "favorite",
+     "anchor": "centerLeft",
+     "x": 0,
+     "y": 0.5,
+     "dx": 300,
+     "widthDp": 52,
+     "heightDp": 52,
+     "style": {
+      "icon": "assets/icons/heart-outline.png",
+      "tint": "@color.ink/74",
+      "activeColor": "@color.accent",
+      "iconSize": 22,
+      "activeIcon": "assets/icons/heart-filled.png"
+     },
+     "states": {
+      "favorite": {
+       "scale": 1.06
+      }
+     }
+    }
+   ],
+   "dx": -28
+  },
+  {
+   "id": "play",
+   "type": "playPause",
+   "anchor": "bottomLeft",
+   "x": 0.486,
+   "y": 1,
+   "dx": 122,
+   "dy": -54,
+   "widthDp": 60,
+   "heightDp": 60,
+   "style": {
+    "color": "@color.ink"
+   }
+  }
+ ]
+}

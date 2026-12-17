@@ -3,6 +3,8 @@ package com.musicone
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.remember
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -44,9 +46,15 @@ internal fun rememberPlayerVisualTrack(
     val tracks = remember(rapidSwitch, playback) {
         playerVisualTracks(playback, rapidSwitch.presentation)
     }
-    return tracks.collectAsStateWithLifecycleFrom(playback) {
-        playerVisualTrack(it.currentTrack ?: track, rapidSwitch.presentation.value?.track)
+    // 初始值只在开始收集时用一次，放进 remember 里读，避免在组合过程中直接读 StateFlow.value。
+    val initial = remember(rapidSwitch, playback) {
+        playerVisualTrack(playback.value.currentTrack ?: track, rapidSwitch.presentation.value?.track)
     }
+    // 常驻播放页隐藏时生命周期停在 CREATED，仍须跟进切歌，避免报错回退或再次展开时封面与底栏脱节。
+    return tracks.collectAsStateWithLifecycle(
+        initialValue = initial,
+        minActiveState = Lifecycle.State.CREATED,
+    )
 }
 
 internal data class PlayerVisualKey(

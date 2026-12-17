@@ -18,7 +18,8 @@ data class AiConfiguration(
     val baseUrl: String = "",
     val contextTokens: Int = aiDefaultContextTokens(provider),
     val maxOutputTokens: Int = aiDefaultOutputTokens(provider),
-    val reasoningEffort: String = "low"
+    val reasoningEffort: String = "low",
+    val visionEnabled: Boolean = provider == AiProvider.DEEPSEEK
 )
 
 data class AiModel(val id: String, val name: String = id, val contextTokens: Int? = null,
@@ -46,7 +47,7 @@ data class AiChatResponse(
     val text: String get() = assistantMessage.optString("content")
 }
 
-enum class AiFailureKind { AUTHENTICATION, PERMISSION, TIMEOUT, RATE_LIMIT, BALANCE, NETWORK, SERVER, INVALID_RESPONSE, CONFIGURATION, CONTEXT_LIMIT }
+enum class AiFailureKind { AUTHENTICATION, PERMISSION, TIMEOUT, RATE_LIMIT, BALANCE, NETWORK, SERVER, INVALID_RESPONSE, CONFIGURATION, CONTEXT_LIMIT, UNSUPPORTED_IMAGES, PAYLOAD_TOO_LARGE }
 class AiProviderException(val kind: AiFailureKind, message: String, val httpStatus: Int? = null,
     val providerCode: String? = null) : Exception(message)
 
@@ -62,10 +63,7 @@ object AiProviderProtocol {
         val models = (0 until data.length()).mapNotNull { index ->
             val item = data.optJSONObject(index) ?: return@mapNotNull null
             val id = item.optString("id").trim()
-            val lower = id.lowercase()
-            val output = item.optJSONArray("output_modalities")
-            val textOutput = output == null || (0 until output.length()).any { output.optString(it) == "text" }
-            if (id.isBlank() || !textOutput || Regex("(^|[-_])(tts|asr|embedding|speech)([-_]|$)").containsMatchIn(lower)) null
+            if (id.isBlank()) null
             else AiModel(id, item.optString("name", id), contextTokens(id, item.optInt("context_window")),
                 item.optJSONObject("effort")?.optJSONArray("supported_levels")?.length()?.let { it > 0 } == true ||
                     id in setOf("deepseek-flash", "deepseek-v4-pro", "mimo-v2.6-flash", "mimo-v2.6-pro", "mimo-v2.6-pro-ultraspeed"),
@@ -90,8 +88,15 @@ object AiProviderProtocol {
         val error = body?.optJSONObject("error")
         val code = error?.optString("code").orEmpty().lowercase()
         val message = error?.optString("message").orEmpty().lowercase()
+        val payloadTooLarge = status == 413 || listOf(
+            "payload too large", "request entity too large", "body too large", "request too large", "请求体过大"
+        ).any { it in code || it in message }
+        val mentionsImage = listOf("image_url", "image", "vision", "multimodal", "visual", "图片", "图像", "多模态").any { it in code || it in message }
+        val rejectsFeature = listOf("not support", "unsupported", "does not support", "cannot", "invalid", "unknown", "unexpected", "不支持", "无法处理").any { it in code || it in message }
         val kind = when {
+            payloadTooLarge -> AiFailureKind.PAYLOAD_TOO_LARGE
             "context_length" in code || "context length" in message || "maximum context" in message || "上下文" in message -> AiFailureKind.CONTEXT_LIMIT
+            status in setOf(400, 415, 422) && mentionsImage && rejectsFeature -> AiFailureKind.UNSUPPORTED_IMAGES
             status == 401 -> AiFailureKind.AUTHENTICATION
             status == 403 -> AiFailureKind.PERMISSION
             status == 402 || listOf("balance", "quota", "credit", "余额", "额度").any { it in code || it in message } -> AiFailureKind.BALANCE
@@ -107,6 +112,8 @@ object AiProviderProtocol {
             AiFailureKind.RATE_LIMIT -> "请求过于频繁，请稍后重试"
             AiFailureKind.TIMEOUT -> "服务响应超时，请重试"
             AiFailureKind.CONTEXT_LIMIT -> "对话内容超出模型上下文限制"
+            AiFailureKind.UNSUPPORTED_IMAGES -> "当前模型或服务不支持接收图片，请在 AI 设置中关闭视觉能力或切换支持视觉的模型"
+            AiFailureKind.PAYLOAD_TOO_LARGE -> "请求体过大，附带的图片可能过多或体积超限，请减少图片后重试"
             else -> "AI 服务请求失败（HTTP $status）"
         }
         val safeCode = code.takeIf { it.matches(Regex("[a-z0-9_.-]{1,64}")) }

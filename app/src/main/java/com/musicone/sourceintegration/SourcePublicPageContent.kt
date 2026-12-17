@@ -214,7 +214,12 @@ private fun SourcePublicPageScene(request: SourcePageRequest, player: MusicPlayb
                     sourceBackdrop.playlistRevision, { sourceBackdrop.choosePlaylist(it.id) },
                     { sourceBackdrop.restorePlaylist(it.id) })
             }
-            EntityPageHost(entities, playback, player, detailInset, libraryState.createdPlaylists, { library.refresh() })
+            // 公共音源页使用自己的资料库，专辑页收藏按钮需要绑定到这一份状态。
+            androidx.compose.runtime.CompositionLocalProvider(
+                com.musicone.LocalAlbumCollectionControls provides com.musicone.AlbumCollectionControls(libraryState, library::toggleCollected),
+            ) {
+                EntityPageHost(entities, playback, player, detailInset, libraryState.createdPlaylists, { library.refresh() })
+            }
             if (!rootPage && isSourceRootPageRequest(request) && entities.pages.isEmpty()) {
                 if (!playlists.motion.mounted && !searchState.opened && settings.destination == SettingsDestination.CLOSED) {
                     IconButton(onClick = latestClose,

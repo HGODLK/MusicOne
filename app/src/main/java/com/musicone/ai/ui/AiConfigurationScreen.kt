@@ -9,6 +9,7 @@ import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.boundsInRoot
@@ -67,9 +68,8 @@ internal fun AiConfigurationScreen(state: AiAssistantUiState, onAction: (AiUiAct
                     modifier = Modifier.fillMaxWidth().onGloballyPositioned { modelAnchor = it.boundsInRoot() }) {
                     Text(provider.selectedModel.ifBlank { "选择聊天模型" })
                 }
-                Text("仅显示可用于文字对话的模型。", style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
+            AiVisionSetting(provider, !state.running && !provider.refreshing, onAction)
             AiRequestSettings(provider, !state.running && !provider.refreshing, onAction)
             Button(onClick = { onAction(AiUiAction.SaveConfiguration) },
                 enabled = !state.running && provider.verified && provider.selectedModel in provider.models && !provider.refreshing && provider.requestOptionsError() == null) { Text("保存并开始聊天") }
@@ -80,11 +80,35 @@ internal fun AiConfigurationScreen(state: AiAssistantUiState, onAction: (AiUiAct
     }
     // 与歌单歌曲菜单一致：贴按钮弹出玻璃菜单，行尾勾标出当前模型。
     if (choosingModel && provider != null) AiGlassMenu(modelAnchor, "选择聊天模型", onDismissRequest = { choosingModel = false }) {
-        provider.models.filterNot { it.contains("tts", true) || it.contains("asr", true) }.forEach { model ->
+        provider.models.forEach { model ->
             SongMenuRow(model, !state.running && !provider.refreshing,
                 trailing = { if (model == provider.selectedModel) Icon(Icons.Default.Check, contentDescription = "当前模型") }) {
                 onAction(AiUiAction.SelectModel(model)); choosingModel = false
             }
         }
+    }
+}
+
+/** 视觉能力开关：DeepSeek 固定开启并置灰，其他服务按当前模型保存且默认关闭。 */
+@Composable
+private fun AiVisionSetting(provider: AiProviderUiState, enabled: Boolean, onAction: (AiUiAction) -> Unit) {
+    val deepSeek = provider.id == "deepseek"
+    val activeModel = provider.modelInput.trim().ifBlank { provider.selectedModel.trim() }
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("视觉能力", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+            Switch(
+                checked = if (deepSeek) true else provider.visionEnabled,
+                onCheckedChange = { onAction(AiUiAction.Vision(it)) },
+                enabled = !deepSeek && enabled && activeModel.isNotBlank(),
+            )
+        }
+        Text(
+            if (deepSeek) "DeepSeek 默认开启视觉能力，可接收图片与播放器截图。"
+            else if (activeModel.isBlank()) "先填写或选择模型后，可按模型单独开启视觉能力。"
+            else "开启后可向 Mio 发送图片并查看播放器截图，按模型保存；接口拒收图片时将直接提示。",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }

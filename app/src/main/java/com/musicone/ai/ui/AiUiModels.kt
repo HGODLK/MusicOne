@@ -6,6 +6,7 @@ internal data class AiProviderUiState(
     val error: String? = null, val baseUrl: String = "", val modelInput: String = "",
     val contextTokens: String = "200000", val maxOutputTokens: String = "50000",
     val thinkingEnabled: Boolean = false, val reasoningEffort: String = "low",
+    val visionEnabled: Boolean = id == "deepseek",
 )
 
 internal data class AiPlaylistReferenceUi(val id: String, val title: String)
@@ -13,6 +14,15 @@ internal data class AiConversationUi(val id: String, val title: String, val upda
 internal data class AiFieldChangeUi(val label: String, val before: String, val after: String)
 internal data class AiChangeGroupUi(val title: String, val fields: List<AiFieldChangeUi>)
 internal data class AiReceiptUi(val summary: String, val groups: List<AiChangeGroupUi>)
+internal data class AiPlayerDraftCardUi(
+    val draftId: String,
+    val title: String,
+    val forms: List<String> = emptyList(),
+    val checkOk: Boolean = true,
+    val errorCount: Int = 0,
+    val images: List<String> = emptyList(),
+    val note: String = "",
+)
 internal data class AiChatMessageUi(
     val id: String, val role: String, val text: String, val tracks: List<MusicTrack> = emptyList(),
     val citations: List<String> = emptyList(), val result: String? = null, val usage: String? = null,
@@ -23,6 +33,8 @@ internal data class AiChatMessageUi(
     val playlist: MusicPlaylist? = null,
     val receipt: AiReceiptUi? = null,
     val sentAt: Long = 0L,
+    val images: List<String> = emptyList(),
+    val draftCard: AiPlayerDraftCardUi? = null,
 )
 internal data class AiPlanUi(val id: String, val title: String, val details: List<String>,
     val groups: List<AiChangeGroupUi> = emptyList(), val summary: String? = null)
@@ -47,8 +59,14 @@ internal data class AiAssistantUiState(
     val historyVisible: Boolean = false, val historyQuery: String = "",
     val historyResults: List<AiConversationUi> = emptyList(), val historySearching: Boolean = false,
     val openedPlaylist: MusicPlaylist? = null,
+    val previewDraftId: String? = null,
     val hasEarlierMessages: Boolean = false, val loadingEarlierMessages: Boolean = false,
-)
+    val pendingImages: List<String> = emptyList(), val uploadingImages: Boolean = false,
+    val visionNotice: String? = null,
+) {
+    val currentVisionEnabled: Boolean
+        get() = providerId == "deepseek" || providers.firstOrNull { it.id == providerId }?.visionEnabled == true
+}
 
 internal sealed interface AiUiAction {
     data object Open : AiUiAction
@@ -68,6 +86,8 @@ internal sealed interface AiUiAction {
     data class SearchHistory(val query: String) : AiUiAction
     data class OpenPlaylist(val playlist: MusicPlaylist) : AiUiAction
     data object ClosePlaylist : AiUiAction
+    data class PreviewDraft(val draftId: String) : AiUiAction
+    data object CloseDraftPreview : AiUiAction
     data object LoadEarlierMessages : AiUiAction
     data class SelectConversation(val id: String) : AiUiAction
     data class DeleteConversations(val ids: Set<String>) : AiUiAction
@@ -78,9 +98,14 @@ internal sealed interface AiUiAction {
     data object Retry : AiUiAction
     data object ContinueTask : AiUiAction
     data class Input(val value: String) : AiUiAction
+    data class PickImages(val uris: List<String>) : AiUiAction
+    data class RemovePendingImage(val id: String) : AiUiAction
+    data object VisionDisabledClick : AiUiAction
+    data object DismissVisionNotice : AiUiAction
     data object Send : AiUiAction
     data object Stop : AiUiAction
     data class Web(val enabled: Boolean) : AiUiAction
+    data class Vision(val enabled: Boolean) : AiUiAction
     data class Thinking(val enabled: Boolean) : AiUiAction
     data class ContextTokens(val value: String) : AiUiAction
     data class OutputTokens(val value: String) : AiUiAction

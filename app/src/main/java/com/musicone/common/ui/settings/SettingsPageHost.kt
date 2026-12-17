@@ -53,6 +53,8 @@ internal fun SettingsPageHost(navigation: SettingsNavigation, state: PlatformSet
     }
     ApplyCacheSettingsOnExit(navigation.destination, motion.mounted) { MusicCacheManager.available()?.applyPendingSettings() }
     if (!motion.mounted) return
+    // 子页往返期间保留异步目录，避免空列表把已保存的滚动位置截到顶部。
+    val managerStyles = com.musicone.playerstyle.rememberPlayerStyles()
     SettingsPlatformTheme(state.selectedSource, state.sessionStatus != SessionStatus.CONNECTED) {
     // 齿轮仅由背景录制层之外的页头绘制，展开表面不能再画一份被齿轮自身采样。
     ExpandingPageSurface(
@@ -71,7 +73,14 @@ internal fun SettingsPageHost(navigation: SettingsNavigation, state: PlatformSet
                         SettingsDestination.SETTINGS -> SettingsHomeScreen(state,
                             navigation::back, navigation::openSources, bottomInset, navigation::openCachedMusic,
                             navigation::openLibrary, navigation::openSupplemental, navigation::openAiAssistant,
-                            navigation::openCustomFonts, navigation::openAudioEffects)
+                            navigation::openCustomFonts, navigation::openAudioEffects, navigation::openPlayerManager, managerStyles)
+                        SettingsDestination.PLAYER_MANAGER -> com.musicone.playerstyle.PlayerManagerScreen(
+                            state.selectedSource.id, managerStyles, navigation::backPage, navigation::openPlayerSettings, bottomInset)
+                        SettingsDestination.PLAYER_SETTINGS -> page.player?.let { style ->
+                            com.musicone.playerstyle.PlayerStyleSettings(style, bottomInset) {
+                                if (navigation.settingsPlayer === style) navigation.backPage()
+                            }
+                        }
                         SettingsDestination.CUSTOM_FONTS -> CustomFontSettingsScreen(navigation::backPage, bottomInset)
                         SettingsDestination.AUDIO_EFFECTS -> AudioEffectSettingsScreen(navigation::backPage, bottomInset)
                         SettingsDestination.AI_ASSISTANT -> aiController?.let {

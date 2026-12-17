@@ -32,12 +32,12 @@ class RtlLyricAdaptationTest {
         val persian = "می\u200Cخواهم"
         val arabic = "أهلاً بك"
 
-        val serifPersian = musicOneDisplayAnnotatedString(persian, mode = AppFontMode.DEFAULT)
-        assertTrue(serifPersian.spanStyles.all {
-            it.item.fontFamily == MusicOneDisplayFontFamilies.arabic && it.item.localeList == LocaleList("fa")
+        val persianLyric = musicOneDisplayAnnotatedString(persian, mode = AppFontMode.DEFAULT)
+        assertTrue(persianLyric.spanStyles.all {
+            it.item.fontFamily == MusicOneUiFontFamilies.arabic && it.item.localeList == LocaleList("fa")
         })
 
-        val sansArabic = musicOneDisplayAnnotatedString(arabic, mode = AppFontMode.SANS_SERIF)
+        val sansArabic = musicOneDisplayAnnotatedString(arabic, mode = AppFontMode.DEFAULT)
         assertTrue(sansArabic.spanStyles.all {
             it.item.fontFamily == MusicOneUiFontFamilies.arabic && it.item.localeList == LocaleList("ar")
         })

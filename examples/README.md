@@ -3,7 +3,7 @@
 - [source-main](source-main/README.md)：主音源与公共页面复用。
 - [source-supplemental-simple](source-supplemental-simple/README.md)：最小链接转音频。
 - `source-supplemental`：资源隔离、生命周期与故障注入原型。
-- [player-ui](player-ui/README.md)：自建播放器接线片段。
+- [player-ui](player-ui/README.md)：音源清单 `players` 内嵌 `.mscs` 的最小接线示例。
 
 从仓库根构建独立示例（替换工程名及 SDK 路径）：
 

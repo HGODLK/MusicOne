@@ -15,19 +15,46 @@ internal data class KugouManagedCollection(val raw: JSONObject, val playlist: Mu
     val listId: String get() = raw.opt("listid").toString()
     val writable: Boolean get() = playlist.isOwned && !playlist.isPlatformFavorites && raw.optInt("is_def") == 0
     val created: Boolean get() = accountOwned && !playlist.isPlatformFavorites
+    // 概念版云目录用 source=2（且常带 authors 数组）标识收藏的专辑，与 source=1 的收藏歌单区分。
+    val isAlbumEntry: Boolean get() = raw.optInt("source") == 2 || raw.optJSONArray("authors") != null
     val savedPlaylist: Boolean get() = !accountOwned && !playlist.isPlatformFavorites &&
-        raw.optInt("is_def") == 0 && raw.optJSONArray("authors") == null
+        raw.optInt("is_def") == 0 && !isAlbumEntry
+    val savedAlbum: Boolean get() = !accountOwned && !playlist.isPlatformFavorites &&
+        raw.optInt("is_def") == 0 && isAlbumEntry
+    val albumId: String? get() = if (!isAlbumEntry) null else kugouPositiveNumericField(raw,
+        "musiclib_id", "list_create_listid", "album_id", "albumid")
+    val albumAuthors: String get() {
+        val authors = raw.optJSONArray("authors") ?: return raw.optString("list_create_username").trim()
+        val names = (0 until authors.length()).mapNotNull { index ->
+            val item = authors.optJSONObject(index) ?: return@mapNotNull null
+            item.optString("author_name").ifBlank { item.optString("name") }.trim().takeIf(String::isNotBlank)
+        }
+        return if (names.isNotEmpty()) names.joinToString("、") else raw.optString("list_create_username").trim()
+    }
 }
 
-/** 先判断是否是用户自建歌单；带 authors 字段的是收藏专辑，不要当成收藏歌单。 */
+/** 先判断是否是用户自建歌单；source=2 或带 authors 字段的是收藏专辑，与收藏歌单分开归类。 */
 internal fun kugouManagedCollection(item: JSONObject, version: Long, userId: String): KugouManagedCollection? {
     val id = item.optString("listid").takeIf { it.toLongOrNull()?.let { n -> n > 0 } == true } ?: return null
     val owner = item.opt("list_create_userid").takeUnless { it == null || it == JSONObject.NULL }
         ?.toString().orEmpty().takeUnless { it == "0" }.orEmpty()
     val owned = if (owner.isNotBlank()) owner == userId else item.optInt("type", -1) == 0
     val title = item.optString("name").ifBlank { item.optString("specialname") }
+    val albumEntry = item.optInt("source") == 2 || item.optJSONArray("authors") != null
+    val subtitle = when {
+        owned -> "我创建的歌单"
+        albumEntry -> {
+            val authors = item.optJSONArray("authors")
+            val names = if (authors != null) (0 until authors.length()).mapNotNull { index ->
+                val author = authors.optJSONObject(index) ?: return@mapNotNull null
+                author.optString("author_name").ifBlank { author.optString("name") }.trim().takeIf(String::isNotBlank)
+            } else emptyList()
+            names.joinToString("、").ifBlank { item.optString("list_create_username").trim() }.ifBlank { "收藏的专辑" }
+        }
+        else -> "已收藏歌单"
+    }
     return KugouManagedCollection(item, MusicPlaylist("kugou-cloudlist:$id", title = title,
-        subtitle = if (owned) "我创建的歌单" else "已收藏歌单", description = item.optString("intro"),
+        subtitle = subtitle, description = item.optString("intro"),
         count = item.optInt("count"), artworkMark = title.take(1),
         artworkUrl = item.optString("pic").takeIf(String::isNotBlank)?.replace("{size}", "500")
             ?.let { if (it.startsWith("//")) "https:$it" else it },
@@ -95,6 +122,26 @@ internal class KugouCollectionClient(
             .put("token", session.token).put("total_ver", 0).put("name", title).put("type", 1)
             .put("source", 1).put("is_pri", 0).put("list_create_userid", creator.toLong())
             .put("list_create_listid", creatorList.toLong()).put("list_create_gid", gid).put("from_shupinmv", 0),
+            beforeWrite = beforeWrite)
+    }
+
+    /** 收藏专辑：参考概念版 cloudtool/x + protocol/l0，使用 source=2、type=1、list_create_listid=albumId，且不带 list_create_gid。 */
+    fun collectAlbum(cookie: String, title: String, albumId: String, singerId: String = "0", beforeWrite: () -> Unit = {}) {
+        val numericAlbumId = albumId.toLongOrNull()?.takeIf { it > 0 }
+            ?: throw IllegalArgumentException("酷狗未提供有效的专辑编号，无法收藏")
+        val numericSingerId = singerId.toLongOrNull()?.takeIf { it > 0 } ?: 0L
+        val session = cookie.requiredKugouSession()
+        post(session, "/cloudlist.service/v5/add_list", JSONObject()
+            .put("userid", session.userId)
+            .put("token", session.token)
+            .put("total_ver", 0)
+            .put("name", title)
+            .put("type", 1)
+            .put("source", 2)
+            .put("is_pri", 0)
+            .put("list_create_userid", numericSingerId)
+            .put("list_create_listid", numericAlbumId)
+            .put("from_shupinmv", 0),
             beforeWrite = beforeWrite)
     }
 

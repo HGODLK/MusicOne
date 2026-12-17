@@ -30,7 +30,6 @@
 
 | 接口或模型 | 查阅位置 |
 | --- | --- |
-| SourcePlayerUiProvider、SourcePlayerUiProviderAccess、SourcePlayerUiDeclaration、SourcePlayerInsets、SourcePlayerUiContext、SourcePlayerUiActions、SourcePlayerSeekPreviewActions、SourcePlayerQueueGestureActions、SourcePlayerTrackMenuActions、SourcePlayerDismissGestureActions、SourcePlayerSharedSourceAccess、SourcePlayerLyricsMotionAccess、SourcePlayerLyricsMotion、SourcePlayerQueueAccess、SourcePlayerLyricsDataAccess、SourcePlayerAudioInfoAccess、SourcePlayerBackdropAccess | [主音源完整播放器](#player-ui) |
 | SourceEntry、SourceEnvironment、SourceRoute、SourcePageState | [主页面组织](#main-source)、[生命周期](#lifecycle) |
 | SourceDiscovery、SourceSearch、SourceEntities、SourceCollectionEditing；collections、favorites、radio 服务 | [主业务对照](#main-source)、[能力与模板限制](#capabilities) |
 | SourceDailyRecommendations、SourceHomeSectionPresentation、SourceHomePresentation、SourceMySectionPresentation、SourceEntityArtwork、SourceHomeContinuation、SourceRemoteCollectionArtwork | [能力与可选扩展](#capabilities) |
@@ -74,7 +73,7 @@
 
 #### 宿主接口门槛
 
-包调用宿主提供的方法时，宿主必须已实现该方法：SDK 使用 `jvmDefault=DISABLE`，旧宿主缺少的方法在调用时抛 `AbstractMethodError`，这是 `Error`，普通 `catch (Exception)` 接不住。包自己实现的可选接口（如 `SourceQualityCatalog`、`SourcePlaybackSessionProvider`、`SourceMembershipProvider`、`SourcePlayerUiProvider`）在不认识它们的宿主上只是不生效。最低宿主编号检查从 code 4 起生效，更早的宿主忽略该字段。
+包调用宿主提供的方法时，宿主必须已实现该方法：SDK 使用 `jvmDefault=DISABLE`，旧宿主缺少的方法在调用时抛 `AbstractMethodError`，这是 `Error`，普通 `catch (Exception)` 接不住。包自己实现的可选接口（如 `SourceQualityCatalog`、`SourcePlaybackSessionProvider`、`SourceMembershipProvider`）在不认识它们的宿主上只是不生效。最低宿主编号检查从 code 4 起生效，更早的宿主忽略该字段。
 
 | 宿主接口 | `minHostVersionCode` 至少 |
 | --- | --- |
@@ -82,7 +81,7 @@
 | `SourceHost.playRecommendations` | 6 |
 | 实现 `SourceCollectionMembership` | 6 |
 | 入口实现 `SourceRequestHeaderProvider` | 7 |
-| 自建播放页 `SourcePlayerSeekPreviewActions`、`SourcePlayerQueueGestureActions`、`SourcePlayerTrackMenuActions`、`SourcePlayerDismissGestureActions`、`SourcePlayerSharedSourceAccess`、`SourcePlayerLyricsMotionAccess`，`SourcePlayerOpening` 新字段（含 `glass`、`barCrossfade`）、`SourcePlayerSharedSource` 墨色与尺寸字段、`SourcePlayerSnapshot.artworkColors`，以及 `SourcePlayerQueueAccess`、`SourcePlayerLyricsDataAccess`、`SourcePlayerAudioInfoAccess`、`SourcePlayerBackdropAccess` | 6 |
+| 音源清单 `players` 内嵌 `.mscs` 播放页 | 8 |
 | 本文其余宿主接口 | 4 |
 
 宿主新增包可调用的方法时须递增 versionCode 并在此表登记。`SourceCollectionMembership` 是包实现的接口，但它在 code 6 才加入 SDK；实现它的类在更早的宿主上无法加载，整个包会启动失败，所以实现方同样要声明 ≥ 6。`SourceRequestHeaderProvider` 同理，code 7 才加入 SDK。
@@ -140,7 +139,7 @@ gradle -p source-packs/kugou -PsourceSdk=C:/sdk/source-sdk-release.aar -PsourceS
 | 真实收听会话 | `mediaPlayback` 可选实现 `SourcePlaybackSessionProvider`，显式提供观察者后接收真实播放事件和累计收听时长；默认关闭，详见 [可选播放会话](#playback-session) |
 | 搜索 | search.kinds、search(query,kind,request)→SourceSearchResult；公共模板仅消费TRACK/COLLECTION/ARTIST/ALBUM，suggestions仅supportsSuggestions=true时调用 |
 | 歌手/专辑 | entities.kinds含artist/album；entity、tracks、collections；歌手内搜索由supportsTrackSearch声明；提供非空trackSortOptions时也须实现空查询的searchTracks，详见第7章 |
-| 我的/歌单 | collections.librarySections列出FAVORITE_TRACKS/CREATED_COLLECTIONS/SAVED_COLLECTIONS；library/detail/tracks；sortOptions/selectedSort/selectSort只在真实支持时声明；不声明时宿主负责保存排序，页面仍可排序 |
+| 我的/歌单 | collections.librarySections列出要显示的分区（FAVORITE_TRACKS／CREATED_COLLECTIONS／SAVED_COLLECTIONS／SAVED_ALBUMS），宿主只显示音源声明的分区、不替音源补充，不要用 entries 通配；library/detail/tracks；sortOptions/selectedSort/selectSort只在真实支持时声明；不声明时宿主负责保存排序，页面仍可排序 |
 | 远端收藏 | favoriteTrackIds返回包内stableId全量集合；SDK允许null，公共刷新此时保留已有索引，不调用isTrackFavorite逐曲补查；公共远端读写需要当前账号，详见第7章；editTrackMetadata对应的本地收藏分支见第11章；批量setTracksFavorite应override保留节流；收藏歌单须supportsCollections=true |
 | 编辑 | collectionEditing.supportedOperations为CREATE/EDIT/DELETE/CHANGE_TRACKS/REORDER的真实子集；writableCollections与create/edit/delete/changeTracks/reorder；未接入 SourceCollectionRemoteOrder 扩展时没有公共远端改序入口；页面排序与远端改序的区别见能力章节；“添加到歌单”想先显示缓存再核对时实现 SourceCollectionMembership |
 | 电台 | radio.next(previousPayload)→SourceRadioBatch(tracks,continuation)；续页参数由包解释且只在同一会话、同一音源内传递，队列执行归宿主；feedback(track,action)是SDK必需方法，但当前宿主没有调用 |
@@ -161,82 +160,26 @@ SourceEntry.pageState提供StateFlow<SourcePageState(page,title,atRoot)>，内�
 
 <a id="player-ui"></a>
 
-### 主音源自建完整播放器
+### 音源自带播放页（players + 内嵌 .mscs）
 
-播放器页面是主音源可选能力。接口和宿主职责按本节契约执行；编译或单元测试通过不等于真实设备、播放业务、共享动画或三种设备形态已完成验收，接入者应按第 14 章清单分别验证。
+从宿主 code 8 起，主音源可以在 `musicone-source.json` 声明可选的 `players` 数组，把 `.mscs` 放进音源包的 `assets`。播放页格式与制作见[播放器接入规范](播放器接入规范.md)。旧版 `SourcePlayerUiProvider`、`SourcePlayerCatalogAccess`、`SourcePlayerComponents`、`SourcePlayerDynamics`、`SourcePlayerEnvironment` 等接口已退役，旧包里的旧播放页会被直接忽略，登录、搜索、播放等其余能力照常可用；此能力与 `useCustomPages` 无关。
 
-主音源入口可实现 `SourcePlayerUiProvider`，也可实现 `SourcePlayerUiProviderAccess` 并由 `playerUiProvider` 返回独立对象；`playerUiProviderOrNull()` 优先读取独立对象，再检查入口本身。宿主依据当前播放歌曲所属音源挂载页面，不随正在浏览的首页音源变化。该能力与 `useCustomPages` 无关，且不增加 `SourceEntry` 的抽象成员。入口未提供播放器 UI 时使用宿主播放器；提供后须使用包含该接口的配套 SDK 和宿主版本。
-
-`playerUiDeclaration` 必须完整声明以下内容：
+```json
+"players": [
+  { "id": "classic", "name": "经典播放器", "asset": "players/classic.mscs", "default": true }
+]
+```
 
 | 字段 | 约定 |
 | --- | --- |
-| `supportsPhone` | 手机竖屏支持情况。 |
-| `supportsTablet` | 平板支持情况，包自行按可用空间排布。 |
-| `supportsPhoneLandscape` | 手机横屏支持情况，不能把支持手机竖屏视为同时支持横屏。 |
-| `opening.durationMillis` | 打开动画时长，由宿主统一推进并通过上下文提供进度。 |
-| `opening.barParticipates` | 底部 bar 是否参与打开过渡，必须显式选择；不开放 bar 外观。 |
-| `opening.sharedElements` | 共享元素集合，显式为空表示不使用；可选 `ARTWORK/TITLE/ARTIST/PLAY_PAUSE`。 |
-| `opening.pageFade` | 默认 true：整页随进度淡入，收起整页淡出且 `transition.progress` 停在开页终点。false：宿主不加整页透明度，页面从迷你条表面按圆角展开（与原生同一圆角曲线）、收起时收回；收起期间 `progress` 照常从 1 走到 0（`opening=false`），背景和非共享内容由包按进度自己安排；迷你条上被声明共享的元素在过渡中隐藏。 |
-| `opening.sharedOnClose` | 默认 false：收起时共享元素保持松手时姿态。true：收起时共享元素按同一进度飞回迷你条。 |
-| `opening.sharedScale` | 按元素指定 `STRETCH`（宽高分别按两端包围盒缩放）或 `UNIFORM`（按高度比等比缩放，横向裁剪从迷你条文字宽度展开到目标宽度）。未指定时标题、歌手为 `UNIFORM`，封面、播放键为 `STRETCH`。 |
-| `opening.artworkCornerDp` | 包页面封面的圆角（dp，默认 0）；过渡中从迷你条封面圆角插值裁剪到它，落地后不再裁剪。 |
-| `opening.glass` | 默认 false。true 且 `pageFade=false` 时，宿主在包页面下方画原生展开玻璃（背景模糊从迷你条过渡到封面）与背后压暗，迷你条表面在开合两个方向都让位给玻璃，收藏与下一首在原位淡出。包页面展开前段背景要透明（可按原生表面曲线：前 32% 进度平滑淡入），否则玻璃被盖住。手机横屏不画玻璃。 |
-| `opening.barCrossfade` | 默认 false。true 时宿主为已声明共享的标题、歌手、播放键各画一份迷你条样式副本（真实字号、字重与墨色），与包元素同轨飞行；副本按 1-p 淡出、包元素按 p 淡入，与原生一致，避免起步时样式突变。封面没有副本。 |
+| `id` | 必填，音源内唯一，1～64 位字母、数字、`.`、`_`、`-`；发布后不要改，设置与选择按 `source:<源id>:<条目id>` 保存 |
+| `name` | 必填，非空且不超过 64 字，显示在播放器管理 |
+| `asset` | 必填，音源包 `assets` 下的相对路径，不能越出包目录，后缀必须为 `.mscs` |
+| `default` | 可选布尔，最多一个；用户选择“跟随主音源”时使用，不写时跟随模式仍使用宿主经典页，不会替用户切换其它播放器 |
 
-声明校验要求 `supportsPhone` 与 `supportsTablet` 至少一项为 true，时长非负，`supportsPhoneLandscape=true` 时 `supportsPhone` 也须为 true；`barParticipates=false` 时共享集合必须为空。声明不合法会拒绝该能力接入，不将错误声明当作“未支持形态”。
+校验与出错表现：`players` 数量上限为 256 个；清单声明非法、文件缺失或 `.mscs` 校验不通过时只跳过该播放页并记录原因，音源本身照常安装和使用，其余播放页不受影响。不写 `players` 的清单行为不变，旧宿主会忽略未知字段。
 
-播放页只跟随用户选择的主音源，与当前歌曲属于哪个音源无关：主音源声明了自建播放页时，播放其他音源的歌曲也显示主音源的页面；主音源没有自建播放页时一律使用原生播放器，即使当前歌曲的音源自己有。因此包页面必须按宿主提供的 `snapshot`／`timeline` 展示任意音源的歌曲，不能假定当前歌曲属于本包，也不要按歌曲 ID 格式回查本包接口。宿主交给播放页的歌曲（含切歌过渡中的最近几首）可以直接传给本包 `forSource` 得到的公共组件（如 `SongTitle`、`TrackBadges`）显示；其他场景公共组件仍只接受本音源内容。未声明支持当前形态时使用 MusicOne 原生播放器。声明支持后，由包提供完整 `Player(context)` UI；页面失败仅显示错误，不自动或通过错误页选项回退到原生播放器。此规则覆盖通用外部页面的公共页回退规则。系统返回仍归宿主；包通过 `dismiss()` 请求收起，下拉收起手势由包调用 `dismissGestureOrNull()` 接入（见下）。宿主“关闭横屏播放页”设置仅将内置手机播放页固定为竖屏，不影响平板或音源自定义播放页；自定义播放页仍按声明选择支持的形态。
-
-包用 `context.SharedElement(element, modifier) { 真实UI }` 注册实际目标元素及边界。宿主从当前底部栏源位置向包目标运行共享过渡；应使用真实封面、文字和按钮，不能另放一套假元素或仅用整页淡入冒充共享动画。同一元素只注册一个可见目标，集合声明与实际目标保持一致。包可依 `transition.progress`、`opening`、`interactive`、`reduceMotion` 安排其余内容入场，不自行创建第二套开页或收起时钟。底部胶囊、bar 的布局和外观均不开放。
-
-宿主先等待包页面真实布局就绪，再开始共享过渡；声明的全部共享目标须在 160ms 布局预算内注册有效边界。缺失目标进入错误页，不回退原生。不要把 `progress>0` 作为创建共享目标的前提，否则目标无法在开页前准备就绪。
-
-曲目允许缺少歌手等展示资料。已声明共享文字目标时，空或纯空白文字须显示真实占位或为目标保留非零布局，不能直接绘制零宽文字而令共享目标失效。[简洁示例](../examples/player-ui/README.md) 对标题及歌手均提供缺失占位；这只是显示处理，不改写曲目资料。
-
-`snapshot` 提供只读歌曲、播放模式、收藏及音质展示；`timeline` 提供歌曲 ID、播放代际、位置、时长及是否推进。拖动进度调用 `actions.seekTo(trackId, generation, positionMs)`，使用同一次手势捕获的歌曲和代际，避免切歌后误跳新歌。动作必须在主线程、有效实例且 `transition.interactive=true` 时调用；旧上下文、过期进度和不在当前目录中的音质会被拒绝。`actions` 只发起受宿主校验的播放暂停、前后曲、模式、音质、队列、收藏及歌词重试动作；不能直接接管播放器、队列或解析流程。
-
-`actions` 另外实现四项能力，通过 `seekPreviewOrNull()`／`queueGestureOrNull()`／`trackMenuOrNull()`／`dismissGestureOrNull()` 取得，使用的包须声明 `minHostVersionCode` ≥ 6。
-
-- 进度预览 `actions.seekPreviewOrNull()?.previewSeek(trackId, generation, positionMs)`：拖动过程中反复调用，宿主歌词跟手预览；松手照常调用 `seekTo`，宿主按原生进度条的歌词衔接提交（预览过的直接接上预览位置，未预览的单击先让歌词从当前帧过渡再跳转）。取消拖动传 `positionMs = null` 结束预览。校验规则同 `seekTo`。
-- 跟手拉出队列 `actions.queueGestureOrNull()`：`queueDragStart()` 返回 false 时本轮放弃；之后 `queueDrag(deltaPx)` 传本次增量，`queueDragEnd(velocityPxPerSecond)` 抬手、`queueDragCancel()` 取消。位移与速度都取页面坐标中朝打开方向的分量（竖屏页面上滑为正），单位 px、px/s；手机横屏的画布已由宿主旋转，包按自身页面坐标计算即可。打开或回弹由宿主沿用底部胶囊上滑的原生判定。一轮手势内持有同一个对象，必须以 End 或 Cancel 结束。
-- 关联菜单 `actions.trackMenuOrNull()?.openTrackMenu(left, top, right, bottom, lyricOffset)`：锚点是以 Player 根布局左上角为原点的页面坐标区域（px），可在根布局记录 `LayoutCoordinates` 后用 `localBoundingBoxOf` 换算，也可传点击点的 2px 小区域；不要传 `boundsInRoot()`。菜单在锚点处弹出，查看歌手／专辑时在播放页内部开详情栈，返回回到菜单，不收起播放页。`lyricOffset = true` 对应横屏打开歌词时点标题，弹出“调整歌词偏移”。菜单项按音源权限决定，返回 false 表示当前歌曲没有可用菜单。
-- 下拉收起 `actions.dismissGestureOrNull()`：`dismissDragStart()` 返回 false 时本轮放弃（菜单、队列、详情页打开或页面不在静止展开态）；之后 `dismissDrag(deltaPx)`、`dismissDragEnd(velocityPxPerSecond)` 或 `dismissDragCancel()`。位移与速度取页面坐标中朝收起方向（竖屏页面向下）的分量。宿主直接驱动开合进度，松手沿用原生下拉收起判定（过半、或短距快划），收起走 `dismiss()`。拖动期间 `transition.interactive=false`，但宿主仍把手指事件交给包，Drag/End/Cancel 不要求可交互。一轮手势持有同一个对象，必须以 End 或 Cancel 结束；包自己决定哪些区域可以起手，避免与列表滚动冲突。
-
-`snapshot.artworkColors` 是宿主封面 4×4 色场（ARGB，按行共 16 个，每格为该区域平均色，未做亮度收敛），封面取到色后随快照更新；为 null 时包自行取色。`context.sharedSourceOrNull(element)` 返回已声明共享元素的源端区域（页面坐标 px）、源端圆角（px）与当前进度，供包自己绘制圆角或文字过渡；迷你条不在时为 null。其中 `inkArgb` 是迷你条该元素在开合起点的真实前景色（随背景自适应，沉浸或深色背景下可能是白色），`textSizeSp`、`markSizeDp` 是迷你条文字字号与播放键图标边长，未知为 0；自己做颜色过渡时以 `inkArgb` 为起点，不要用主题色猜。
-
-<a id="player-host-data"></a>
-
-#### 宿主数据：队列、歌词、音频规格与背景
-
-以下四项由 context 按需实现，经 `xxxOrNull()` 取得（旧宿主为 null），需要 `minHostVersionCode` ≥ 6。都可在组合、布局、绘制阶段读取，宿主状态变化时自动触发重读。
-
-- 队列 `context.queueSnapshotOrNull()`：`currentIndex`、`size` 与从下一首起最多 50 首的 `upcoming`，顺序就是实际播放顺序（随机时为打乱后的顺序），不回绕。只读；打开完整队列仍用 `actions.openQueue()`。`upcoming` 里的歌曲可以交给本包 `forSource` 的公共组件显示。
-- 歌词 `context.lyricsDataOrNull()`：`state` 与逐行 `lines`（时间、原文、翻译、逐字时间、注音），只在 `READY` 时有正文；时间已含用户整行与逐字偏移。找当前行用 `timeline.positionMs + lineLeadMs`，找当前字用 `+ wordLeadMs`，与宿主歌词一致。包自己按帧补间位置；`context.Lyrics()` 与 `lyricsMotionOrNull()` 照常可用，两者可并存。
-- 音频规格 `context.audioInfoAccessOrNull()?.audioInfo`：解码器实际报告的 `codec`、`sampleRate`、`bitDepth`、`bitrate`，`summary` 是宿主音质菜单同款一行描述，`output` 是输出链路（UAC2 独占、系统输出规格等）。尚未解码时为 null。
-- 背景 `context.backdropOrNull()?.Backdrop(modifier)`：宿主原生播放页的封面流动色场与压暗层，随切歌过渡，铺满 modifier 区域。它按封面生成，不是对宿主页面的实时模糊。
-
-<a id="player-lyrics-motion"></a>
-
-#### 歌词开合
-
-`context.lyricsMotionOrNull()` 返回宿主歌词开合对象（同一次挂载内是同一个对象），需要 `minHostVersionCode` ≥ 6；取到 null 时退回 `context.Lyrics(modifier)` 静态显示。
-
-- `setOpened(Boolean)` 发起开合，`opened` 是目标状态；`lyricsProgress`、`headerProgress` 是实际进度（0 关闭、1 打开），可在组合、布局、绘制阶段读取。包按 `headerProgress` 摆放自己的封面与歌曲信息（如封面缩到页眉、标题平移），不要再自建开合时钟。
-- `LyricsPanel(style, modifier)` 给出歌词展开后的区域，宿主在区域内执行原生编排：打开前等列表对齐当前行（超时改为淡入），打开过程中锁住滚动与跟随，关闭后在隐藏态重新对齐。歌词从页面底边升入，绘制会超出区域下边，控件请放在面板之后绘制以盖在上面。
-- `style = STACKED` 为竖屏编排：歌词与页眉两条弹簧，歌词前两行在碰到页眉前先在区域下方软停，页眉让出空间后再接上；区域下方到页面底边的空间视为控件区。`SIDE` 为横屏／双栏编排：单条弹簧，`headerProgress` 直接到位。`TABLET` 分不出单栏或双栏，由包选择。
-- 跟手开合 `dragStart()`／`drag(deltaPx)`／`dragEnd(velocityPxPerSecond)`／`dragCancel()`：位移与速度取页面坐标中朝打开方向（竖屏页面向上）的分量，判定与原生上滑封面、下拉页眉一致；`dragStart()` 返回 false 时本轮放弃。
-
-歌词通过 `context.Lyrics(modifier)` 使用宿主歌词视图和既有时钟，包可决定区域排布；不自行轮询构建歌词时钟。`onFailure(message)` 报告包内可识别的页面故障；组合／布局／绘制故障交给宿主外部页面边界。快照不是可写核心状态，包不应把上下文保存在页面生命周期之外。
-
-同音源切歌保留页面挂载与 `remember` 状态，包应按歌曲身份更新歌曲专属临时状态。每次读取 `context.actions` 得到绑定当前歌曲／播放代际的动作对象，不长期缓存旧 `actions` 或通过 `remember` 固定旧方法引用；按钮应在点击时读取当前 `context.actions`。进度操作的 ID 必须取 `timeline.trackId`，不能使用 `snapshot.track.stableId` 代替宿主时间线身份。
-
-`context.safeDrawingInsets: SourcePlayerInsets` 给出当前播放器页面坐标中的绝对 `left/top/right/bottom: Dp` 安全边距，合并 `safeDrawing/displayCutout/waterfall`，并由宿主完成手机左右横屏转换。手机、平板均直接使用，无需包自行转向。内容区域使用 `Modifier.absolutePadding(insets.left, insets.top, insets.right, insets.bottom)`，背景仍可满幅绘制。不要叠加 `.safeDrawingPadding()`：自建手机横屏运行在旋转页面画布中，该原生 Modifier 仍反映竖屏 Activity 原始边距，不能代替页面坐标的安全区。
-
-播放页挂载区域还隔离同步触摸、键盘／DPAD、通用指针及无障碍节点动作中的异常，失败显示原有错误页，不回退原生。播放页实例失效（包重载、卸载或换了主音源）后，旧 `context` 的读取（`snapshot`、`timeline`、`lyricsMotion` 等）返回最后一份状态，动作与手势调用静默忽略、起手类方法返回 false，不抛异常；宿主随后在下一次组合换上新页面。`graphicsLayer {}` 参数块不在异常隔离范围内，包不要在这里自行抛异常。该边界不覆盖包自行创建的独立窗口或任意后台任务，不是进程级安全沙箱。屏幕常亮沿用宿主“播放页播放时屏幕常亮”设置，音源页不需要自行持有常亮状态。
-
-可复制 [简洁示例](../examples/player-ui/README.md) 到主音源工程；它演示声明、共享标题／歌手／播放暂停、统一进度、歌词区域和受控操作，不提供完整 Gradle 工程。验收分别覆盖三种形态、未支持形态、页面故障不回退、打开来源元素连续性、收起、切歌中拖动进度和歌词时钟；源码存在不等于设备验收通过。
-
+宿主复用现有 `.mscs` 的校验、播放器管理、设置与资源流程：可跨音源选择，手机共用一个选择，平板横竖屏可分别选择；设置按 `source:<源id>:<条目id>` 隔离，音源更新后保留。音源停用、卸载或更新后条目不存在时自动回落到经典播放页并保留用户选择，不崩溃、不黑屏；播放页可播放任意来源歌曲。source-runtime 保留旧接口的同名同包二进制空壳，仅供旧包加载、校验和构造时链接，宿主不会查询或调用其播放页能力。
 <a id="supplemental-source"></a>
 
 ## 3. 补充音源接入与业务
@@ -579,7 +522,7 @@ favorites、collectionEditing、trackTheme、visuals和pageState没有额外能�
 | --- | --- |
 | 主音源搜索 | 仅创建 TRACK／COLLECTION／ARTIST／ALBUM 分类及其“全部”聚合；不创建 CONTENT 分类，也不展示 SourceSearchResult.contents。只声明 CONTENT 可以通过 SEARCH 校验，但公共搜索没有可用分类；需要内容搜索时由包的自定义页面处理 |
 | 公共“我的→我喜欢的音乐” | 先检查 collections.librarySections 是否声明 FAVORITE_TRACKS；未声明时不显示“我喜欢”卡片、不要求登录、不读取该目录，顶部改为只显示综合歌单（用户的“隐藏综合歌单”设置对该音源不生效）。声明后，有认证服务或 requiresLogin=true 的音源仍要求已登录；requiresLogin=false 且无认证服务时可读取真实游客收藏目录，游客缓存与账号缓存隔离，不伪造已登录状态，也不放宽远端收藏写入的账号要求。只取该目录首个返回页的首项集合，再调用 detail 和首批 tracks 取得预览，忽略目录后续集合及 nextCursor，不聚合多个收藏歌曲集合；收藏歌曲集合须在首屏首项，空首屏按读取失败处理并保留已有预览，完整歌曲仍经集合详情分页读取。登录、同步和不支持提示不启动卡片进入转场，未实际打开歌单时恢复卡片交互 |
-| 公共“我的→创建／收藏歌单” | 按 collections.librarySections 是否声明 CREATED_COLLECTIONS／SAVED_COLLECTIONS 显示对应分区，未声明的分区不显示；只剩宿主本地分区时连分段按钮一起隐藏。无认证服务且 requiresLogin=false 的音源不显示登录提示，页头显示音源名与“无需登录” |
+| 公共“我的→创建／收藏歌单” | 按 collections.librarySections 是否声明 CREATED_COLLECTIONS／SAVED_COLLECTIONS／SAVED_ALBUMS 显示对应分区，未声明的分区不显示；只剩宿主本地分区时连分段按钮一起隐藏。SAVED_ALBUMS 显示为“专辑”分区，位于“收藏”之后、本地之前，宿主把其中条目统一标为专辑；该分区卡片可批量取消收藏，专辑页右上角加号／减号同样调用 `favorites.setCollectionFavorite(collection, favorite)`，音源须支持专辑的收藏写入。无认证服务且 requiresLogin=false 的音源不显示登录提示，页头显示音源名与“无需登录” |
 | 公共歌手页排序 | trackSortOptions 非空时默认选中首项；普通歌曲列表改走 searchTracks(reference,"",sortId,request)，不受 supportsTrackSearch 限制。supportsTrackSearch 只控制歌手内搜索入口；提供排序选项时必须同时实现空查询的 searchTracks，不能只实现 tracks |
 | 公共歌曲收藏 | 远端收藏链路按歌曲真实来源和当前账号读取 favoriteTrackIds 全量包内stableId，并转换为宿主ID；没有当前账号时该源返回空集合，返回null或读取失败时刷新保留已有索引，不逐曲补齐全量快照。远端单曲切换按当前本地收藏 ID 索引取反，先更新界面，再调用 setTracksFavorite；索引中没有该曲时按未收藏处理，不会先调用 isTrackFavorite 确认。远端写入要求当前账号，不因 requiresLogin=false 放宽身份要求。另有本地分支：来源开启 editTrackMetadata 时，宿主内置收藏动作改为增删本地综合歌单，不走上述远端切换，见第11章 |
 | 公共歌单排序 | 排序选项走 collections.sortOptions／selectedSort／selectSort；未完整提供 ADDED_DESC／ADDED_ASC／NAME 时由宿主按歌单保存这三种排序，包不用实现；未接入 SourceCollectionRemoteOrder 扩展时没有公共远端改序入口；接入后由 supportsRemoteOrder 按具体歌单提供独立对话框，完整读取 orderedTracks 并通过 collectionEditing.reorder 保存。只声明 REORDER 不自动增加入口；选排序条件或宿主本地排序不等于提交远端成员顺序 |
@@ -831,7 +774,7 @@ class MyPlayback : SourceMediaPlayback, SourcePlaybackSessionProvider {
 
 当前 QQ、酷狗与 Subsonic 参考包已显式提供观察者，网易云与 B站未接入；Subsonic 在累计收听达到歌曲时长一半（最多 4 分钟）或自然播完时向服务器提交一次 scrobble；这不改变可选接口默认关闭的规则。QQ 在 `PAUSE/END` 按累计差额结算，向下取整到完整秒，毫秒尾数留在同一会话；使用真实歌曲数字 ID、播放票据及统计设备会话生成请求。酷狗同样在 `PAUSE/END` 结算完整秒，每次先读取服务端真实累计基线，再提交本会话新增秒数；另在开始及结束时发送包内播放事件，仅在开始已确认且歌曲身份完整时发送对应结束事件。两包都在发出时长写请求前消费本段差额，响应不明时不重复提交该段；失败不打断播放，也不保证平台已入账。账号或凭据版本变化后丢弃旧会话结果，原最近播放仍独立通过 `discovery.reportPlayed` 处理。
 
-该能力与公共／自建播放器 UI 无关，手机横竖屏和平板使用同一播放会话，不随界面转向或开关播放器页重建。缓存播放也以实际播放状态计时，平台是否接受该曲目和凭据由包判断。使用该接口的包须配套包含它的 SDK AAR 与宿主版本；发布说明应列出已验证的宿主构建标识。
+该能力与公共页面或播放页 UI 无关，手机横竖屏和平板使用同一播放会话，不随界面转向或开关播放器页重建。缓存播放也以实际播放状态计时，平台是否接受该曲目和凭据由包判断。使用该接口的包须配套包含它的 SDK AAR 与宿主版本；发布说明应列出已验证的宿主构建标识。
 
 ### 音质、资源与行为策略
 
@@ -1319,14 +1262,13 @@ remove(id)立即关闭实例和任务租约，删除active/pending/rollback代�
 | 同目录SourceLyricsAndPlayback.kt / SourceHostServices.kt / SourceVisuals.kt | 歌词/主题/播放、源背景声明，以及宿主库/缓存/UI能力 |
 | 同目录SourceBehavior.kt / SourcePlayerPresentation.kt / SourceTrackBadge.kt | 播放与歌词行为策略、音质文案与读取提示、歌曲角标 |
 | 同目录SourceMembership.kt | 默认关闭的会员检测 |
-| 同目录SourcePlayerUi.kt | 主音源自建完整播放器 |
 | 同目录SourceRootPageUi.kt / SourceHomeShelfComponents.kt / SourceLoadedHomeComponents.kt / SourceCachedArtworkComponents.kt | 一级根页与滚动上报、带边距货架、带已加载歌曲的首页卡、冷启动封面准备 |
 | 同目录SourceHomeContinuation.kt / SourceMySectionPresentation.kt | 首页暂存续接、“我的”最近播放分区 |
 | 同目录SourceCollectionCachePolicy.kt / SourceCollectionReturnBehavior.kt | 账号缓存目录筛选、集合返回后刷新 |
 | source-runtime/src/main/java/com/musicone/source/runtime/ | ArchiveVerifier/Manifest/Loader/CapabilityValidator/GuardedEntry/Repository/ActivationTransaction/ResourceScope |
 | examples/source-main / examples/source-supplemental | 最小独立编译、资源、存储与故障注入验收工程 |
 | examples/source-supplemental-simple | 最小直链解析／播放工程，单一 source.properties 生成清单与身份常量 |
-| examples/player-ui | 自建播放器接线片段，不是完整 Gradle 工程 |
+| examples/player-ui | 音源清单 players 内嵌 .mscs 接线示例，不是完整 Gradle 工程 |
 | source-packs/qq / kugou / netease / subsonic / bilibili | 真实业务参考；实现与协议说明见各包 README |
 
 接入资料库扩展时，还须验证等价收藏、只读资格、完整远端顺序、循环游标、重复歌曲、账号切换、未声明扩展时的默认行为、详情空值与清空、变化流失效；网络写入与手机／平板交互分别验收。
@@ -1379,8 +1321,6 @@ remove(id)立即关闭实例和任务租约，删除active/pending/rollback代�
 | [SourcePageUi.kt](#sdk-sourcepageui) | SourcePageRequest、SourceSupplementalTarget、SourcePageUi |
 | [SourcePlaybackSession.kt](#sdk-sourceplaybacksession) | SourcePlaybackSessionProvider、SourcePlaybackSessionObserver、SourcePlaybackSessionEvent、SourcePlaybackSessionEventType、SourcePlaybackSessionEndReason |
 | [SourcePlayerPresentation.kt](#sdk-sourceplayerpresentation) | SourcePlayerPresentation |
-| [SourcePlayerExtras.kt](#sdk-sourceplayerextras) | SourcePlayerQueueSnapshot、SourcePlayerQueueAccess、SourcePlayerLyricsState、SourcePlayerLyricWord、SourcePlayerLyricLine、SourcePlayerLyrics、SourcePlayerLyricsDataAccess、SourcePlayerAudioInfo、SourcePlayerAudioInfoAccess、SourcePlayerBackdropAccess、queueSnapshotOrNull、lyricsDataOrNull、audioInfoAccessOrNull、backdropOrNull |
-| [SourcePlayerUi.kt](#sdk-sourceplayerui) | SourcePlayerUiProviderAccess、playerUiProviderOrNull、SourcePlayerUiProvider、SourcePlayerUiDeclaration、SourcePlayerOpening、SourcePlayerSharedElement、SourcePlayerForm、SourcePlayerQuality、SourcePlayerSnapshot、SourcePlayerTimeline、SourcePlayerTransition、SourcePlayerInsets、SourcePlayerUiContext、SourcePlayerUiActions、SourcePlayerSeekPreviewActions、SourcePlayerQueueGestureActions、SourcePlayerTrackMenuActions、seekPreviewOrNull、queueGestureOrNull、trackMenuOrNull、SourcePlayerSharedScale、SourcePlayerDismissGestureActions、SourcePlayerSharedSource、SourcePlayerSharedSourceAccess、SourcePlayerLyricsStyle、SourcePlayerLyricsMotion、SourcePlayerLyricsMotionAccess、dismissGestureOrNull、sharedSourceOrNull、lyricsMotionOrNull |
 | [SourceQualityCatalog.kt](#sdk-sourcequalitycatalog) | SourceQualityCatalog、SourceQualityDefinition |
 | [SourceRootPageUi.kt](#sdk-sourcerootpageui) | SourceRootPageUi、SourceRootScrollPosition |
 | [SourceSupplementalComponents.kt](#sdk-sourcesupplementalcomponents) | SourceSupplementalComponents |
@@ -1720,7 +1660,8 @@ interface SourceEntities {
     suspend fun tracks(reference: SourceEntityRef, request: SourceCursorRequest): SourcePage<SourceTrackDetails>
     suspend fun collections(reference: SourceEntityRef, request: SourceCursorRequest): SourcePage<SourceCollection>
 }
-enum class SourceLibrarySection { FAVORITE_TRACKS, CREATED_COLLECTIONS, SAVED_COLLECTIONS }
+// SAVED_ALBUMS：收藏的专辑，宿主 0.4.2-杨枝甘露（code 8）起。声明它的音源 minHostVersionCode 须 ≥ 8，且必须逐个列出，不要用 entries 通配。
+enum class SourceLibrarySection { FAVORITE_TRACKS, CREATED_COLLECTIONS, SAVED_COLLECTIONS, SAVED_ALBUMS }
 data class SourceCollectionSortOption(val id: String, val label: String)
 interface SourceCollections {
     fun sortOptions(collection: SourceCollection): List<SourceCollectionSortOption> = emptyList()
@@ -2582,350 +2523,6 @@ interface SourcePlayerPresentation {
     val pendingAudioDescription: String? get() = null
     val missingArtworkHoldMs: Long get() = 0
 }
-```
-
-<a id="sdk-sourceplayerui"></a>
-
-### SourcePlayerUi.kt
-
-对应源码：[SourcePlayerUi.kt](../source-sdk/src/main/java/com/musicone/source/sdk/SourcePlayerUi.kt)
-
-```kotlin
-package com.musicone.source.sdk
-
-import androidx.compose.runtime.Composable
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.Dp
-
-/** 主音源可选的完整播放器页面；未提供该接口时由宿主显示播放器页面。 */
-interface SourcePlayerUiProviderAccess {
-    val playerUiProvider: SourcePlayerUiProvider?
-}
-
-fun SourceEntry.playerUiProviderOrNull(): SourcePlayerUiProvider? =
-    (this as? SourcePlayerUiProviderAccess)?.playerUiProvider ?: this as? SourcePlayerUiProvider
-
-/** 由主音源提供完整播放器界面，宿主负责挂载页面并提供受控能力。 */
-interface SourcePlayerUiProvider {
-    val playerUiDeclaration: SourcePlayerUiDeclaration
-    @Composable fun Player(context: SourcePlayerUiContext)
-}
-
-data class SourcePlayerUiDeclaration(
-    val supportsPhone: Boolean,
-    val supportsTablet: Boolean,
-    val supportsPhoneLandscape: Boolean,
-    val opening: SourcePlayerOpening,
-)
-
-/**
- * 开合编排。pageFade=false 时宿主不给整页加透明度，改为从迷你条表面按圆角展开、收起时收回，
- * 收起期间 transition.progress 照常从 1 走到 0；sharedOnClose=true 时共享元素收起时飞回迷你条。
- * sharedScale 未指定的元素：标题、歌手等比缩放，封面、播放键按两端包围盒拉伸。
- * artworkCornerDp 是包页面封面的圆角，过渡中从迷你条封面圆角插值到它。
- * glass=true（仅 pageFade=false 的竖屏与平板）时宿主在包页面下方画原生展开玻璃与背后压暗，
- * 迷你条整体让位给玻璃；包页面在展开前段应保持背景透明，玻璃才能透出来。
- * barCrossfade=true 时宿主为标题、歌手、播放键各画一份迷你条样式的副本，与包元素同轨飞行并交叉淡入淡出。
- */
-data class SourcePlayerOpening(
-    val durationMillis: Int,
-    val barParticipates: Boolean,
-    val sharedElements: Set<SourcePlayerSharedElement>,
-    val pageFade: Boolean = true,
-    val sharedOnClose: Boolean = false,
-    val sharedScale: Map<SourcePlayerSharedElement, SourcePlayerSharedScale> = emptyMap(),
-    val artworkCornerDp: Float = 0f,
-    val glass: Boolean = false,
-    val barCrossfade: Boolean = false,
-) {
-    // 保留旧的三参数构造，已编译的旧包仍能链接。
-    constructor(durationMillis: Int, barParticipates: Boolean, sharedElements: Set<SourcePlayerSharedElement>) :
-        this(durationMillis, barParticipates, sharedElements, pageFade = true)
-}
-
-enum class SourcePlayerSharedElement { ARTWORK, TITLE, ARTIST, PLAY_PAUSE }
-
-/** STRETCH 宽高分别按两端包围盒缩放；UNIFORM 按高度比等比缩放并横向裁到两端宽度之间，文字不变形。 */
-enum class SourcePlayerSharedScale { STRETCH, UNIFORM }
-enum class SourcePlayerForm { PHONE_PORTRAIT, PHONE_LANDSCAPE, TABLET }
-
-/** 已转换到页面朝向的绝对安全边距；内容按四边避让，背景仍可铺满页面。 */
-data class SourcePlayerInsets(val left: Dp, val top: Dp, val right: Dp, val bottom: Dp)
-
-data class SourcePlayerQuality(val id: String, val label: String, val compactLabel: String? = null)
-
-data class SourcePlayerSnapshot(
-    val track: SourceTrackDetails?,
-    val isPlaying: Boolean,
-    val shuffle: Boolean,
-    val repeatMode: String,
-    val qualities: List<SourcePlayerQuality>,
-    val activeQualityId: String?,
-    val qualityLoading: Boolean,
-    val qualityChanging: Boolean,
-    val errorMessage: String?,
-    val favorite: Boolean = false,
-    /** 宿主封面 4×4 色场（ARGB，按行排列共 16 个，每格为该区域平均色）；封面取到色后更新，未取到时为 null。 */
-    val artworkColors: List<Int>? = null,
-)
-
-/** 位置携带歌曲与播放代际；无歌曲时 trackId 为空字符串。 */
-data class SourcePlayerTimeline(
-    val trackId: String,
-    val positionMs: Long,
-    val durationMs: Long,
-    val generation: Long,
-    val advancing: Boolean,
-)
-
-data class SourcePlayerTransition(
-    val progress: Float,
-    val opening: Boolean,
-    val interactive: Boolean,
-    val reduceMotion: Boolean,
-)
-
-/** 仅提供状态与受宿主管理的动作，不暴露核心播放器或底部栏组件。 */
-interface SourcePlayerUiContext {
-    val snapshot: SourcePlayerSnapshot
-    val timeline: SourcePlayerTimeline
-    val form: SourcePlayerForm
-    val safeDrawingInsets: SourcePlayerInsets
-    val transition: SourcePlayerTransition
-    val actions: SourcePlayerUiActions
-    fun dismiss()
-    fun onFailure(message: String)
-    @Composable fun Lyrics(modifier: Modifier = Modifier)
-    @Composable fun SharedElement(element: SourcePlayerSharedElement, modifier: Modifier = Modifier,
-        content: @Composable () -> Unit)
-}
-
-interface SourcePlayerUiActions {
-    fun togglePlay()
-    fun next()
-    fun previous()
-    fun seekTo(trackId: String, generation: Long, positionMs: Long)
-    fun cyclePlaybackMode()
-    fun selectQuality(id: String)
-    fun refreshQualities()
-    fun openQueue()
-    fun toggleFavorite()
-    fun retryLyrics()
-}
-
-/**
- * 拖动进度时让宿主歌词跟手预览；由宿主的 actions 对象按需实现。
- * 拖动中反复调用 previewSeek，松手调用 seekTo 提交；取消拖动传 null 结束预览。
- */
-interface SourcePlayerSeekPreviewActions {
-    fun previewSeek(trackId: String, generation: Long, positionMs: Long?)
-}
-
-/**
- * 跟手拉出播放队列。位移与速度均为页面坐标中朝打开方向的分量，单位 px 与 px/s；
- * 打开或回弹由宿主按原生规则判定。
- */
-interface SourcePlayerQueueGestureActions {
-    /** 返回 false 表示本轮不能拖动（队列已打开、菜单展开等），后续回调应停止。 */
-    fun queueDragStart(): Boolean
-    fun queueDrag(deltaPx: Float)
-    fun queueDragEnd(velocityPxPerSecond: Float)
-    fun queueDragCancel()
-}
-
-/**
- * 打开当前歌曲关联菜单；锚点为以 Player 根布局左上角为原点的页面坐标区域（px）。
- * lyricOffset=true 表示从歌词标题打开“调整歌词偏移”。返回 false 表示当前歌曲没有可用菜单。
- */
-interface SourcePlayerTrackMenuActions {
-    fun openTrackMenu(left: Float, top: Float, right: Float, bottom: Float, lyricOffset: Boolean): Boolean
-}
-
-// 以下获取函数为内联：包内展开后不依赖宿主中的同名方法，旧宿主缺少接口类时返回 null 以便降级。
-@Suppress("NOTHING_TO_INLINE")
-inline fun SourcePlayerUiActions.seekPreviewOrNull(): SourcePlayerSeekPreviewActions? =
-    try { this as? SourcePlayerSeekPreviewActions } catch (_: LinkageError) { null }
-
-@Suppress("NOTHING_TO_INLINE")
-inline fun SourcePlayerUiActions.queueGestureOrNull(): SourcePlayerQueueGestureActions? =
-    try { this as? SourcePlayerQueueGestureActions } catch (_: LinkageError) { null }
-
-@Suppress("NOTHING_TO_INLINE")
-inline fun SourcePlayerUiActions.trackMenuOrNull(): SourcePlayerTrackMenuActions? =
-    try { this as? SourcePlayerTrackMenuActions } catch (_: LinkageError) { null }
-
-/** 下拉收起播放页。位移与速度取页面坐标中朝收起方向（竖屏页面向下）的分量，单位 px 与 px/s。 */
-interface SourcePlayerDismissGestureActions {
-    /** 返回 false 表示本轮不能拖动（菜单、队列或详情页打开等），后续回调应停止。 */
-    fun dismissDragStart(): Boolean
-    fun dismissDrag(deltaPx: Float)
-    fun dismissDragEnd(velocityPxPerSecond: Float)
-    fun dismissDragCancel()
-}
-
-/**
- * 共享元素的源端：以 Player 根布局左上角为原点的页面坐标（px）、源端圆角（px）与当前开合进度。
- * inkArgb 是迷你条该元素此刻的真实前景色（随背景自适应，封面为 null）；
- * textSizeSp 是迷你条文字字号，markSizeDp 是迷你条图标边长，未知时为 0。
- */
-data class SourcePlayerSharedSource(
-    val left: Float,
-    val top: Float,
-    val right: Float,
-    val bottom: Float,
-    val cornerPx: Float,
-    val progress: Float,
-    val inkArgb: Int? = null,
-    val textSizeSp: Float = 0f,
-    val markSizeDp: Float = 0f,
-)
-
-/** 由宿主的 context 对象按需实现；源端不可用（迷你条不在、未声明该元素）时返回 null。 */
-interface SourcePlayerSharedSourceAccess {
-    fun sharedSource(element: SourcePlayerSharedElement): SourcePlayerSharedSource?
-}
-
-/** STACKED 为竖屏编排（歌词与页眉两条弹簧、碰到页眉再带动）；SIDE 为横屏/双栏编排（单条弹簧，页眉直接到位）。 */
-enum class SourcePlayerLyricsStyle { STACKED, SIDE }
-
-/**
- * 宿主歌词开合编排。opened 是目标状态，lyricsProgress / headerProgress 是实际进度（0 关闭，1 打开），
- * 可在组合、布局、绘制阶段读取；包按 headerProgress 摆放自己的封面与歌曲信息。
- * 拖动位移与速度取页面坐标中朝打开方向（竖屏页面向上）的分量。
- */
-interface SourcePlayerLyricsMotion {
-    val opened: Boolean
-    val lyricsProgress: Float
-    val headerProgress: Float
-    val dragging: Boolean
-    fun setOpened(opened: Boolean)
-    /** 返回 false 表示本轮不能拖动，后续回调应停止。 */
-    fun dragStart(): Boolean
-    fun drag(deltaPx: Float)
-    fun dragEnd(velocityPxPerSecond: Float)
-    fun dragCancel()
-    /** 歌词展开后的区域；打开过程中歌词从页面底边升入，绘制会超出区域下边，控件请放在面板之后绘制。 */
-    @Composable fun LyricsPanel(style: SourcePlayerLyricsStyle, modifier: Modifier = Modifier)
-}
-
-/** 由宿主的 context 对象按需实现；同一次页面挂载内返回同一个对象。 */
-interface SourcePlayerLyricsMotionAccess {
-    val lyricsMotion: SourcePlayerLyricsMotion
-}
-
-@Suppress("NOTHING_TO_INLINE")
-inline fun SourcePlayerUiActions.dismissGestureOrNull(): SourcePlayerDismissGestureActions? =
-    try { this as? SourcePlayerDismissGestureActions } catch (_: LinkageError) { null }
-
-@Suppress("NOTHING_TO_INLINE")
-inline fun SourcePlayerUiContext.sharedSourceOrNull(element: SourcePlayerSharedElement): SourcePlayerSharedSource? =
-    try { (this as? SourcePlayerSharedSourceAccess)?.sharedSource(element) } catch (_: LinkageError) { null }
-
-@Suppress("NOTHING_TO_INLINE")
-inline fun SourcePlayerUiContext.lyricsMotionOrNull(): SourcePlayerLyricsMotion? =
-    try { (this as? SourcePlayerLyricsMotionAccess)?.lyricsMotion } catch (_: LinkageError) { null }
-```
-
-<a id="sdk-sourceplayerextras"></a>
-
-### SourcePlayerExtras.kt
-
-对应源码：[SourcePlayerExtras.kt](../source-sdk/src/main/java/com/musicone/source/sdk/SourcePlayerExtras.kt)
-
-```kotlin
-package com.musicone.source.sdk
-
-import androidx.compose.runtime.Composable
-import androidx.compose.ui.Modifier
-
-/**
- * 播放页可选读取的宿主数据：队列、歌词、音频规格与宿主背景。
- * 都由宿主的 context 对象按需实现，可在组合、布局、绘制阶段读取，宿主状态变化时自动触发重读。
- * 旧宿主没有对应接口时 xxxOrNull() 返回 null，包自行降级。
- */
-
-/**
- * 播放队列只读快照，顺序即实际播放顺序（随机播放时为打乱后的顺序）。
- * currentIndex 是当前歌曲在完整队列中的位置，没有当前歌曲时为 -1；upcoming 从当前歌曲的下一首起，最多 50 首，不回绕。
- */
-data class SourcePlayerQueueSnapshot(
-    val currentIndex: Int,
-    val size: Int,
-    val upcoming: List<SourceTrackDetails>,
-)
-
-interface SourcePlayerQueueAccess {
-    val queueSnapshot: SourcePlayerQueueSnapshot
-}
-
-enum class SourcePlayerLyricsState { LOADING, READY, RETRYABLE, UNAVAILABLE }
-
-data class SourcePlayerLyricWord(val startMs: Long, val endMs: Long, val text: String)
-
-/** transliteration 为逐词注音，格式见《歌词注音与翻译规范》。 */
-data class SourcePlayerLyricLine(
-    val timeMs: Long,
-    val text: String,
-    val translation: String? = null,
-    val words: List<SourcePlayerLyricWord> = emptyList(),
-    val transliteration: String? = null,
-)
-
-/**
- * 当前歌曲的歌词。时间已包含用户整行与逐字偏移；lineLeadMs、wordLeadMs 是音源声明的显示提前量，
- * 与宿主歌词一致的做法是用 timeline.positionMs 加上提前量后再找当前行与当前字。
- */
-data class SourcePlayerLyrics(
-    val trackId: String,
-    val state: SourcePlayerLyricsState,
-    val lines: List<SourcePlayerLyricLine>,
-    val lineLeadMs: Long = 0,
-    val wordLeadMs: Long = 0,
-)
-
-interface SourcePlayerLyricsDataAccess {
-    val lyricsData: SourcePlayerLyrics
-}
-
-/**
- * 正在播放的音频规格，来自解码器实际报告。codec 如 FLAC、MP3；数值未知时为 0。
- * summary 是宿主音质菜单里的同款一行描述；output 是输出链路描述（如 UAC2 独占、系统输出规格），未知时为 null。
- */
-data class SourcePlayerAudioInfo(
-    val codec: String?,
-    val sampleRate: Int,
-    val bitDepth: Int,
-    val bitrate: Int,
-    val summary: String,
-    val output: String?,
-)
-
-interface SourcePlayerAudioInfoAccess {
-    /** 尚未开始解码时为 null。 */
-    val audioInfo: SourcePlayerAudioInfo?
-}
-
-/** 宿主原生播放页的封面流动色场与压暗层，随当前歌曲切换；铺满 modifier 指定的区域。 */
-interface SourcePlayerBackdropAccess {
-    @Composable fun Backdrop(modifier: Modifier)
-}
-
-@Suppress("NOTHING_TO_INLINE")
-inline fun SourcePlayerUiContext.queueSnapshotOrNull(): SourcePlayerQueueSnapshot? =
-    try { (this as? SourcePlayerQueueAccess)?.queueSnapshot } catch (_: LinkageError) { null }
-
-@Suppress("NOTHING_TO_INLINE")
-inline fun SourcePlayerUiContext.lyricsDataOrNull(): SourcePlayerLyrics? =
-    try { (this as? SourcePlayerLyricsDataAccess)?.lyricsData } catch (_: LinkageError) { null }
-
-/** 外层 null 表示宿主不支持；支持但尚未解码时 audioInfo 本身为 null。 */
-@Suppress("NOTHING_TO_INLINE")
-inline fun SourcePlayerUiContext.audioInfoAccessOrNull(): SourcePlayerAudioInfoAccess? =
-    try { this as? SourcePlayerAudioInfoAccess } catch (_: LinkageError) { null }
-
-@Suppress("NOTHING_TO_INLINE")
-inline fun SourcePlayerUiContext.backdropOrNull(): SourcePlayerBackdropAccess? =
-    try { this as? SourcePlayerBackdropAccess } catch (_: LinkageError) { null }
 ```
 
 <a id="sdk-sourcequalitycatalog"></a>

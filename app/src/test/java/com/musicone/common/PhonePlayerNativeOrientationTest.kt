@@ -134,7 +134,7 @@ class PhonePlayerNativeOrientationTest {
         val disabled = PhonePlayerPreferences.disableLandscapePlayer
         try {
             PhonePlayerPreferences.updateDisableLandscapePlayer(false)
-            val presentation = PhonePlayerPresentation(this).apply { isPhone = true; latestRotation = -90 }
+            val presentation = PhonePlayerPresentation(this).apply { isPhone = true }
             presentation.nativeOrientation = PhonePlayerNativeOrientation(-90, false)
             assertFalse(presentation.nativeRotationReady)
             assertEquals(0, presentation.nativeOpeningRotation)
@@ -146,26 +146,24 @@ class PhonePlayerNativeOrientationTest {
             presentation.prepareOpen()
             assertEquals(90, presentation.rotationDegrees)
             assertEquals(90, presentation.turn.targetRotation)
-            assertEquals(-90, presentation.latestRotation)
         } finally {
             coroutineContext.cancelChildren()
             PhonePlayerPreferences.updateDisableLandscapePlayer(disabled)
         }
     }
 
-    @Test fun explicitLandscapeDisableStillOverridesFlatPostureWhileCustomPlayerKeepsItsDirection() = runBlocking {
+    @Test fun explicitLandscapeDisableOverridesFlatPostureForBothPlayers() = runBlocking {
         val disabled = PhonePlayerPreferences.disableLandscapePlayer
         try {
             PhonePlayerPreferences.updateDisableLandscapePlayer(true)
             val presentation = PhonePlayerPresentation(this).apply {
-                isPhone = true; latestRotation = -90; nativeOrientation = PhonePlayerNativeOrientation(90, false)
+                isPhone = true; nativeOrientation = PhonePlayerNativeOrientation(90, false)
             }
             assertTrue(presentation.nativeRotationReady)
             assertEquals(0, presentation.nativeRotation)
             presentation.customPlayer = true
             presentation.prepareOpen()
-            assertEquals(-90, presentation.rotationDegrees)
-            assertEquals(-90, presentation.latestRotation)
+            assertEquals(0, presentation.rotationDegrees)
         } finally {
             coroutineContext.cancelChildren()
             PhonePlayerPreferences.updateDisableLandscapePlayer(disabled)

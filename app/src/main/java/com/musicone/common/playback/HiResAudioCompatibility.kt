@@ -84,7 +84,8 @@ internal class HiResCompatibleRenderersFactory(context: Context) : DefaultRender
         } else usb
         // 均衡／左右平衡／单声道：在自然过渡之下、全部输出路径之上，参数中性时原样透传
         AudioEffectStore.initialize(context)
-        val effects = AudioEffectAudioSink(output).also { audioEffectSink = it }
+        // 律动旁听放在音效之下，读到的就是最终要输出的声音
+        val effects = AudioEffectAudioSink(AudioLevelsSink(output)).also { audioEffectSink = it }
         // 自然过渡包在最外层，没触发过渡时原样往下传
         return AutoMixAudioSink(effects, seamlessFormatChange = { fixedRate.normalizing }, innerDiagnostics = fixedRate::diagnostics).also { AutoMixEngine.sink = it }
     }

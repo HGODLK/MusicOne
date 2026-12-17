@@ -117,36 +117,9 @@ private fun GitHubImportOverlayBody(context: Context, form: CustomFontGitHubForm
             CustomFontImportSession.updateGitHubForm { it.copy(url = text, error = null) }
         }
     }
-    Text("下载线路", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    val channelIndex = if (form.channel == CustomFontDownloadChannel.GHPROXY) 0 else 1
-    LibrarySectionTabs(channelIndex, listOf(CustomFontDownloadChannel.GHPROXY.label, CustomFontDownloadChannel.DIRECT.label)) { idx ->
-        if (!form.busy) {
-            val next = if (idx == 0) CustomFontDownloadChannel.GHPROXY else CustomFontDownloadChannel.DIRECT
-            CustomFontImportSession.updateGitHubForm { it.copy(channel = next, error = null) }
-        }
-    }
-    Text(
-        if (form.channel == CustomFontDownloadChannel.GHPROXY) {
-            "ghproxy 公共代理可能随时失效，不可用时可修改前缀或改用直连。"
-        } else {
-            "直连 GitHub 可能需要自行配置网络环境。"
-        },
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
-    if (form.channel == CustomFontDownloadChannel.GHPROXY) {
-        LibraryFormField(
-            label = "ghproxy 前缀（默认 $CUSTOM_FONT_DEFAULT_GHPROXY_PREFIX）",
-            value = form.ghProxyPrefix,
-            onChange = { next -> CustomFontImportSession.updateGitHubForm { it.copy(ghProxyPrefix = next, error = null) } },
-            enabled = !form.busy,
-        )
-        if (form.ghProxyPrefix.trim() != CUSTOM_FONT_DEFAULT_GHPROXY_PREFIX) {
-            LibraryActionRow("恢复默认前缀", CUSTOM_FONT_DEFAULT_GHPROXY_PREFIX, enabled = !form.busy) {
-                CustomFontImportSession.updateGitHubForm { it.copy(ghProxyPrefix = CUSTOM_FONT_DEFAULT_GHPROXY_PREFIX, error = null) }
-            }
-        }
-    }
+    GitHubDownloadChannelFields(form.channel, form.ghProxyPrefix, enabled = !form.busy,
+        onChannelChange = { next -> CustomFontImportSession.updateGitHubForm { it.copy(channel = next, error = null) } },
+        onPrefixChange = { next -> CustomFontImportSession.updateGitHubForm { it.copy(ghProxyPrefix = next, error = null) } })
     form.error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
     LibraryActionRow(if (form.busy) "正在获取发布列表…" else "下载并导入", enabled = !form.busy) {
         CustomFontImportSession.submitGitHubForm(context)
@@ -266,7 +239,7 @@ private fun ResetConfirmOverlayBody(context: Context) {
     LibraryActionRow("取消") { CustomFontImportSession.dismissOverlay() }
 }
 
-private fun readClipboardText(context: Context): String? {
+internal fun readClipboardText(context: Context): String? {
     val manager = context.getSystemService(ClipboardManager::class.java) ?: return null
     val clip = manager.primaryClip ?: return null
     if (clip.itemCount <= 0) return null

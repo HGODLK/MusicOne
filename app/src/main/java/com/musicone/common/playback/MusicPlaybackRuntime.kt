@@ -19,7 +19,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-class MusicPlaybackRuntime(private val application: Application) {
+class MusicPlaybackRuntime(private val application: Application) : PlayerPlayback() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     internal val playlistLibrary = PlaylistLibrary(application)
     private val playbackResolver = PlatformPlaybackResolver(application)
@@ -32,14 +32,16 @@ class MusicPlaybackRuntime(private val application: Application) {
     private val playbackHistory = PlaybackHistory()
     private val cachedLyrics = CachedLyricsStore(application)
     private val _state = MutableStateFlow(MusicOneUiState())
-    val state: StateFlow<MusicOneUiState> = _state.asStateFlow()
+    override val state: StateFlow<MusicOneUiState> = _state.asStateFlow()
     private val _progressMs = MutableStateFlow(0L)
     private val _playbackProgress = MutableStateFlow(PlaybackProgressSnapshot())
-    internal val playbackProgress: StateFlow<PlaybackProgressSnapshot> = _playbackProgress.asStateFlow()
+    internal override val playbackProgress: StateFlow<PlaybackProgressSnapshot> = _playbackProgress.asStateFlow()
     private val _playbackActivity = MutableStateFlow(PlaybackActivity())
-    internal val playbackActivity: StateFlow<PlaybackActivity> = _playbackActivity.asStateFlow()
-    internal val seekPreview = PlayerSeekPreview()
-    internal val rapidTrackSwitch = RapidTrackSwitch(
+    internal override val playbackActivity: StateFlow<PlaybackActivity> = _playbackActivity.asStateFlow()
+    internal override val seekPreview = PlayerSeekPreview()
+    /** 自定义播放器音量条统一走的媒体音量入口。 */
+    internal override val mediaVolume = MediaVolumeController(AndroidMediaVolumePlatform(application))
+    internal override val rapidTrackSwitch = RapidTrackSwitch(
         scope = scope,
         cachedLyrics = { track ->
             playbackResolver.cachedOrLibraryLyrics(track)
@@ -56,7 +58,7 @@ class MusicPlaybackRuntime(private val application: Application) {
             playbackTrace("MusicOne:manual-direct") { if (forward) next() else previous() }
         },
         beginBrowsing = ::beginRapidTrackBrowsing,
-        waitForSingleLyrics = { _state.value.currentTrack?.source?.lyricBehavior?.waitForSingleSwitchSettlement == true },
+        waitForSingleLyrics = { true },
     )
     internal val favoritePreparation = MusicFavoritePreparationTargets()
     private var playbackRequestGeneration = 0L
@@ -319,7 +321,7 @@ class MusicPlaybackRuntime(private val application: Application) {
         _state.update { it.copy(page = page) }
     }
 
-    fun playTrack(track: MusicTrack) {
+    override fun playTrack(track: MusicTrack) {
         if (rejectUnavailableQueueTrack(track)) return
         if (!track.playable && track.source == MusicSource.LOCAL) {
             _state.update { it.copy(playbackMessage = track.unavailableReason ?: "文件已失联，请重新关联") }
@@ -548,7 +550,7 @@ class MusicPlaybackRuntime(private val application: Application) {
         loadLyrics(track.copy(lyrics = emptyList()), playbackRequestGeneration)
     }
 
-    fun retryLyrics() {
+    override fun retryLyrics() {
         val current = _state.value
         val track = current.currentTrack ?: return
         if (current.lyricLoadState != LyricLoadState.RETRYABLE) return
@@ -656,6 +658,17 @@ class MusicPlaybackRuntime(private val application: Application) {
 
     internal fun previewMiniSwipe(next: Boolean): MusicTrack? = miniPlayerNeighbor(_state.value, playbackHistory, next)
 
+    internal override fun previewSwipeFrom(anchor: MusicTrack, next: Boolean): MusicTrack? =
+        if (_state.value.currentTrack?.id == anchor.id) previewMiniSwipe(next)
+        else rapidQueueNeighbor(_state.value, anchor, next)
+
+    /** 滑动封面松手切歌：先进入宿主视觉交接，等封面与可见歌词动画停稳后再真正换轨。 */
+    internal override fun requestSwipeTrack(track: MusicTrack, next: Boolean) {
+        if (_state.value.queue.none { it.id == track.id }) return
+        failureRecovery.reset()
+        rapidTrackSwitch.requestTrack(track, if (next) TrackTransitionDirection.NEXT else TrackTransitionDirection.PREVIOUS)
+    }
+
     internal fun commitMiniSwipe(track: MusicTrack, next: Boolean) {
         val snapshot = _state.value
         if (snapshot.queue.none { it.id == track.id }) return
@@ -731,7 +744,7 @@ class MusicPlaybackRuntime(private val application: Application) {
         )
     }
 
-    fun seekTo(fraction: Float) {
+    override fun seekTo(fraction: Float) {
         val current = _state.value.currentTrack ?: return
         seekToPosition((current.durationMs * fraction.coerceIn(0f, 1f)).toLong())
     }
@@ -751,7 +764,9 @@ class MusicPlaybackRuntime(private val application: Application) {
         playbackSession.save(_state.value, progress)
     }
 
-    internal fun seekToForTrack(trackId: String, fraction: Float, commitRevision: Long? = null): Boolean {
+    internal override fun autoMixHeldLyricPlan() = autoMixHeldLyricPlan(android.os.SystemClock.elapsedRealtime())
+
+    internal override fun seekToForTrack(trackId: String, fraction: Float, commitRevision: Long?): Boolean {
         if (commitRevision != null && seekPreview.progressCommit.value?.revision != commitRevision) return false
         if (_state.value.currentTrack?.id != trackId) return false
         seekTo(fraction)
@@ -835,7 +850,7 @@ class MusicPlaybackRuntime(private val application: Application) {
     }
 
     /** 打开音质菜单时调用，沿用进行中或已完成的查询，避免每次展开都从头探测。 */
-    fun ensureQualityOptions() {
+    override fun ensureQualityOptions() {
         _state.value.currentTrack?.let {
             qualityController.ensureOptions(it, PlaybackRequestKey(it.id, playbackRequestGeneration))
         }
@@ -870,7 +885,7 @@ class MusicPlaybackRuntime(private val application: Application) {
     }
 
     /** 手动切下一首的歌词预建目标：迷你条所示的下一首及其缓存／本地歌词；没有可用歌词时为 null。 */
-    internal suspend fun upcomingTrackWithCachedLyrics(): MusicTrack? {
+    internal override suspend fun upcomingTrackWithCachedLyrics(): MusicTrack? {
         val next = miniPlayerNeighbor(_state.value, playbackHistory, true) ?: return null
         if (next.lyrics.isNotEmpty()) return next
         val lyrics = try { playbackResolver.cachedOrLibraryLyrics(next) }

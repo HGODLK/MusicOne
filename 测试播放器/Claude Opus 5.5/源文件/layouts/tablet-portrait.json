@@ -1,0 +1,571 @@
+{
+ "contentColor": "@cover.onDark",
+ "baseColor": "@cover.dark",
+ "background": {
+  "type": "gradient",
+  "color": "@cover.average/19",
+  "endColor": "@cover.average/0"
+ },
+ "elements": [
+  {
+   "id": "sheet",
+   "type": "shape",
+   "x": 0.5,
+   "y": 0.78,
+   "dx": 0,
+   "dy": 0,
+   "anchor": "bottomCenter",
+   "width": 0.705,
+   "height": 0.387,
+   "shape": "rect",
+   "style": {
+    "color": "@cover.onDark",
+    "corner": 34
+   },
+   "states": {
+    "night": {
+     "style": {
+      "color": "@cover.onDark/9"
+     }
+    },
+    "lyrics": {
+     "x": 0.5,
+     "y": 0.024,
+     "dx": 0,
+     "dy": 0,
+     "anchor": "topCenter",
+     "width": 0.74,
+     "height": 0.756
+    },
+    "!lyrics+idle+playing+synced": {
+     "y": 1,
+     "dy": -76,
+     "height": 0.55
+    },
+    "idle+lyrics+playing+synced": {
+     "height": 0.905
+    }
+   }
+  },
+  {
+   "id": "lyrics",
+   "type": "lyrics",
+   "x": 0.13,
+   "y": 0.78,
+   "dx": 26,
+   "dy": -6,
+   "anchor": "bottomLeft",
+   "width": 0.65,
+   "height": 0.18,
+   "style": {
+    "fontSize": "$tabletLyric",
+    "fontWeight": 600,
+    "lineHeight": 1.42,
+    "spacing": 22,
+    "align": "left",
+    "translation": "$translation",
+    "position": 0.27,
+    "farBlur": false,
+    "activeScale": 1,
+    "color": "@cover.onLight"
+   },
+   "states": {
+    "night": {
+     "style": {
+      "color": "@cover.onDark"
+     }
+    },
+    "lyrics": {
+     "x": 0.13,
+     "y": 0.78,
+     "dx": 26,
+     "dy": -54,
+     "anchor": "bottomLeft",
+     "width": 0.65,
+     "height": 0.565,
+     "style": {
+      "position": 0.33
+     }
+    },
+    "!lyrics+idle+playing+synced": {
+     "y": 1,
+     "dy": -92,
+     "height": 0.33,
+     "style": {
+      "position": 0.155
+     }
+    },
+    "idle+lyrics+playing+synced": {
+     "y": 1,
+     "dy": -130,
+     "height": 0.72,
+     "style": {
+      "position": 0.259
+     }
+    }
+   }
+  },
+  {
+   "id": "pull",
+   "type": "shape",
+   "x": 0.5,
+   "y": 0.78,
+   "dx": 0,
+   "dy": 0,
+   "anchor": "bottomCenter",
+   "width": 0.705,
+   "height": 0.297,
+   "style": {
+    "color": "transparent"
+   },
+   "visibleWhen": "!@lyrics",
+   "tap": "on:lyrics",
+   "swipeLeft": "next",
+   "swipeRight": "previous",
+   "drag": {
+    "state": "lyrics",
+    "direction": "up"
+   },
+   "states": {
+    "!lyrics+idle+playing+synced": {
+     "y": 1,
+     "dy": -76,
+     "height": 0.45
+    }
+   }
+  },
+  {
+   "id": "title",
+   "type": "title",
+   "x": 0.13,
+   "y": 0.483,
+   "dx": 34,
+   "dy": 20,
+   "anchor": "topLeft",
+   "width": 0.47,
+   "heightDp": 46,
+   "style": {
+    "fontSize": 34,
+    "fontWeight": 700,
+    "align": "left",
+    "color": "@cover.onLight"
+   },
+   "animate": [
+    {
+     "when": "track",
+     "property": "opacity",
+     "from": 0.24,
+     "to": 1,
+     "duration": 260,
+     "delay": 0,
+     "curve": "easeOut"
+    },
+    {
+     "when": "track",
+     "property": "y",
+     "from": 5,
+     "to": 0,
+     "duration": 310,
+     "delay": 0,
+     "curve": "easeOut"
+    }
+   ],
+   "states": {
+    "night": {
+     "style": {
+      "color": "@cover.onDark"
+     }
+    },
+    "lyrics": {
+     "style": {
+      "fontSize": 26
+     },
+     "x": 0.13,
+     "y": 0.024,
+     "dx": 130,
+     "dy": 36,
+     "anchor": "topLeft",
+     "width": 0.33,
+     "heightDp": 35
+    }
+   }
+  },
+  {
+   "id": "artist",
+   "type": "artist",
+   "x": 0.13,
+   "y": 0.483,
+   "dx": 34,
+   "dy": 66,
+   "anchor": "topLeft",
+   "width": 0.47,
+   "heightDp": 27,
+   "style": {
+    "fontSize": 18,
+    "fontWeight": 400,
+    "align": "left",
+    "color": "@cover.onLight/73"
+   },
+   "animate": [
+    {
+     "when": "track",
+     "property": "opacity",
+     "from": 0.24,
+     "to": 1,
+     "duration": 260,
+     "delay": 26,
+     "curve": "easeOut"
+    },
+    {
+     "when": "track",
+     "property": "y",
+     "from": 5,
+     "to": 0,
+     "duration": 310,
+     "delay": 26,
+     "curve": "easeOut"
+    }
+   ],
+   "states": {
+    "night": {
+     "style": {
+      "color": "@cover.onDark/72"
+     }
+    },
+    "lyrics": {
+     "style": {
+      "fontSize": 16
+     },
+     "x": 0.13,
+     "y": 0.024,
+     "dx": 130,
+     "dy": 71,
+     "anchor": "topLeft",
+     "width": 0.33,
+     "heightDp": 24
+    }
+   }
+  },
+  {
+   "id": "menu",
+   "type": "menu",
+   "x": 0.87,
+   "y": 0.483,
+   "dx": -24,
+   "dy": 56.5,
+   "anchor": "centerRight",
+   "widthDp": 44,
+   "heightDp": 44,
+   "style": {
+    "iconSize": 27,
+    "color": "@cover.onLight/73"
+   },
+   "states": {
+    "night": {
+     "style": {
+      "color": "@cover.onDark/72"
+     }
+    },
+    "lyrics": {
+     "x": 0.87,
+     "y": 0.024,
+     "dx": -24,
+     "dy": 65.5,
+     "anchor": "centerRight",
+     "widthDp": 44,
+     "heightDp": 44
+    },
+    "idle+playing+synced": {
+     "opacity": 0
+    }
+   }
+  },
+  {
+   "id": "favorite",
+   "type": "favorite",
+   "x": 0.87,
+   "y": 0.483,
+   "dx": -68,
+   "dy": 56.5,
+   "anchor": "centerRight",
+   "widthDp": 44,
+   "heightDp": 44,
+   "style": {
+    "iconSize": 27,
+    "color": "@cover.onLight/73",
+    "activeColor": "@cover.accentOnLight"
+   },
+   "states": {
+    "night": {
+     "style": {
+      "color": "@cover.onDark/72",
+      "activeColor": "@cover.accentOnDark"
+     }
+    },
+    "lyrics": {
+     "x": 0.87,
+     "y": 0.024,
+     "dx": -68,
+     "dy": 65.5,
+     "anchor": "centerRight",
+     "widthDp": 44,
+     "heightDp": 44
+    },
+    "idle+playing+synced": {
+     "opacity": 0
+    }
+   }
+  },
+  {
+   "id": "lamp",
+   "type": "image",
+   "x": 0.87,
+   "y": 0.78,
+   "dx": -24,
+   "dy": -27,
+   "anchor": "centerRight",
+   "widthDp": 48,
+   "heightDp": 48,
+   "asset": "assets/lamp.png",
+   "fit": "contain",
+   "tap": "toggle:night",
+   "style": {
+    "tint": "@cover.onLight/73"
+   },
+   "states": {
+    "night": {
+     "style": {
+      "tint": "@cover.onDark/72"
+     },
+     "rotate": 180
+    },
+    "lyrics": {
+     "visible": true
+    },
+    "idle+lyrics+playing+synced": {
+     "y": 1,
+     "dy": -103
+    }
+   },
+   "visible": false
+  },
+  {
+   "id": "artwork",
+   "type": "artwork",
+   "x": 0.5,
+   "y": 0.024,
+   "dx": 0,
+   "dy": 0,
+   "anchor": "topCenter",
+   "width": 0.74,
+   "height": 0.459,
+   "tap": "toggle:lyrics",
+   "longPress": "quality",
+   "drag": {
+    "state": "lyrics",
+    "direction": "up"
+   },
+   "style": {
+    "corner": 34,
+    "border": 1,
+    "borderColor": "#1AFFFFFF",
+    "shadow": 14,
+    "shadowY": 5,
+    "shadowColor": "#46000000",
+    "swipe": true,
+    "transition": "slide",
+    "neighborGap": 24,
+    "neighborOpacity": 0
+   },
+   "states": {
+    "paused": {
+     "scale": 0.978
+    },
+    "lyrics": {
+     "style": {
+      "corner": 15,
+      "shadow": 0,
+      "shadowY": 0,
+      "swipe": false,
+      "transition": "fade"
+     },
+     "x": 0.13,
+     "y": 0.024,
+     "dx": 34,
+     "dy": 26,
+     "anchor": "topLeft",
+     "widthDp": 80,
+     "heightDp": 80
+    },
+    "lyrics+paused": {
+     "scale": 1
+    }
+   }
+  },
+  {
+   "id": "progress",
+   "type": "progress",
+   "x": 0.5,
+   "y": 0.813,
+   "dx": 0,
+   "dy": 0,
+   "anchor": "center",
+   "width": 0.74,
+   "heightDp": 30,
+   "style": {
+    "thickness": 5,
+    "color": "@cover.accentOnDark",
+    "trackColor": "@cover.onDark/21"
+   },
+   "states": {
+    "idle+playing+synced": {
+     "y": 1,
+     "dy": -38
+    }
+   }
+  },
+  {
+   "id": "time",
+   "type": "time",
+   "x": 0.5,
+   "y": 0.813,
+   "dx": 0,
+   "dy": 24,
+   "anchor": "center",
+   "width": 0.74,
+   "heightDp": 21,
+   "style": {
+    "fontSize": 14,
+    "color": "@cover.onDark/74"
+   },
+   "states": {
+    "seeking": {
+     "visible": true
+    }
+   },
+   "visible": false
+  },
+  {
+   "id": "quality",
+   "type": "quality",
+   "x": 0.5,
+   "y": 0.813,
+   "dx": 0,
+   "dy": 24,
+   "anchor": "center",
+   "widthDp": 72,
+   "heightDp": 36,
+   "style": {
+    "fontSize": 13,
+    "fontWeight": 500,
+    "color": "@cover.onDark/74"
+   },
+   "states": {
+    "idle+playing+synced": {
+     "opacity": 0
+    }
+   }
+  },
+  {
+   "id": "playMode",
+   "type": "playMode",
+   "x": 0.13,
+   "y": 0.92,
+   "dx": 13,
+   "dy": 0,
+   "anchor": "center",
+   "widthDp": 52,
+   "heightDp": 52,
+   "style": {
+    "iconSize": 27,
+    "color": "@cover.onDark/74"
+   },
+   "states": {
+    "idle+playing+synced": {
+     "y": 1,
+     "dy": 120
+    }
+   }
+  },
+  {
+   "id": "previous",
+   "type": "previous",
+   "x": 0.5,
+   "y": 0.92,
+   "dx": -112,
+   "dy": 0,
+   "anchor": "center",
+   "widthDp": 60,
+   "heightDp": 60,
+   "style": {
+    "iconSize": 39,
+    "color": "@cover.onDark"
+   },
+   "states": {
+    "idle+playing+synced": {
+     "y": 1,
+     "dy": 120
+    }
+   }
+  },
+  {
+   "id": "playPause",
+   "type": "playPause",
+   "x": 0.5,
+   "y": 0.92,
+   "dx": 0,
+   "dy": 0,
+   "anchor": "center",
+   "widthDp": 86,
+   "heightDp": 86,
+   "states": {
+    "idle+playing+synced": {
+     "y": 1,
+     "dy": 120
+    }
+   }
+  },
+  {
+   "id": "next",
+   "type": "next",
+   "x": 0.5,
+   "y": 0.92,
+   "dx": 112,
+   "dy": 0,
+   "anchor": "center",
+   "widthDp": 60,
+   "heightDp": 60,
+   "style": {
+    "iconSize": 39,
+    "color": "@cover.onDark"
+   },
+   "states": {
+    "idle+playing+synced": {
+     "y": 1,
+     "dy": 120
+    }
+   }
+  },
+  {
+   "id": "queue",
+   "type": "queue",
+   "x": 0.87,
+   "y": 0.92,
+   "dx": -13,
+   "dy": 0,
+   "anchor": "center",
+   "widthDp": 52,
+   "heightDp": 52,
+   "style": {
+    "iconSize": 27,
+    "color": "@cover.onDark/74"
+   },
+   "states": {
+    "idle+playing+synced": {
+     "y": 1,
+     "dy": 120
+    }
+   }
+  }
+ ]
+}

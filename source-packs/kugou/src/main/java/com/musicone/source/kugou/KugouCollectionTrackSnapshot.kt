@@ -28,7 +28,8 @@ internal class KugouCollectionTrackSnapshot(
     fun favoriteTrackIds(check: () -> Unit = {}): Set<String> = buildSet {
         rows.forEach { encoded ->
             check()
-            JSONObject(encoded).kugouFavoriteHash()?.let { add("kugou-" + it.lowercase()) }
+            // 保持与 toKugouTrack 生成的 track.id 相同大小写，避免播放页区分大小写比对时红心不亮。
+            JSONObject(encoded).kugouFavoriteHash()?.let { add("kugou-$it") }
         }
     }
 

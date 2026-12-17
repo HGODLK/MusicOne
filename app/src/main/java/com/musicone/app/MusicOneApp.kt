@@ -190,6 +190,7 @@ private fun MusicOneContent(viewModel: MusicPlaybackRuntime) {
         LocalPlayerBackdropBounds provides backdropBounds,
         LocalPrimaryPageHeaderState provides primaryHeaderState,
         LocalSourceBackdropVisual provides sourceVisual.takeIf { globalSourceBackground },
+        com.musicone.LocalAlbumCollectionControls provides com.musicone.AlbumCollectionControls(mainLibraryState, mainLibraryViewModel::toggleCollected),
         LocalMusicFavorites provides libraryFavoriteActions(MusicFavoriteActions(
             favoriteState,
             favoriteViewModel::toggle,
@@ -442,6 +443,7 @@ private fun MusicOneContent(viewModel: MusicPlaybackRuntime) {
                     settingsMotion,
                     rootColor = if (immersiveSourceSurface) Color.Transparent else Color.Unspecified,
                     rootDarkIcons = sourceVisual?.useDarkForeground.takeIf { immersiveSourceSurface },
+                    playerDarkIcons = sourcePlayer?.darkContent == true,
                 )
                 PlayerMotionHost(playerMotion, viewModel, playerControlHandoff, playerRetention, homeLaunch.covering,
                     playerTransitionBackdrop(overlaySceneActive, backdropLayer, backdropBounds,

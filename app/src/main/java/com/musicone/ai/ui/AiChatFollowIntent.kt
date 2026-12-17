@@ -11,6 +11,7 @@ internal class AiChatFollowIntent {
     private var towardBottom = false
 
     fun readEarlier() { following = false; towardBottom = false }
+    fun resumeFollow() { following = true; towardBottom = true }
     fun userScroll(deltaY: Float) {
         if (deltaY == 0f) return
         towardBottom = deltaY < 0f

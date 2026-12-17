@@ -4,7 +4,7 @@ import androidx.compose.runtime.Composable
 import com.musicone.source.sdk.*
 
 // 每次请求前后校验租约，实例移除时取消子任务，防止旧结果回写宿主。
-internal class SourceGuardedEntry(private val original: SourceEntry, private val operations: SourceOperationLease) : SourceEntry by original, SourceSupplementalPageProviderAccess, SourcePlayerUiProviderAccess, SourceMembershipProvider {
+internal class SourceGuardedEntry(private val original: SourceEntry, private val operations: SourceOperationLease) : SourceEntry by original, SourceSupplementalPageProviderAccess, SourceMembershipProvider {
     override val membershipDetector: SourceMembershipDetector?
         get() = operations.read { original.membershipDetectorOrNull()?.let { detector ->
             val checkOwner = operations.deferredCheck()
@@ -13,7 +13,6 @@ internal class SourceGuardedEntry(private val original: SourceEntry, private val
                 override suspend fun detectMembership() = operations.call { checkOwner(); detector.detectMembership() }
             }
         } }
-    override val playerUiProvider by lazy { original.playerUiProviderOrNull()?.let { guardSourcePlayerUi(it, original.descriptor.id, operations) } }
     override val supplementalPageProvider by lazy { original.supplementalPageProviderOrNull()?.let { guardSupplementalPages(it, original.descriptor.id, operations) } }
     override val visuals by lazy { original.visuals?.let { service -> object : SourceVisuals {
         override val supportsCustomBackground get() = operations.read { service.supportsCustomBackground }

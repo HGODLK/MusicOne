@@ -18,10 +18,10 @@ class AiProviderProtocolTest {
         assertNull(AiProviderProtocol.contextTokens("unknown", null))
     }
 
-    @Test fun modelRefreshPreservesSelectionAndExcludesAudio() {
-        val response = JSONObject("""{"data":[{"id":"mimo-new-pro"},{"id":"mimo-v9-asr"},{"id":"mimo-v9-tts-voiceclone"},{"id":"future-text","context_window":262144}]}""")
+    @Test fun modelRefreshPreservesAllNonBlankModelsAndSelection() {
+        val response = JSONObject("""{"data":[{"id":" "},{"id":"mimo-new-pro"},{"id":"mimo-v9-asr"},{"id":"mimo-v9-tts-voiceclone","output_modalities":["audio"]},{"id":"text-embedding-3"},{"id":"future-text","context_window":262144}]}""")
         val result = AiProviderProtocol.models(response, "future-text")
-        assertEquals(listOf("mimo-new-pro", "future-text"), result.models.map { it.id })
+        assertEquals(listOf("mimo-new-pro", "mimo-v9-asr", "mimo-v9-tts-voiceclone", "text-embedding-3", "future-text"), result.models.map { it.id })
         assertEquals("future-text", result.selectedModelId)
         assertNull(result.models.first().contextTokens)
         assertEquals(262144, result.models.last().contextTokens)
@@ -39,6 +39,8 @@ class AiProviderProtocolTest {
         assertEquals(AiFailureKind.RATE_LIMIT, AiProviderProtocol.failure(429, null).kind)
         assertEquals(AiFailureKind.BALANCE, AiProviderProtocol.failure(402, null).kind)
         assertEquals(AiFailureKind.BALANCE, AiProviderProtocol.failure(429, JSONObject("""{"error":{"code":"insufficient_quota"}}""")).kind)
+        assertEquals(AiFailureKind.PAYLOAD_TOO_LARGE, AiProviderProtocol.failure(413, null).kind)
+        assertEquals(AiFailureKind.UNSUPPORTED_IMAGES, AiProviderProtocol.failure(400, JSONObject("""{"error":{"message":"This model does not support image_url input"}}""")).kind)
     }
 
     @Test fun streamAssemblesParallelToolsAndPreservesReasoningAndUsage() {

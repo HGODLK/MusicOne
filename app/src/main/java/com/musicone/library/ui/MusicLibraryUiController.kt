@@ -173,3 +173,5 @@ internal class MusicLibraryUiController(val context: Context, private val scope:
 }
 
 internal val LocalMusicLibraryUi = staticCompositionLocalOf<MusicLibraryUiController> { error("音乐库宿主尚未挂载") }
+/** 供离屏预览等不挂载音乐库宿主的场景安全读取。 */
+internal val LocalMusicLibraryUiOrNull = staticCompositionLocalOf<MusicLibraryUiController?> { null }

@@ -18,7 +18,8 @@ internal object AiContextBudget {
         return (ascii + 3) / 4 + other
     }
 
-    fun size(messages: JSONArray, tools: JSONArray): Int = estimate(messages.toString()) + estimate(tools.toString()) + messages.length() * 4
+    fun size(messages: JSONArray, tools: JSONArray): Int = estimate(messages.toString()) + estimate(tools.toString()) + messages.length() * 4 +
+        aiImageCount(messages) * AI_IMAGE_TOKENS
 
     fun predicted(checkpoint: JSONObject, configuration: AiConfiguration, estimate: Int): Long {
         val sample = checkpoint.optJSONObject("contextTokenSample") ?: return estimate.toLong()

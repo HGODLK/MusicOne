@@ -1,7 +1,6 @@
 package com.musicone
 
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.basicMarquee
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -121,7 +120,7 @@ internal fun FlyingPlayerControls(motion: PageMotion, track: MusicTrack, playing
                             .copy(fontSize = subtitleSize.sp, textDirection = contentTextDirection(artistText)),
                         color = playerInk, maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.then(if (target) Modifier.basicMarquee(iterations = 0) else Modifier)
+                        modifier = Modifier.then(if (target) Modifier.softMarquee(false) else Modifier)
                             .playerFlightTint(secondary, playerSecondary, motion))
                 }
             }

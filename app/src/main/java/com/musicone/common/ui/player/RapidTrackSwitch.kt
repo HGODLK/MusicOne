@@ -14,6 +14,8 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 internal const val RAPID_TRACK_SETTLE_DELAY_MS = 400L
+/** 视觉切歌动画收束兜底上限，防止异常取消导致切歌无法提交。 */
+private const val RAPID_VISUAL_SETTLE_TIMEOUT_MS = 1_200L
 
 internal enum class RapidTrackSwitchPhase { SINGLE, BROWSING, SETTLING }
 
@@ -44,11 +46,15 @@ internal class RapidTrackSwitch(
     private var token = 0L
     private var lastDirectInputMs: Long? = null
     private val lyricSettlements = MutableStateFlow<Map<Any, Long?>>(emptyMap())
+    private val visualSettlements = MutableStateFlow<Map<Any, Long?>>(emptyMap())
     private val presentationActive = MutableStateFlow(true)
 
     fun setPresentationActive(active: Boolean) {
         presentationActive.value = active
-        if (!active) lyricSettlements.value = emptyMap()
+        if (!active) {
+            lyricSettlements.value = emptyMap()
+            visualSettlements.value = emptyMap()
+        }
     }
 
     fun attachLyrics(owner: Any) {
@@ -64,15 +70,30 @@ internal class RapidTrackSwitch(
         lyricSettlements.update { if (owner in it) it + (owner to requestToken) else it }
     }
 
+    /** 登记参与切歌动画的视觉组件（如自定义播放器滑页封面），收束后才真正切音轨。 */
+    fun attachVisual(owner: Any) {
+        if (presentationActive.value) visualSettlements.update { it + (owner to null) }
+    }
+
+    fun detachVisual(owner: Any) {
+        visualSettlements.update { it - owner }
+    }
+
+    fun visualSettled(owner: Any, requestToken: Long) {
+        if (mutablePresentation.value?.token != requestToken) return
+        visualSettlements.update { if (owner in it) it + (owner to requestToken) else it }
+    }
+
     fun request(next: Boolean) {
         val previous = mutablePresentation.value
         val inputMs = nowMs()
         RapidSwitchDiagnostics.note {
             "点击${if (next) "下一首" else "上一首"}：阶段 ${previous?.phase ?: "无"}，距上次直切 ${lastDirectInputMs?.let { "${inputMs - it}ms" } ?: "无记录"}，" +
-                "歌词等待方 ${lyricSettlements.value.size}，前台 ${presentationActive.value}"
+                "歌词等待方 ${lyricSettlements.value.size}，视觉等待方 ${visualSettlements.value.size}，前台 ${presentationActive.value}"
         }
-        if (previous == null && waitForSingleLyrics() && lyricSettlements.value.isNotEmpty()) {
-            RapidSwitchDiagnostics.note { "首击走单次交接（等歌词收束）" }
+        val waitSingle = waitForSingleLyrics() && lyricSettlements.value.isNotEmpty() || visualSettlements.value.isNotEmpty()
+        if (previous == null && waitSingle) {
+            RapidSwitchDiagnostics.note { "首击走单次交接（等动画收束）" }
             val target = neighbor(null, next, true) ?: return
             preview(target, if (next) TrackTransitionDirection.NEXT else TrackTransitionDirection.PREVIOUS, false)
             return
@@ -93,6 +114,18 @@ internal class RapidTrackSwitch(
         RapidSwitchDiagnostics.note { "进入/继续浏览 → ${target.id}（有歌词 ${target.lyrics.isNotEmpty()}）" }
         val direction = if (next) TrackTransitionDirection.NEXT else TrackTransitionDirection.PREVIOUS
         preview(target, direction, true)
+    }
+
+    /** 滑动封面松手后按指定曲目发起视觉交接，等封面与可见歌词动画全部停稳后再真正切歌。 */
+    fun requestTrack(target: MusicTrack, direction: TrackTransitionDirection) {
+        val previous = mutablePresentation.value
+        val hasWaiters = lyricSettlements.value.isNotEmpty() || visualSettlements.value.isNotEmpty()
+        if (!presentationActive.value || !hasWaiters) {
+            cancel()
+            commit(target, direction)
+            return
+        }
+        preview(target, direction, continuous = previous != null)
     }
 
     /** 自然切歌沿用已选出的目标，不能重新抽取随机队列或消费播放历史。 */
@@ -146,9 +179,20 @@ internal class RapidTrackSwitch(
             val final = mutablePresentation.value?.takeIf { it.token == requestToken } ?: return@launch
             val settled = final.copy(phase = RapidTrackSwitchPhase.SETTLING)
             mutablePresentation.value = settled
-            RapidSwitchDiagnostics.note { "开始收束 ${settled.track.id}，等待歌词方 ${lyricSettlements.value.size}" }
-            // 没有可见歌词页时无需等待；退出、切后台会注销等待方，不用超时猜动画时长。
-            lyricSettlements.first { owners -> owners.values.all { it == requestToken } }
+            RapidSwitchDiagnostics.note {
+                "开始收束 ${settled.track.id}，等待歌词方 ${lyricSettlements.value.size}，视觉方 ${visualSettlements.value.size}"
+            }
+            // 没有可见歌词页和视觉等待方时无需等待；掉帧漏回调时按上限超时放行，防止永久卡死在 SETTLING。
+            if (lyricSettlements.value.isNotEmpty()) {
+                withTimeoutOrNull(RAPID_VISUAL_SETTLE_TIMEOUT_MS) {
+                    lyricSettlements.first { owners -> owners.values.all { it == requestToken } }
+                }
+            }
+            if (visualSettlements.value.isNotEmpty()) {
+                withTimeoutOrNull(RAPID_VISUAL_SETTLE_TIMEOUT_MS) {
+                    visualSettlements.first { owners -> owners.values.all { it == requestToken } }
+                }
+            }
             if (mutablePresentation.value?.token != requestToken) return@launch
             RapidSwitchDiagnostics.note { "收束完成，提交 ${settled.track.id}" }
             commit(settled.track, settled.direction)

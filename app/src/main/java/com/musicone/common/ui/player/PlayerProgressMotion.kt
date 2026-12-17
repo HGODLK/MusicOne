@@ -22,15 +22,23 @@ internal class PlayerProgressMotionState(initialValue: Float) {
     private val progress = Animatable(initialValue.coerceIn(0f, 1f))
     var seekRevision by mutableLongStateOf(0L)
         private set
+    /** 占用或释放进度期间递增，让同步协程在占用结束后重新评估是否跟随播放位置。 */
+    var stateRevision by mutableLongStateOf(0L)
+        private set
     private var pendingSeek: Pair<Long, Float>? = null
+    /** 跳转落点占位：缓冲期旧进度回传时先停在目标位置，不让进度条倒退。 */
+    private var holdSeek: Float? = null
+    private var holdRevision = 0L
     private var resetJob: Job? = null
     private var interactionAnimations = 0
     val interacting: Boolean get() = interactionAnimations > 0 || resetJob?.isActive == true
     val value: Float get() = progress.value
+    val holding: Boolean get() = holdSeek != null
 
     internal suspend fun snapTo(value: Float) {
         cancelReset()
         pendingSeek = null
+        holdSeek = null
         progress.snapTo(value.coerceIn(0f, 1f))
     }
 
@@ -38,24 +46,58 @@ internal class PlayerProgressMotionState(initialValue: Float) {
         cancelReset()
         val revision = ++seekRevision
         pendingSeek = revision to value.coerceIn(0f, 1f)
+        holdSeek = null
+        holdRevision++
         return revision
     }
 
     internal fun hasPendingSeek(): Boolean = pendingSeek != null
 
-    internal suspend fun animateSeek(revision: Long) {
-        val target = pendingSeek?.takeIf { it.first == revision }?.second ?: return
+    /** 占住跳转落点；返回的凭据用于只释放自己那次占位。 */
+    internal fun holdAt(value: Float): Long {
+        holdSeek = value.coerceIn(0f, 1f)
+        holdRevision++
+        return holdRevision
+    }
+
+    internal fun releaseHold(revision: Long) {
+        if (holdRevision != revision || holdSeek == null) return
+        holdSeek = null
+        stateRevision++
+    }
+
+    internal fun clearHold() {
+        if (holdSeek == null) return
+        holdSeek = null
+        holdRevision++
+    }
+
+    /** 放弃当前跳转（新拖动、切歌或 seek 失败时调用），后续同步重新跟随真实进度。 */
+    internal fun abandonSeek() {
+        cancelReset()
+        pendingSeek = null
+        holdSeek = null
+        holdRevision++
+        stateRevision++
+    }
+
+    internal suspend fun animateSeek(revision: Long, durationMs: Int = 240): Boolean {
+        val target = pendingSeek?.takeIf { it.first == revision }?.second ?: return false
         interactionAnimations++
+        var completed = false
         try {
-            progress.animateTo(target, musicMotion(240))
+            progress.animateTo(target, musicMotion(durationMs))
+            completed = pendingSeek?.first == revision
         } finally {
             interactionAnimations--
             if (pendingSeek?.first == revision) pendingSeek = null
         }
+        return completed
     }
 
     internal fun requestReset(scope: CoroutineScope) {
         cancelReset()
+        clearHold()
         resetJob = scope.launch { progress.animateTo(0f, musicMotion(220)) }
     }
 
@@ -66,6 +108,7 @@ internal class PlayerProgressMotionState(initialValue: Float) {
     internal fun requestHandoff(scope: CoroutineScope, value: Float) {
         cancelReset()
         pendingSeek = null
+        clearHold()
         resetJob = scope.launch { progress.animateTo(value.coerceIn(0f, 1f), musicMotion(AUTOMIX_HANDOFF_MS)) }
     }
 
@@ -118,14 +161,17 @@ internal fun rememberPlayerProgressMotion(
         motion.animateSeek(revision)
     }
 
-    LaunchedEffect(trackId, positionMs, durationMs, advancing, switching, active, motion.seekRevision) {
+    LaunchedEffect(trackId, positionMs, durationMs, advancing, switching, active, motion.seekRevision, motion.stateRevision) {
         val previousTrackId = handoff.currentTrackId
         val action = handoff.update(trackId, switching, active)
+        if (previousTrackId != trackId || action == PlayerProgressHandoffAction.RESET) motion.clearHold()
         if (action == PlayerProgressHandoffAction.SYNC) {
             // 常驻页恢复时直接对齐当前进度，不能把隐藏期间的换曲补播成归零动画。
             motion.snapTo(authoritative)
             if (!active) return@LaunchedEffect
         }
+        // 跳转动画刚结束或拖动松手后先占住落点，缓冲期回传的旧位置不把进度条拉回去。
+        if (motion.holding) return@LaunchedEffect
         if (motion.hasPendingSeek() || newLyricSeek) return@LaunchedEffect
         if (action == PlayerProgressHandoffAction.RESET) {
             // 自然过渡交接：下一首从中间切入，进度条平滑接到它的真实位置，不播放归零。
@@ -162,7 +208,7 @@ internal fun rememberPlayerProgressMotion(
 internal fun playerProgressFraction(positionMs: Long, durationMs: Long): Float =
     (positionMs.coerceAtLeast(0L).toFloat() / durationMs.coerceAtLeast(1L)).coerceIn(0f, 1f)
 
-private const val PROGRESS_SAMPLE_MS = 1_000L
+internal const val PROGRESS_SAMPLE_MS = 1_000L
 private const val PROGRESS_DISCONTINUITY_MS = 2_000f
 /** 交接动画时长：比跳转（240ms）稍长，读作“接过去”而不是“跳过去”。 */
 private const val AUTOMIX_HANDOFF_MS = 480

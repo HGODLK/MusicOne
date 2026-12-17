@@ -1,0 +1,76 @@
+{
+ "format": "musicone-player",
+ "schemaVersion": 1,
+ "id": "qwen4max.darkroom-ii",
+ "name": "Qwen 4 Max",
+ "author": "Qwen 4 Max",
+ "version": "1",
+ "description": "左对齐的歌词页，干净留白。",
+ "states": [
+  {
+   "key": "lyrics",
+   "default": false,
+   "remember": true
+  }
+ ],
+ "settings": [
+  {
+   "key": "showTranslation",
+   "label": "显示翻译",
+   "type": "switch",
+   "default": true
+  },
+  {
+   "key": "lyricSpacing",
+   "label": "歌词句间距",
+   "type": "slider",
+   "min": 8,
+   "max": 48,
+   "default": 26
+  },
+  {
+   "key": "lyricLineHeight",
+   "label": "歌词行高",
+   "type": "slider",
+   "min": 1.15,
+   "max": 2,
+   "default": 1.4
+  },
+  {
+   "key": "lyricFocus",
+   "label": "当前句停留位置",
+   "type": "slider",
+   "min": 0.2,
+   "max": 0.6,
+   "default": 0.38
+  },
+  {
+   "key": "coverCorner",
+   "label": "封面圆角",
+   "type": "slider",
+   "min": 0,
+   "max": 24,
+   "default": 8
+  },
+  {
+   "key": "progressThickness",
+   "label": "进度条粗细",
+   "type": "slider",
+   "min": 1,
+   "max": 6,
+   "default": 2
+  },
+  {
+   "key": "showTime",
+   "label": "显示时间",
+   "type": "switch",
+   "default": true
+  }
+ ],
+ "layouts": {
+  "phonePortrait": "layouts/phone-portrait.json",
+  "phoneLandscape": "layouts/phone-landscape.json",
+  "tabletPortrait": "layouts/tablet-portrait.json",
+  "tabletLandscape": "layouts/tablet-landscape.json"
+ }
+}

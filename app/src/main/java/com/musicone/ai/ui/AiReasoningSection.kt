@@ -21,8 +21,10 @@ internal fun AiReasoningSection(reasoning: String, thinking: Boolean, messageId:
         AnimatedVisibility(expanded,
             enter = expandVertically(musicMotion(280)) + fadeIn(musicMotion(220)),
             exit = shrinkVertically(musicMotion(240)) + fadeOut(musicMotion(180))) {
+            val scroll = rememberScrollState()
+            val follow = rememberAiScrollAutoFollow(scroll, active = thinking)
             Column(Modifier.fillMaxWidth().heightIn(max = maximumHeight)
-                .verticalScroll(rememberScrollState()).padding(start = 12.dp)) {
+                .then(follow).verticalScroll(scroll).padding(start = 12.dp)) {
                 AiMarkdown(reasoning, small = true, streaming = thinking)
             }
         }

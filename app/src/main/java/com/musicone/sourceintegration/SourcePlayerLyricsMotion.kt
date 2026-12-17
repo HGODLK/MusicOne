@@ -1,4 +1,5 @@
 package com.musicone.sourceintegration
+import com.musicone.playerpage.*
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -11,8 +12,6 @@ import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import com.musicone.*
-import com.musicone.source.sdk.SourcePlayerLyricsMotion
-import com.musicone.source.sdk.SourcePlayerLyricsStyle
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 
@@ -28,7 +27,7 @@ internal class SourcePlayerLyricsController(scope: CoroutineScope) {
     // 关闭时新建，列表在隐藏态完成重新对齐后兑现；打开期间为空。
     var exitAlignment by mutableStateOf<CompletableDeferred<Unit>?>(CompletableDeferred())
         private set
-    var style by mutableStateOf(SourcePlayerLyricsStyle.STACKED)
+    var style by mutableStateOf(PlayerLyricsStyle.STACKED)
     private var travelPx by mutableFloatStateOf(1f)
     private var panels by mutableIntStateOf(0)
     private var displacement: PlayerGestureDisplacement? = null
@@ -39,6 +38,12 @@ internal class SourcePlayerLyricsController(scope: CoroutineScope) {
     val panelAttached get() = panels > 0
     val moving get() = motion.dragging || motion.lyricsProgress.let { it > 0f && it < 1f } ||
         motion.headerProgress.let { it > 0f && it < 1f }
+    /** 包页面实际使用的歌词窗口位移；横屏/双栏走单条歌词进度，竖屏走经典空间补偿路径。 */
+    val windowOffsetPx get() = windowOffset()
+    /** 与 [windowOffsetPx] 配套的窗口速度，供边界与绘制读取。 */
+    val windowVelocityPxPerSecond get() = windowVelocity()
+    /** 当前形态实际生效的入场空间进度；横屏/双栏直接取歌词进度。 */
+    val entranceProgress get() = if (style == PlayerLyricsStyle.SIDE) motion.lyricsProgress else motion.entranceProgress
 
     fun request(open: Boolean) {
         if (requested == open) return
@@ -83,33 +88,32 @@ internal class SourcePlayerLyricsController(scope: CoroutineScope) {
 
     /** 宿主侧驱动：包页面未挂载面板时也能按 setOpened 推进页眉进度，但不等待不存在的列表对齐。 */
     @Composable
-    fun Drive(track: MusicTrack?, loadState: LyricLoadState) {
-        val directOpening = loadState == LyricLoadState.LOADING && track?.lyrics.isNullOrEmpty()
+    fun Drive(directOpening: Boolean) {
         LaunchedEffect(requested, exitAlignment, motion.gestureRevision, style, panelAttached) {
             if (motion.dragging || motion.settlingGesture(requested)) return@LaunchedEffect
-            if (style == SourcePlayerLyricsStyle.SIDE) motion.moveLandscape(requested, travelPx)
+            if (style == PlayerLyricsStyle.SIDE) motion.moveLandscape(requested, travelPx)
             else motion.moveTo(requested, exitAlignment.takeIf { panelAttached },
                 prepareOpening = panelAttached && !directOpening)
         }
     }
 
-    private fun windowOffset(): Float = if (style == SourcePlayerLyricsStyle.SIDE)
+    private fun windowOffset(): Float = if (style == PlayerLyricsStyle.SIDE)
         (1f - motion.lyricsProgress) * travelPx else motion.windowOffsetPx
 
-    private fun windowVelocity(): Float = if (style == SourcePlayerLyricsStyle.SIDE)
+    private fun windowVelocity(): Float = if (style == PlayerLyricsStyle.SIDE)
         -motion.visibleLyricsVelocity * travelPx else motion.windowVelocityPxPerSecond
 
     /** 运行在包页面的组合中：包页面根即页面坐标，行程按区域顶端到页面底边计算，关闭端点完全在页面外。 */
     @Composable
-    fun Panel(style: SourcePlayerLyricsStyle, modifier: Modifier, track: MusicTrack, loadState: LyricLoadState,
-        playback: MusicPlaybackRuntime, interactive: Boolean, direction: TrackTransitionDirection) {
+    fun Panel(style: PlayerLyricsStyle, modifier: Modifier, track: MusicTrack, loadState: LyricLoadState,
+        playback: PlayerPlayback, interactive: Boolean, direction: TrackTransitionDirection, localWindow: Boolean = false) {
         SideEffect { this.style = style }
         DisposableEffect(this) {
             panels++
             onDispose { panels-- }
         }
         val density = LocalDensity.current
-        val stacked = style == SourcePlayerLyricsStyle.STACKED
+        val stacked = style == PlayerLyricsStyle.STACKED
         val recorder = remember(density) {
             LyricSpatialLayoutRecorder(motion.spatialTravel, density, PlayerLayoutMode.COMPACT_SINGLE)
         }
@@ -122,11 +126,12 @@ internal class SourcePlayerLyricsController(scope: CoroutineScope) {
         Box(modifier.onGloballyPositioned {
             val pageHeight = it.findRootCoordinates().size.height.toFloat()
             val top = it.positionInRoot().y
-            val travel = (pageHeight - top).coerceAtLeast(1f)
+            // 数据播放器以自己的裁剪窗口为界，不能拿横屏旋转前的物理高度算行程。
+            val travel = (if (localWindow) it.size.height.toFloat() else pageHeight - top).coerceAtLeast(1f)
             motion.dragTravelPx = travel
             travelPx = travel
             // 区域下方通常是包的控件；歌词前两行软停在控件上沿。
-            motion.controlsSpacePx = (pageHeight - top - it.size.height).coerceAtLeast(0f)
+            motion.controlsSpacePx = if (localWindow) 0f else (pageHeight - top - it.size.height).coerceAtLeast(0f)
         }) {
             Box(Modifier.fillMaxSize().graphicsLayer {
                 translationY = windowOffset()
@@ -155,29 +160,6 @@ internal class SourcePlayerLyricsController(scope: CoroutineScope) {
                         onWindowLayout = if (stacked) recorder::record else null)
                 }
             }
-        }
-    }
-}
-
-/** 对包暴露的歌词开合对象：读取进度不做交互校验，发起开合与起手须在页面可操作时调用；check 为 false 表示页面实例已失效，静默忽略。 */
-internal fun SourcePlayerLyricsController.sdkMotion(check: (Boolean) -> Boolean, blocked: () -> Boolean,
-    density: () -> Float, panel: @Composable (SourcePlayerLyricsStyle, Modifier) -> Unit): SourcePlayerLyricsMotion {
-    val controller = this
-    return object : SourcePlayerLyricsMotion {
-        override val opened get() = controller.requested
-        override val lyricsProgress get() = motion.lyricsProgress
-        override val headerProgress get() = motion.headerProgress
-        override val dragging get() = motion.dragging
-        override fun setOpened(opened: Boolean) { if (check(true)) request(opened) }
-        override fun dragStart(): Boolean = check(true) && !blocked() && controller.dragStart()
-        override fun drag(deltaPx: Float) { if (check(false)) controller.drag(deltaPx) }
-        override fun dragEnd(velocityPxPerSecond: Float) {
-            if (check(false)) controller.dragEnd(velocityPxPerSecond, density()) else controller.dragCancel()
-        }
-        override fun dragCancel() { check(false); controller.dragCancel() }
-        @Composable override fun LyricsPanel(style: SourcePlayerLyricsStyle, modifier: Modifier) {
-            check(false)
-            panel(style, modifier)
         }
     }
 }

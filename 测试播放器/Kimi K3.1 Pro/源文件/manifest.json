@@ -1,0 +1,65 @@
+{
+ "format": "musicone-player",
+ "schemaVersion": 1,
+ "id": "liubai.kimi-k3.1-pro.v3",
+ "name": "Kimi K3.1 Pro",
+ "author": "Kimi K3.1 Pro",
+ "version": "1",
+ "description": "唱片封面，安静留白。",
+ "states": [
+  {
+   "key": "lyrics",
+   "default": false,
+   "remember": true
+  }
+ ],
+ "settings": [
+  {
+   "key": "showTranslation",
+   "label": "显示歌词翻译",
+   "type": "switch",
+   "default": true
+  },
+  {
+   "key": "lyricSize",
+   "label": "手机歌词字号",
+   "type": "slider",
+   "min": 21,
+   "max": 30,
+   "default": 25
+  },
+  {
+   "key": "tabletLyricSize",
+   "label": "平板歌词字号",
+   "type": "slider",
+   "min": 26,
+   "max": 46,
+   "default": 34
+  },
+  {
+   "key": "lyricSpacing",
+   "label": "歌词句间距",
+   "type": "slider",
+   "min": 14,
+   "max": 30,
+   "default": 22
+  },
+  {
+   "key": "customBackground",
+   "label": "自定义背景图片",
+   "type": "image"
+  },
+  {
+   "key": "useCustomBackground",
+   "label": "使用自定义背景",
+   "type": "switch",
+   "default": false
+  }
+ ],
+ "layouts": {
+  "phonePortrait": "layouts/phone-portrait.json",
+  "phoneLandscape": "layouts/phone-landscape.json",
+  "tabletPortrait": "layouts/tablet-portrait.json",
+  "tabletLandscape": "layouts/tablet-landscape.json"
+ }
+}

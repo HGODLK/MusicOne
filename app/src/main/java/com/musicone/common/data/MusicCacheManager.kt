@@ -49,7 +49,7 @@ internal class MusicCacheManager private constructor(private val context: Contex
     private val operationMutex = Mutex()
     private val previewRevision = MutableStateFlow(0L)
     private val previews = CachePlaylistPreviews(directory, offline, mutable, { owners }) { previewRevision.update { it + 1 } }
-    private val writers: MutableSet<CacheWriter> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+    private val writers: MutableSet<CacheWriter> = java.util.Collections.newSetFromMap(java.util.concurrent.ConcurrentHashMap<CacheWriter, Boolean>())
     private val settingsDraft = CacheSettingsDraft()
 
     @Synchronized fun stageCapacity(independent: Boolean, capacity: CacheCapacity) {

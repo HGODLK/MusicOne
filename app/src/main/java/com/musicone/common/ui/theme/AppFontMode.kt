@@ -4,14 +4,22 @@ import androidx.compose.material3.Typography
 import androidx.compose.ui.text.font.FontFamily
 
 internal enum class AppFontMode(val storedValue: String, val label: String) {
-    DEFAULT("default", "默认"),
-    SANS_SERIF("sans_serif", "黑体"),
+    DEFAULT("sarasa", "默认"),
     SYSTEM("system", "跟随系统"),
+    CLASSIC("classic", "MusicOne经典"),
     CUSTOM("custom", "自定义");
 
     companion object {
+        /** 认不出的值读成默认；旧存值由 [FontPreferenceMigration] 事先换好。 */
         fun fromStored(value: String?): AppFontMode = entries.firstOrNull { it.storedValue == value } ?: DEFAULT
     }
+}
+
+/** 同一模式下字体内容换过就会变的版本号，凡是缓存了带字体的文字都要把它放进键里。 */
+internal fun fontContentRevision(mode: AppFontMode): Long = when (mode) {
+    AppFontMode.CUSTOM -> CustomFontStore.revision + ClassicFontStore.revision
+    AppFontMode.CLASSIC -> ClassicFontStore.revision
+    else -> 0L
 }
 
 /** 仅替换字体家族，沿用应用原有的字号、行高、字重与字距。 */

@@ -19,7 +19,7 @@ import kotlinx.coroutines.launch
 internal fun PlayerSyncedLyricsContent(
     track: MusicTrack,
     loadState: LyricLoadState,
-    viewModel: MusicPlaybackRuntime,
+    viewModel: PlayerPlayback,
     modifier: Modifier,
     active: Boolean = true,
     followPlayback: Boolean = active,
@@ -105,7 +105,7 @@ internal fun PlayerSyncedLyricsContent(
     val latestAnimateChange by rememberUpdatedState(animateChange)
     val rapid by rememberRapidLyricHandoff(viewModel.rapidTrackSwitch, animateChange) { pending ->
         val window = current
-        !preparing && (window == null || motion.settledAt(window.slot)) &&
+        !preparing && !held.active && (window == null || motion.settledAt(window.slot)) &&
             (!pending.lyricsAvailable || (window?.presentation?.id == pending.trackId &&
                 window.presentation.source == pending.source && window.playback.positionMs == 0L))
     }
@@ -176,12 +176,16 @@ internal fun PlayerSyncedLyricsContent(
             val animateChange = latestAnimateChange
             if (preparing && current?.presentation != target) {
                 // 如果上一首还在屏外准备没进场，不能把它当成切歌来源；
-                // 先把屏幕上的旧窗口接回 current 再处理新歌，避免 current 一直隐藏。
+                // 先把屏幕上的旧窗口接回 current 再处理新歌，若退场列表已空且新歌歌词未到，暂保留原窗口不清空。
                 val displayed = outgoing.lastOrNull()
                 displayed?.cleanup?.cancelAndJoin()
-                androidx.compose.runtime.snapshots.Snapshot.withMutableSnapshot {
-                    current = displayed
-                    if (displayed != null) outgoing.remove(displayed)
+                if (displayed != null || target != null) {
+                    androidx.compose.runtime.snapshots.Snapshot.withMutableSnapshot {
+                        current = displayed
+                        if (displayed != null) outgoing.remove(displayed)
+                        preparing = false
+                    }
+                } else {
                     preparing = false
                 }
             }
@@ -265,6 +269,14 @@ internal fun PlayerSyncedLyricsContent(
                 outgoing.remove(it)
                 held.forgetSlide(it)
             }
+            // 快速连切时立刻清理已经完全滑出屏外的退场窗口，避免多棵重型歌词列表堆积导致严重掉帧。
+            if (browsing && outgoing.isNotEmpty()) {
+                outgoing.filter { kotlin.math.abs(motion.offset.value + it.slot) >= 1f }.forEach { offscreen ->
+                    offscreen.cleanup?.cancel()
+                    outgoing.remove(offscreen)
+                    held.forgetSlide(offscreen)
+                }
+            }
             // 屏外待播页被替换时不加入退场列表，避免积累不可见歌词和同位置副本。
             previous?.takeIf { it.slot != incoming.slot && it !in outgoing }?.let(outgoing::add)
             current = incoming
@@ -336,6 +348,60 @@ internal fun PlayerSyncedLyricsContent(
             outgoing.clear()
         }
     }
+    // 运行中可见性看门狗：避免偶发并发打断导致歌词停在空白、透明或屏外且不再自愈。
+    LyricAnimationEffect(active, requested, current, preparing, motion.isRunning, held.active, rapid != null) {
+        val target = requested ?: return@LyricAnimationEffect
+        if (!active || preparing || motion.isRunning || held.active || rapid != null || latestMoving) return@LyricAnimationEffect
+        val existing = current
+        val stuck = existing == null ||
+            (existing.presentation.id != target.id || existing.presentation.source != target.source) ||
+            !motion.settledAt(existing.slot) ||
+            (!existing.ready.isCompleted && !existing.displayFallback && animateChange)
+        if (!stuck) return@LyricAnimationEffect
+        kotlinx.coroutines.delay(LyricResumeRepairDelayMs)
+        if (!latestActive || preparing || motion.isRunning || held.active || latestMoving ||
+            viewModel.rapidTrackSwitch.presentation.value != null) return@LyricAnimationEffect
+        if (current?.presentation.isAutoMixHeldFrom(viewModel.autoMixHeldLyricPlan())) return@LyricAnimationEffect
+        repairLyricWindowAfterResume(requested, current, preparing, outgoing.toList(), motion, held, heldScope,
+            drawEpoch, travelPx, viewModel.playbackProgress.value, viewModel.seekPreview.position.value) { window ->
+            current = window
+            preparing = false
+            outgoing.clear()
+        }
+    }
+    // 强兜底硬看门狗：快切伴随严重掉帧导致卡在 preparing、held 透明或屏外未落位时强制恢复显示。
+    LyricAnimationEffect(active, requested, current, preparing, held.active) {
+        val target = requested ?: return@LyricAnimationEffect
+        if (!active || latestMoving) return@LyricAnimationEffect
+        val existing = current
+        val abnormal = preparing || existing == null ||
+            (existing.presentation.id != target.id || existing.presentation.source != target.source) ||
+            (held.active && held.weight(existing) < .99f) ||
+            !motion.settledAt(existing.slot)
+        if (!abnormal) return@LyricAnimationEffect
+        kotlinx.coroutines.delay(1_400L)
+        if (!latestActive || latestMoving) return@LyricAnimationEffect
+        if (viewModel.rapidTrackSwitch.presentation.value?.phase == RapidTrackSwitchPhase.BROWSING) return@LyricAnimationEffect
+        val latestTarget = requested ?: return@LyricAnimationEffect
+        val nowWindow = current
+        if (nowWindow?.presentation.isAutoMixHeldFrom(viewModel.autoMixHeldLyricPlan())) return@LyricAnimationEffect
+        val stillStuck = preparing || nowWindow == null ||
+            (nowWindow.presentation.id != latestTarget.id || nowWindow.presentation.source != latestTarget.source) ||
+            (held.active && held.weight(nowWindow) < .99f) ||
+            !motion.settledAt(nowWindow.slot)
+        if (!stillStuck) return@LyricAnimationEffect
+        val sources = (outgoing.toList() + listOfNotNull(nowWindow)).distinct()
+        val incoming = LyricWindow(latestTarget)
+        incoming.playback.update(viewModel.playbackProgress.value, viewModel.seekPreview.position.value, browsing = false)
+        held.cancel()
+        held.clearSlides()
+        outgoing.forEach { it.cleanup?.cancel() }
+        outgoing.clear()
+        current = incoming
+        preparing = false
+        LyricDisplayDiagnostics.recovery("快切掉帧强兜底恢复歌词", incoming)
+        recoverLyricWindow(incoming, sources, motion, held, heldScope, drawEpoch, travelPx)
+    }
     // 播放跟随可以暂停，但歌词还在开合或转向动画期间，必须继续驱动绘制帧。
     BoxWithConstraints(modifier.lyricWindowFrameDrive(current != null &&
         (active || lyricsDisplayed || pageMoving || turnMoving || heldTrackChange))
@@ -349,8 +415,10 @@ internal fun PlayerSyncedLyricsContent(
         val density = androidx.compose.ui.platform.LocalDensity.current
         val columnDp = column?.let { it / density.density }
         val lyricFontSize = ExperiencePreferences.options.lyricFontSize
-        val typography = remember(layoutMode, maxWidth, touchPadding, columnDp, lyricFontSize) {
+        val lyricStyle = LocalLyricStyleOverride.current
+        val typography = remember(layoutMode, maxWidth, touchPadding, columnDp, lyricFontSize, lyricStyle) {
             lyricTypographyForWidth(layoutMode, minOf(columnDp ?: (maxWidth - touchPadding).value, 760f), lyricFontSize)
+                .styled(lyricStyle, lyricFontSize)
         }
         // 预建窗口透明但与当前窗口重叠，必须排在最底层：Compose 中透明且禁用点击的歌词行仍会命中触摸，
         // 叠在上面会吞掉当前歌词的拖动和点击（切到下一首前一直无法触摸）。
@@ -384,15 +452,19 @@ internal fun PlayerSyncedLyricsContent(
                 val windowSeeking = remember(window, old, matchesPlayback, preview) {
                     { preview.value != null && !old && matchesPlayback }
                 }
-                val advancing = playbackActivity.value.advancing && playbackActivity.value.trackId == shown.id &&
-                    playbackProgress.value.generation == window.playback.generation && !old && matchesPlayback &&
-                    rapid == null && !window.playback.intermediateCommitPending && !window.playback.intermediatePositionOwned
-                val latestAdvancing by rememberUpdatedState(advancing)
+                val mayAdvance by rememberUpdatedState(!old && matchesPlayback && rapid == null)
+                // 只给时钟读取；在组合里读会让每次报时都重排整块歌词。
+                val advancing = remember(window) { {
+                    val activity = playbackActivity.value
+                    mayAdvance && activity.advancing && activity.trackId == window.presentation.id &&
+                        playbackProgress.value.generation == window.playback.generation &&
+                        !window.playback.intermediateCommitPending && !window.playback.intermediatePositionOwned
+                } }
                 val continuousPlayback = (active || residency.keepRefreshing) && !old && !windowPreparing && settled
                 val playbackClock = rememberContinuousLyricClock(
                     { window.playback.wordSnapshot(playbackProgress.value, if (old) null else preview.value).positionMs },
                     { window.playback.wordSnapshot(playbackProgress.value, if (old) null else preview.value).sampledAtMs },
-                    { latestAdvancing }, windowSeeking, shown.durationMs,
+                    advancing, windowSeeking, shown.durationMs,
                     continuousPlayback,
                     resetKey = listOf(window.playback.generation,
                         lyricSeek.value?.takeIf { it.trackId == shown.id }?.revision,
@@ -435,7 +507,7 @@ internal fun PlayerSyncedLyricsContent(
                     tapFocusProgressMs = {
                         val snapshot = viewModel.playbackProgress.value
                         continuousLyricPosition(snapshot.positionMs, snapshot.sampledAtMs,
-                            android.os.SystemClock.elapsedRealtime(), latestAdvancing, windowSeeking(), shown.durationMs)
+                            android.os.SystemClock.elapsedRealtime(), advancing(), windowSeeking(), shown.durationMs)
                     },
                     residency = if (!old && matchesPlayback && !windowPreparing && settled) residency else LyricResidency.None,
                     onReady = if (!old && (preparing || fallbackDisplay || held.active && held.awaitingLayout && held.preparation == null)) { {

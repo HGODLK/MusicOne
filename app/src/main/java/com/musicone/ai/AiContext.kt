@@ -109,6 +109,8 @@ internal object AiContext {
         if (end > 0 && Character.isHighSurrogate(value[end - 1])) end--
         return value.substring(0, end) + "…"
     }
-    private fun cost(messages: List<JSONObject>) = messages.sumOf { tokens(it.toString()) }
+    private fun cost(messages: List<JSONObject>) = messages.sumOf {
+        tokens(it.toString()) + (it.optJSONArray(AI_IMAGE_REFS)?.length() ?: 0) * AI_IMAGE_TOKENS
+    }
     private fun message(role: String, content: String) = JSONObject().put("role", role).put("content", content)
 }

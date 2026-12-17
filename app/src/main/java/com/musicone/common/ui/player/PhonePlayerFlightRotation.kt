@@ -16,6 +16,7 @@ internal class PhonePlayerFlightRotation(@Suppress("UNUSED_PARAMETER") scope: Co
     private val settling = Animatable(0f, visibilityThreshold = .00005f)
     private var travelPx = 1f
     private var turn: PhonePlayerTurn? = null
+    private var turnKeys: (String) -> String? = ::nativeTurnKey
     var handoffActive by mutableStateOf(false)
         private set
     private var held by mutableStateOf(false)
@@ -33,8 +34,10 @@ internal class PhonePlayerFlightRotation(@Suppress("UNUSED_PARAMETER") scope: Co
 
     fun updateTravel(pixels: Float) { travelPx = pixels.coerceAtLeast(1f) }
 
-    fun beginTurnDrag(turn: PhonePlayerTurn) {
+    /** keys 把飞行元素换算成转向登记用的键；自建页的登记键与内置页不同。 */
+    fun beginTurnDrag(turn: PhonePlayerTurn, keys: (String) -> String? = ::nativeTurnKey) {
         this.turn = turn
+        turnKeys = keys
         handoffActive = true
         turn.hold()
     }
@@ -42,7 +45,7 @@ internal class PhonePlayerFlightRotation(@Suppress("UNUSED_PARAMETER") scope: Co
     fun resumeTurn() { turn?.resume() }
 
     fun targetPose(key: String): PhoneTurnPose? = if (handoffActive)
-        turn?.currentPose(if (key == "subtitle") "artist" else key) else null
+        turnKeys(key)?.let { turn?.currentPose(it) } else null
 
     suspend fun awaitTurn() { turn?.takeIf { it.isTurning }?.awaitSettled() }
 
@@ -55,7 +58,7 @@ internal class PhonePlayerFlightRotation(@Suppress("UNUSED_PARAMETER") scope: Co
         val visible = sideWeight
         var initialWeight = visible
         if (progress >= .9999f || !handoffActive) {
-            val angle = turn?.currentPose("cover")?.rotation ?: rotation.toFloat()
+            val angle = targetPose("cover")?.rotation ?: rotation.toFloat()
             val side = phonePlayerFlightHeldSide(rotation, angle)
             heldRotation = side.first
             if (progress >= .9999f) initialWeight = side.second
@@ -93,6 +96,8 @@ internal class PhonePlayerFlightRotation(@Suppress("UNUSED_PARAMETER") scope: Co
 
     fun complete() { turn?.resume(); turn = null; handoffActive = false; heldRotation = 0; held = false; finishing = false; heldWeight = 0f; sideVelocity = 0f }
 }
+
+private fun nativeTurnKey(key: String): String = if (key == "subtitle") "artist" else key
 
 internal val LocalPhonePlayerFlightRotation = staticCompositionLocalOf<PhonePlayerFlightRotation?> { null }
 

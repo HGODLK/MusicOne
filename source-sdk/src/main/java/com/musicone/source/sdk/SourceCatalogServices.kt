@@ -52,7 +52,11 @@ interface SourceEntities {
     suspend fun tracks(reference: SourceEntityRef, request: SourceCursorRequest): SourcePage<SourceTrackDetails>
     suspend fun collections(reference: SourceEntityRef, request: SourceCursorRequest): SourcePage<SourceCollection>
 }
-enum class SourceLibrarySection { FAVORITE_TRACKS, CREATED_COLLECTIONS, SAVED_COLLECTIONS }
+/**
+ * 资料库分区。音源只显示自己声明的分区，宿主不替音源补充。
+ * SAVED_ALBUMS（收藏的专辑，宿主 0.4.2 起）必须显式声明，不要用 entries 通配。
+ */
+enum class SourceLibrarySection { FAVORITE_TRACKS, CREATED_COLLECTIONS, SAVED_COLLECTIONS, SAVED_ALBUMS }
 data class SourceCollectionSortOption(val id: String, val label: String)
 interface SourceCollections {
     fun sortOptions(collection: SourceCollection): List<SourceCollectionSortOption> = emptyList()

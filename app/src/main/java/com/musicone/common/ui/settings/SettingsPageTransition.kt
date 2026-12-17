@@ -19,9 +19,11 @@ internal data class SettingsPageTarget(
     val supplementalSourceId: String? = null,
     val supplementalEntryRevision: Long = 0L,
     val forward: Boolean = true,
+    val player: com.musicone.playerstyle.PlayerStyle? = null,
 ) {
     val stateKey: String get() = when (destination) {
         SettingsDestination.CACHED_PLAYLIST -> "${destination.name}:$cachedPlaylistId"
+        SettingsDestination.PLAYER_SETTINGS -> "${destination.name}:${player?.key}"
         else -> destination.name
     }
 }
@@ -30,5 +32,5 @@ internal fun SettingsNavigation.pageTarget() = SettingsPageTarget(
     destination, cachedPlaylistId.takeIf { destination == SettingsDestination.CACHED_PLAYLIST },
     supplementalSourceId.takeIf { destination == SettingsDestination.SUPPLEMENTAL },
     supplementalEntryRevision.takeIf { destination == SettingsDestination.SUPPLEMENTAL } ?: 0L,
-    forward,
+    forward, settingsPlayer.takeIf { destination == SettingsDestination.PLAYER_SETTINGS },
 )

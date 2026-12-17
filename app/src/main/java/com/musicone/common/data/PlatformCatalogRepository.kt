@@ -53,6 +53,8 @@ internal class PlatformCatalogRepository(context: Context) {
         val service = requireNotNull(entry(source).collections) { "此音源不支持资料库" }
         val result = mutableListOf<MusicPlaylist>()
         for (section in service.librarySections) {
+            // 收藏的专辑由“我的”专辑分区单独读取，不混入歌单目录和缓存管理的候选列表。
+            if (section == SourceLibrarySection.SAVED_ALBUMS) continue
             var cursor: String? = null
             do {
                 val page = service.library(section, SourceCursorRequest(cursor))

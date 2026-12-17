@@ -7,6 +7,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asAndroidColorFilter
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFontFamilyResolver
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -57,6 +58,8 @@ private class LyricRubyExtent(val left: Float, val right: Float, val rtl: Boolea
 private class LyricRubyScene(
     val groups: List<LyricRubyGroup>,
     val extents: Array<LyricRubyExtent?>,
+    /** 没有逐字绑定时为空，绘制路径与原来一致。 */
+    val anchors: Array<LyricRubyBinding?>?,
     val glyphs: List<LyricRubyGlyph>,
 )
 
@@ -70,18 +73,32 @@ internal fun Modifier.lyricRubyDrawing(
     typography: LyricTypography,
     fontMode: AppFontMode,
     fontRevision: Long = 0L,
+    ranges: List<LyricHighlightRange> = emptyList(),
+    unplayed: Color? = null,
+    played: Color? = null,
+    effects: LyricWordEffects = LyricWordEffects.None,
 ): Modifier {
     if (groups == null) return this
     val density = LocalDensity.current
     val resolver = LocalFontFamilyResolver.current
     val direction = LocalLayoutDirection.current
     val measurer = remember(resolver, density, direction) { lyricRubyMeasurer(resolver, density, direction) }
-    val drawing = remember(groups, textLayout, motion, color, typography, fontMode, fontRevision, measurer) {
+    val drawing = remember(groups, textLayout, motion, color, typography, fontMode, fontRevision, measurer,
+        ranges, unplayed, played, effects) {
         Modifier.lyricDrawWithCache {
             val layout = textLayout()
             val scene = layout?.let {
-                lyricRubyScene(groups, it, measurer, color, typography, fontMode, 1.dp.toPx(), size.width, this)
+                lyricRubyScene(groups, it, measurer, color, typography, fontMode, 1.dp.toPx(), size.width, this,
+                    ranges, effects.bindings)
             }
+            val tint = lyricWordTint(color, unplayed, played)
+            // 与正文同一条波浪；静止的句子用不到，第一次动起来才算。
+            val wave by lazy(LazyThreadSafetyMode.NONE) {
+                if (layout == null || effects.bindings.overlap <= 0f) null
+                else lyricWordWave(ranges, effects.bindings, lyricWordRenderParts(layout, ranges).second.map {
+                    it to if (effects.bindings.splitChars) lyricWordPieces(layout, it) else emptyList() })
+            }
+            val softEdgePx = effects.softEdgeDp?.times(density.density)
             onDrawWithContent {
                 drawContent()
                 if (scene == null) return@onDrawWithContent
@@ -89,9 +106,14 @@ internal fun Modifier.lyricRubyDrawing(
                 val strength = motion.sweepStrength
                 val spatial = motion.spatialLight
                 val readable = motion.rangeCount
+                val waving = if (animated && scene.anchors != null) wave else null
+                waving?.update { range -> if (range < readable) motion.sweepProgress(range) else 1f }
                 var groupIndex = -1
                 var groupProgress = 1f
                 var extent: LyricRubyExtent? = null
+                var pose: LyricWordPose? = null
+                var pivot = Offset.Zero
+                var filter: androidx.compose.ui.graphics.ColorFilter? = null
                 for (glyph in scene.glyphs) {
                     if (glyph.group != groupIndex) {
                         groupIndex = glyph.group
@@ -99,22 +121,37 @@ internal fun Modifier.lyricRubyDrawing(
                         groupProgress = if (!animated) 1f else scene.groups[groupIndex].progress { range ->
                             if (range < readable) motion.sweepProgress(range) else 1f
                         }
+                        val anchor = if (animated) scene.anchors?.get(groupIndex) else null
+                        pivot = anchor?.pivot ?: Offset.Zero
+                        pose = anchor?.let {
+                            lyricRubyPose(it, effects.bindings, strength, waving) { range ->
+                                if (range < readable) motion.sweepProgress(range) else 1f
+                            }
+                        }
+                        filter = if (animated) tint?.invoke(groupProgress) else null
                     }
                     val left = extent?.left ?: glyph.left
                     val right = extent?.right ?: glyph.right
                     val rtl = extent?.rtl == true
                     val width = (right - left).coerceAtLeast(1f)
+                    val sweepWidth = lyricWordSweepWidth(softEdgePx, width)
                     val firstFrac = if (rtl) (right - glyph.right) / width else (glyph.left - left) / width
                     val lastFrac = if (rtl) (right - glyph.left) / width else (glyph.right - left) / width
-                    val first = if (!animated) 1f else lyricWordSweepAlpha(groupProgress, firstFrac, strength, spatial)
-                    val last = if (!animated) 1f else lyricWordSweepAlpha(groupProgress, lastFrac, strength, spatial)
-                    if (first == last) {
-                        // 位图只在像素网格上定位，缩放由行图层统一采样，字形不会逐帧重新取整。
-                        drawImage(glyph.image, dstOffset = glyph.offset, alpha = first, filterQuality = FilterQuality.High)
-                    } else {
-                        // 按音节位图真实边界绘制，避免行首／行顶／行尾外伸注音在柔边扫过时被正文范围裁切。
-                        glyph.light.draw(this, left, right, groupProgress, strength, 0f, 1f, spatial, rtl,
-                            glyph.left, glyph.top, glyph.right, glyph.bottom)
+                    val first = if (!animated) 1f else lyricWordSweepAlpha(groupProgress, firstFrac, strength, spatial, sweepWidth)
+                    val last = if (!animated) 1f else lyricWordSweepAlpha(groupProgress, lastFrac, strength, spatial, sweepWidth)
+                    val opacity = (pose?.alpha ?: 1f).coerceIn(0f, 1f)
+                    val progress = groupProgress
+                    val ink = filter
+                    lyricRubyPosed(pose, pivot) {
+                        if (first == last) {
+                            // 位图只在像素网格上定位，缩放由行图层统一采样，字形不会逐帧重新取整。
+                            drawImage(glyph.image, dstOffset = glyph.offset, alpha = first * opacity, colorFilter = ink,
+                                filterQuality = FilterQuality.High)
+                        } else {
+                            // 按音节位图真实边界绘制，避免行首／行顶／行尾外伸注音在柔边扫过时被正文范围裁切。
+                            glyph.light.draw(this, left, right, progress, strength, 0f, 1f, spatial, rtl,
+                                glyph.left, glyph.top, glyph.right, glyph.bottom, sweepWidth, opacity, ink?.asAndroidColorFilter())
+                        }
                     }
                 }
             }
@@ -133,6 +170,8 @@ private fun lyricRubyScene(
     gapPx: Float,
     maxRight: Float,
     density: Density,
+    ranges: List<LyricHighlightRange>,
+    bindings: LyricWordBindings,
 ): LyricRubyScene? {
     val length = layout.layoutInput.text.length
     fun measure(text: String, fontSize: TextUnit): TextLayoutResult = measurer.measure(
@@ -142,6 +181,7 @@ private fun lyricRubyScene(
     )
     val glyphs = ArrayList<LyricRubyGlyph>()
     val extents = arrayOfNulls<LyricRubyExtent>(groups.size)
+    val anchors = if (bindings.binds.isEmpty()) null else arrayOfNulls<LyricRubyBinding>(groups.size)
     val base = typography.translationSp
     val glyphTop = with(density) { (typography.activeSp * LYRIC_RUBY_GLYPH_TOP_EM).sp.toPx() }
     val overhang = with(density) { (typography.activeSp * .35f).sp.toPx() }
@@ -159,11 +199,15 @@ private fun lyricRubyScene(
             LyricRubySpan(bounds.left, bounds.right,
                 entry.value.moras.sumOf { measure(it, base.sp).size.width }.toFloat())
         }
-        val placements = placeLyricRubyLine(spans, maxRight, overhang, gapPx * 2f)
+        val minimumRubySp = minOf(base, maxOf(7f, typography.activeSp * .22f))
+        val minimumScale = (minimumRubySp / base).coerceIn(.4f, 1f)
+        val placements = placeLyricRubyLine(spans, maxRight, overhang, gapPx * 2f, minimumScale)
         val baseline = layout.getLineBaseline(visualLine)
-        ordered.forEachIndexed { memberIndex, (entry, _, rtl) ->
+        ordered.forEachIndexed { memberIndex, (entry, textBounds, rtl) ->
             val (groupIndex, group) = entry
             val placement = placements[memberIndex]
+            if (placement.scale <= 0f) return@forEachIndexed
+            anchors?.set(groupIndex, lyricRubyBinding(layout, visualLine, group, textBounds, rtl, ranges, bindings))
             val fontSize = (base * placement.scale).sp
             var x = placement.left.roundToInt()
             group.moras.forEach { mora ->
@@ -178,5 +222,5 @@ private fun lyricRubyScene(
             extents[groupIndex] = LyricRubyExtent(placement.left.roundToInt().toFloat(), x.toFloat(), rtl)
         }
     }
-    return LyricRubyScene(groups, extents, glyphs).takeIf { glyphs.isNotEmpty() }
+    return LyricRubyScene(groups, extents, anchors, glyphs).takeIf { glyphs.isNotEmpty() }
 }

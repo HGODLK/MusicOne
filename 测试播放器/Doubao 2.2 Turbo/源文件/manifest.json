@@ -1,0 +1,90 @@
+{
+ "format": "musicone-player",
+ "schemaVersion": 1,
+ "id": "doubao-2.2-turbo.adagio",
+ "name": "Doubao 2.2 Turbo",
+ "author": "Doubao 2.2 Turbo",
+ "version": "1",
+ "description": "模糊封面，点封面看歌词。",
+ "states": [
+  {
+   "key": "lyrics",
+   "default": false,
+   "remember": true
+  }
+ ],
+ "settings": [
+  {
+   "key": "lyricSize",
+   "label": "手机歌词字号",
+   "type": "slider",
+   "min": 20,
+   "max": 34,
+   "default": 26
+  },
+  {
+   "key": "tabletLyricSize",
+   "label": "平板歌词字号",
+   "type": "slider",
+   "min": 26,
+   "max": 48,
+   "default": 36
+  },
+  {
+   "key": "lyricSpacing",
+   "label": "歌词句间距",
+   "type": "slider",
+   "min": 8,
+   "max": 28,
+   "default": 16
+  },
+  {
+   "key": "showTranslation",
+   "label": "显示歌词翻译",
+   "type": "switch",
+   "default": true
+  },
+  {
+   "key": "farLyricBlur",
+   "label": "远处歌词模糊",
+   "type": "switch",
+   "default": false
+  },
+  {
+   "key": "coverRadius",
+   "label": "封面圆角",
+   "type": "slider",
+   "min": 0,
+   "max": 44,
+   "default": 26
+  },
+  {
+   "key": "circleCover",
+   "label": "圆形封面",
+   "type": "switch",
+   "default": false
+  },
+  {
+   "key": "barThickness",
+   "label": "进度条粗细",
+   "type": "slider",
+   "min": 2,
+   "max": 8,
+   "default": 4
+  },
+  {
+   "key": "bgBlur",
+   "label": "背景封面模糊",
+   "type": "slider",
+   "min": 0,
+   "max": 32,
+   "default": 26
+  }
+ ],
+ "layouts": {
+  "phonePortrait": "layouts/phone-portrait.json",
+  "phoneLandscape": "layouts/phone-landscape.json",
+  "tabletPortrait": "layouts/tablet-portrait.json",
+  "tabletLandscape": "layouts/tablet-landscape.json"
+ }
+}

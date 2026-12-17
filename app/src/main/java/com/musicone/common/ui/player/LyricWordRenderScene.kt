@@ -5,14 +5,17 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.layer.CompositingStrategy
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
@@ -23,8 +26,11 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.Density
+import kotlin.math.PI
 import kotlin.math.ceil
 import kotlin.math.floor
+import kotlin.math.roundToInt
+import kotlin.math.sin
 
 internal class LyricWordRenderPart(
     val rangeIndex: Int,
@@ -41,40 +47,162 @@ internal class LyricWordRenderPart(
 private class LyricWordRenderNode(
     val rangeIndex: Int,
     val layer: GraphicsLayer,
+    /** 辉光画在所有文字下面，变换与文字图层一致；没有绑定辉光时为空。 */
+    val glowLayer: GraphicsLayer?,
     private val lightStart: Float,
     private val lightEnd: Float,
+    private val sweepWidth: Float,
+    /** 拆开的单个字符按自己那一段进度变换，整词则用整词进度。 */
+    private val split: Boolean,
+    private val durationMs: Float,
+    private val tint: ((Float) -> ColorFilter)?,
+    private val binds: List<LyricWordBind>,
+    private val density: Float,
+    private val wave: LyricWordWave?,
+    private val glow: LyricWordGlow?,
+    private val recordGlow: (Float) -> Unit,
     private val record: (Float, Float, Boolean) -> Unit,
 ) {
     private val lightSampler = LyricWordLightSampler(lowerEndpoint = 0f)
+    private val poseSampler = LyricWordLightSampler(lowerEndpoint = 0f)
+    private var lightAlpha = 1f
+    private var bindAlpha = 1f
     private var uniformRecording = true
+    private var glowShown = 0f
 
     fun update(motion: LyricWordLightMotion) {
         val progress = motion.sweepProgress(rangeIndex)
         val strength = motion.sweepStrength
         lightSampler.update(motion.lightTimeNanos, progress, strength, motion.immediateLight) { value, intensity ->
-            val first = lyricWordSweepAlpha(value, lightStart, intensity, motion.spatialLight)
-            val last = lyricWordSweepAlpha(value, lightEnd, intensity, motion.spatialLight)
+            val first = lyricWordSweepAlpha(value, lightStart, intensity, motion.spatialLight, sweepWidth)
+            val last = lyricWordSweepAlpha(value, lightEnd, intensity, motion.spatialLight, sweepWidth)
             val uniform = first == last
             // 均匀亮度只改图层透明度；仅从柔边回到均匀时恢复一次原字形录制。
             if (!uniform || !uniformRecording) {
                 record(if (uniform) 1f else value, if (uniform) 0f else intensity, motion.spatialLight)
             }
             uniformRecording = uniform
-            layer.alpha = if (uniform) first else 1f
+            if (binds.isNotEmpty() && wave == null)
+                pose(if (split) (value - lightStart) / (lightEnd - lightStart).coerceAtLeast(.0001f) else value, intensity)
+            lightAlpha = if (uniform) first else 1f
+            layer.alpha = (lightAlpha * bindAlpha).coerceIn(0f, 1f)
+            if (tint != null) layer.colorFilter = tint.invoke(value)
         }?.let(motion::scheduleLightSample)
+        // 交叠时还没唱到的字也在动，变换不能只跟着自己这个词的明暗更新。
+        if (wave != null) {
+            val own = if (split) wave.own(rangeIndex, lightStart, lightEnd) else wave.own(rangeIndex, 0f, 1f)
+            poseSampler.update(motion.lightTimeNanos, own, strength, motion.immediateLight) { value, intensity ->
+                pose(value, intensity)
+                layer.alpha = (lightAlpha * bindAlpha).coerceIn(0f, 1f)
+            }?.let(motion::scheduleLightSample)
+        }
     }
+
+    fun prepareGlow() { glow?.prepare() }
+
+    /** 辉光生成好或正在浮现时重画；已经稳定的不动。 */
+    fun refreshGlow() {
+        if (glow?.unsettled == true && glowShown > 0f) recordGlow(glowShown * density)
+    }
+
+    private fun pose(own: Float, intensity: Float) {
+        val pose = lyricWordPose(binds, own.coerceIn(0f, 1f), durationMs, intensity)
+        bindAlpha = pose.alpha
+        applyPose(layer, pose)
+        glowLayer?.let { glow ->
+            applyPose(glow, pose)
+            glow.alpha = bindAlpha.coerceIn(0f, 1f)
+            if (pose.glowDp != glowShown) {
+                glowShown = pose.glowDp
+                recordGlow(pose.glowDp * density)
+            }
+        }
+    }
+
+    private fun applyPose(target: GraphicsLayer, pose: LyricWordPose) {
+        target.translationX = pose.xDp * density
+        target.translationY = pose.yDp * density
+        target.scaleX = pose.scaleX
+        target.scaleY = pose.scaleY
+        target.rotationZ = pose.rotation
+    }
+}
+
+internal class LyricWordPose(val xDp: Float, val yDp: Float, val scaleX: Float, val scaleY: Float,
+    val rotation: Float, val alpha: Float, val glowDp: Float)
+
+/**
+ * 把作者的绑定换算成一组图层变换；同一属性写了多项时相乘，可以拿一项当另一项的权重。
+ * 整句退场时 [strength] 从 1 降到 0，停在高位的词随之落回原处，不会突然跳回。
+ */
+internal fun lyricWordPose(binds: List<LyricWordBind>, progress: Float, durationMs: Float, strength: Float): LyricWordPose {
+    // 正弦钟形脉冲：唱到中段达到峰值 1，唱完自然回落到 0。
+    val active = sin(progress * PI).toFloat()
+    val products = FloatArray(LyricWordProperty.entries.size) { Float.NaN }
+    binds.forEach { bind ->
+        val mapped = bind.curve.at(when (bind.source) {
+            LyricWordSignal.ACTIVE -> active
+            LyricWordSignal.PROGRESS -> progress
+            LyricWordSignal.DURATION -> durationMs
+        })
+        val slot = bind.property.ordinal
+        products[slot] = if (products[slot].isNaN()) mapped else products[slot] * mapped
+    }
+    val held = strength.coerceIn(0f, 1f)
+    fun value(property: LyricWordProperty, rest: Float): Float {
+        val mapped = products[property.ordinal]
+        return if (mapped.isNaN()) rest else rest + (mapped - rest) * held
+    }
+    val scale = value(LyricWordProperty.SCALE, 1f).coerceAtLeast(.05f)
+    return LyricWordPose(value(LyricWordProperty.X, 0f), value(LyricWordProperty.Y, 0f),
+        scale * value(LyricWordProperty.SCALE_X, 1f).coerceAtLeast(.05f),
+        scale * value(LyricWordProperty.SCALE_Y, 1f).coerceAtLeast(.05f),
+        value(LyricWordProperty.ROTATE, 0f), value(LyricWordProperty.OPACITY, 1f),
+        value(LyricWordProperty.GLOW, 0f).coerceIn(0f, LYRIC_GLOW_MAX_DP))
+}
+
+/** 按进度换色：写了已唱颜色时依次经过未唱、当前高亮、已唱，否则只从未唱过渡到高亮。正文与注音共用。 */
+internal fun lyricWordTint(color: Color, unplayed: Color?, played: Color?): ((Float) -> ColorFilter)? = when {
+    played != null && played != color -> {
+        val from = unplayed ?: color
+        { progress ->
+            val p = progress.coerceIn(0f, 1f)
+            ColorFilter.tint(if (p <= .5f) lerp(from, color, p * 2f) else lerp(color, played, (p - .5f) * 2f))
+        }
+    }
+    unplayed != null -> { progress -> ColorFilter.tint(lerp(unplayed, color, progress.coerceIn(0f, 1f))) }
+    else -> null
 }
 
 private class DynamicLyricWordRenderScene(
     val layer: GraphicsLayer,
     private val words: List<LyricWordRenderNode>,
+    private val base: GraphicsLayer,
+    private val tint: ((Float) -> ColorFilter)?,
+    private val wave: LyricWordWave?,
 ) {
     private var lastMotion: LyricWordLightMotion? = null
     private var lastRevision = 0
+    private var lastGlowRevision = 0
+    private var glowsPrepared = false
+    private val glows = words.any { it.glowLayer != null }
 
     fun update(motion: LyricWordLightMotion, revision: Int) {
+        // 正在唱的这句先把每个字的辉光备好，上下句等真要亮时再生成。
+        if (glows && !glowsPrepared && motion.rowFocused) {
+            glowsPrepared = true
+            words.forEach { it.prepareGlow() }
+        }
+        if (glows && LyricGlowStore.revision != lastGlowRevision) {
+            lastGlowRevision = LyricGlowStore.revision
+            words.forEach { it.refreshGlow() }
+        }
         if (lastMotion === motion && lastRevision == revision) return
+        wave?.update(motion::sweepProgress)
         words.forEach { it.update(motion) }
+        // 标点等没有时间的文字跟随整句平均进度换色。
+        if (tint != null && words.isNotEmpty()) base.colorFilter = tint.invoke(
+            words.sumOf { motion.sweepProgress(it.rangeIndex).toDouble() }.toFloat() / words.size)
         lastMotion = motion
         lastRevision = revision
     }
@@ -101,6 +229,7 @@ internal class LyricWordRenderScene private constructor(
     private val prepareDynamic: () -> DynamicLyricWordRenderScene,
 ) {
     private var dynamic: DynamicLyricWordRenderScene? = null
+    private var queued = false
 
     fun prepareAhead() {
         // 后续句仍提前准备，但只在一个有效绘制事务内发布完整场景。
@@ -110,6 +239,10 @@ internal class LyricWordRenderScene private constructor(
     fun layerFor(motion: LyricWordLightMotion): GraphicsLayer {
         val revision = motion.renderRevision
         if (!motion.drawing) return staticLayer
+        if (dynamic == null && !LyricSceneQueue.Main.admit(motion.rowFocused, queued)) {
+            queued = true
+            return staticLayer
+        }
         val animated = dynamic ?: playbackTrace("MusicOne:lyric-words-prepare") {
             prepareDynamic()
         }.also { dynamic = it }
@@ -127,9 +260,13 @@ internal class LyricWordRenderScene private constructor(
             color: Color,
             isolateInk: Boolean,
             preparation: LyricWordPreparation? = null,
+            unplayed: Color? = null,
+            played: Color? = null,
+            effects: LyricWordEffects = LyricWordEffects.None,
         ): LyricWordRenderScene? = with(scope) {
             if (layout.layoutInput.text.isEmpty()) return@with null
             val paint = Paint().apply { filterQuality = FilterQuality.High }
+            val tint = lyricWordTint(color, unplayed, played)
             val origin = Offset(-overhang, -overhang)
             // 延迟录制显式使用布局时的密度、方向和尺寸，不依赖缓存保存的绘制作用域。
             val recordingDensity = Density(density, fontScale)
@@ -154,49 +291,97 @@ internal class LyricWordRenderScene private constructor(
                     if (!isolateInk) drawClippedLyricRaster(bitmap, origin, paint, coverage, ClipOp.Difference)
                     else if (baseInk != null) drawIntoCanvas { it.drawImage(baseInk, origin, paint) }
                 }
-                val nodes = parts.map { part ->
+                val bindings = effects.bindings
+                val glowPeak = bindings.glowPeakDp * density
+                val split = parts.map { it to if (bindings.splitChars) lyricWordPieces(layout, it) else emptyList() }
+                val wave = lyricWordWave(ranges, bindings, split)
+                val nodes = split.flatMap { (part, pieces) ->
                     val rasterBounds = if (isolateInk) part.bounds.inflate(overhang) else part.bounds
-                    val left = floor(rasterBounds.left).toInt()
-                    val top = floor(rasterBounds.top).toInt()
-                    val width = (ceil(rasterBounds.right).toInt() - left).coerceAtLeast(1)
-                    val height = (ceil(rasterBounds.bottom).toInt() - top).coerceAtLeast(1)
+                    val wordLeft = floor(rasterBounds.left).toInt()
+                    val wordTop = floor(rasterBounds.top).toInt()
+                    val wordRight = wordLeft + (ceil(rasterBounds.right).toInt() - wordLeft).coerceAtLeast(1)
+                    val wordBottom = wordTop + (ceil(rasterBounds.bottom).toInt() - wordTop).coerceAtLeast(1)
                     // 隐藏邻字后保留完整词段笔画，外伸钩部不再被选区裁剪或重复绘制。
                     val wordInk = if (isolateInk) lyricTextRaster(layout,
-                        IntRect(left, top, left + width, top + height), color, listOf(part.textRange)) else null
-                    val word = obtainGraphicsLayer().apply {
-                        topLeft = IntOffset(left, top)
-                        // 每个节点只有一次图像绘制，保持原画笔透明度语义，不增加词段离屏缓冲。
-                        compositingStrategy = CompositingStrategy.ModulateAlpha
-                    }
-                    val light = LyricWordLightDrawing(wordInk ?: bitmap,
-                        if (wordInk != null) Offset.Zero else Offset(origin.x - left, origin.y - top))
-                    val recordWord: (Float, Float, Boolean) -> Unit = { progress, strength, spatial ->
-                        word.record(recordingDensity, recordingDirection, IntSize(width, height)) {
-                            if (strength == 0f) {
-                                if (wordInk != null) drawIntoCanvas { it.drawImage(wordInk, Offset.Zero, paint) }
-                                else translate(left = -left.toFloat(), top = -top.toFloat()) {
-                                    drawClippedLyricRaster(bitmap, origin, paint, part.path)
-                                }
-                            } else if (wordInk != null) {
-                                light.draw(this, part.lightLeft - left, part.lightRight - left, progress, strength, part.lightStart, part.lightEnd, spatial, part.rtl)
-                            } else translate(left = -left.toFloat(), top = -top.toFloat()) {
-                                clipPath(part.path) {
-                                    translate(left = left.toFloat(), top = top.toFloat()) {
-                                        light.draw(this, part.lightLeft - left, part.lightRight - left, progress, strength, part.lightStart, part.lightEnd, spatial, part.rtl)
+                        IntRect(wordLeft, wordTop, wordRight, wordBottom), color, listOf(part.textRange)) else null
+                    val source = wordInk ?: bitmap
+                    val sourceX = if (wordInk != null) wordLeft.toFloat() else origin.x
+                    val sourceY = if (wordInk != null) wordTop.toFloat() else origin.y
+                    val wordWidth = (part.lightRight - part.lightLeft) / (part.lightEnd - part.lightStart).coerceAtLeast(.0001f)
+                    val sweepWidth = lyricWordSweepWidth(effects.softEdgeDp?.times(density), wordWidth)
+                    val durationMs = ranges[part.rangeIndex].word?.let { (it.endMs - it.startMs).coerceAtLeast(0L).toFloat() } ?: 0f
+                    // 同一张字形上按字符切开，静止时拼起来与原词完全重合。
+                    val cells: List<LyricWordPiece?> = pieces.ifEmpty { listOf(null) }
+                    cells.map { piece ->
+                        val left = if (piece == null || piece.first) wordLeft else piece.bounds.left.roundToInt()
+                        val right = if (piece == null || piece.last) wordRight else piece.bounds.right.roundToInt()
+                        val top = wordTop
+                        val width = (right - left).coerceAtLeast(1)
+                        val height = wordBottom - wordTop
+                        val size = IntSize(width, height)
+                        val box = piece?.bounds ?: part.bounds
+                        val ink = if (wordInk != null) Rect(0f, 0f, width.toFloat(), height.toFloat()) else Rect(
+                            (part.bounds.left - left).coerceAtLeast(0f), (part.bounds.top - top).coerceAtLeast(0f),
+                            (part.bounds.right - left).coerceAtMost(width.toFloat()), (part.bounds.bottom - top).coerceAtMost(height.toFloat()))
+                        fun node() = obtainGraphicsLayer().apply {
+                            topLeft = IntOffset(left, top)
+                            // 每个节点只有一次图像绘制，保持原画笔透明度语义，不增加词段离屏缓冲。
+                            compositingStrategy = CompositingStrategy.ModulateAlpha
+                            if (bindings.pivotX != null && bindings.pivotY != null) pivotOffset = Offset(
+                                box.left - left + box.width * bindings.pivotX, box.top - top + box.height * bindings.pivotY)
+                        }
+                        val word = node()
+                        val light = LyricWordLightDrawing(source, Offset(sourceX - left, sourceY - top))
+                        val recordWord: (Float, Float, Boolean) -> Unit = { progress, strength, spatial ->
+                            word.record(recordingDensity, recordingDirection, size) {
+                                if (strength == 0f) {
+                                    if (piece != null) clipRect(ink.left, ink.top, ink.right, ink.bottom) {
+                                        drawIntoCanvas { it.drawImage(source, Offset(sourceX - left, sourceY - top), paint) }
+                                    }
+                                    else if (wordInk != null) drawIntoCanvas { it.drawImage(wordInk, Offset.Zero, paint) }
+                                    else translate(left = -left.toFloat(), top = -top.toFloat()) {
+                                        drawClippedLyricRaster(bitmap, origin, paint, part.path)
+                                    }
+                                } else if (piece != null) clipRect(ink.left, ink.top, ink.right, ink.bottom) {
+                                    light.draw(this, part.lightLeft - left, part.lightRight - left, progress, strength, part.lightStart, part.lightEnd, spatial, part.rtl, sweepWidth = sweepWidth)
+                                } else if (wordInk != null) {
+                                    light.draw(this, part.lightLeft - left, part.lightRight - left, progress, strength, part.lightStart, part.lightEnd, spatial, part.rtl, sweepWidth = sweepWidth)
+                                } else translate(left = -left.toFloat(), top = -top.toFloat()) {
+                                    clipPath(part.path) {
+                                        translate(left = left.toFloat(), top = top.toFloat()) {
+                                            light.draw(this, part.lightLeft - left, part.lightRight - left, progress, strength, part.lightStart, part.lightEnd, spatial, part.rtl, sweepWidth = sweepWidth)
+                                        }
                                     }
                                 }
                             }
                         }
+                        recordWord(1f, 0f, true)
+                        // 没有时间的文字不参与逐字，也就没有辉光。
+                        val glowLayer = if (glowPeak <= 0f || ranges[part.rangeIndex].word == null) null
+                            else node().apply { record(recordingDensity, recordingDirection, size) { } }
+                        val glow = glowLayer?.let {
+                            val cropLeft = (left - sourceX).roundToInt()
+                            val cropTop = (top - sourceY).roundToInt()
+                            LyricWordGlow(source, IntRect(cropLeft, cropTop, cropLeft + width, cropTop + height),
+                                glowPeak, effects.glowColor ?: color)
+                        }
+                        val recordGlow: (Float) -> Unit = { radius ->
+                            glowLayer?.record(recordingDensity, recordingDirection, size) {
+                                if (radius > 0f) glow?.draw(this, radius)
+                            }
+                        }
+                        LyricWordRenderNode(part.rangeIndex, word, glowLayer, piece?.start ?: part.lightStart,
+                            piece?.end ?: part.lightEnd, sweepWidth, piece != null, durationMs, tint, bindings.binds,
+                            density, wave, glow, recordGlow, recordWord)
                     }
-                    recordWord(1f, 0f, true)
-                    LyricWordRenderNode(part.rangeIndex, word, part.lightStart, part.lightEnd, recordWord)
                 }
                 val scene = obtainGraphicsLayer()
                 scene.record(recordingDensity, recordingDirection, textSize) {
                     drawLayer(base)
+                    nodes.forEach { node -> node.glowLayer?.let { drawLayer(it) } }
                     nodes.forEach { drawLayer(it.layer) }
                 }
-                DynamicLyricWordRenderScene(scene, nodes)
+                DynamicLyricWordRenderScene(scene, nodes, base, tint, wave)
             }
             // 所有节点由绘制缓存持有，布局失效或行退出时交回 Compose 的图层池。
             LyricWordRenderScene(staticLayer, prepareDynamic)

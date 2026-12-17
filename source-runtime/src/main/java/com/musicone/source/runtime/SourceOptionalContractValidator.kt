@@ -7,16 +7,7 @@ internal object SourceOptionalContractValidator {
     fun check(entry: SourceEntry) {
         val pages = entry.supplementalPageProviderOrNull()
         val catalog = entry.mediaPlayback as? SourceQualityCatalog
-        val player = entry.playerUiProviderOrNull()
-        if (pages == null && catalog == null && player == null) return
-        if (player != null) {
-            require(entry.descriptor.kind == SourceKind.MAIN) { "自建播放器只能用于主音源" }
-            val declaration = player.playerUiDeclaration
-            require(declaration.supportsPhone || declaration.supportsTablet) { "自建播放器至少支持一种设备" }
-            require(!declaration.supportsPhoneLandscape || declaration.supportsPhone) { "手机横屏支持依赖手机支持" }
-            require(declaration.opening.durationMillis >= 0) { "播放器开页时长不能为负数" }
-            require(declaration.opening.barParticipates || declaration.opening.sharedElements.isEmpty()) { "共享元素要求宿主底部栏参与开页" }
-        }
+        if (pages == null && catalog == null) return
         if (pages != null) {
             require(entry.descriptor.kind == SourceKind.SUPPLEMENTAL) { "补充页面契约只能用于补充音源" }
             require(!entry.descriptor.useCustomPages) { "逐页接管由页面策略选择，请关闭旧的整包自定义开关" }
@@ -40,4 +31,5 @@ internal object SourceOptionalContractValidator {
             }
         }
     }
-}
+
+    }

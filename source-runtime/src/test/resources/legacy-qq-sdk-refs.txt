@@ -1,0 +1,460 @@
+=== SDK types referenced ===
+Lcom/musicone/source/sdk/PlaybackAddress;
+Lcom/musicone/source/sdk/SourceAccount;
+Lcom/musicone/source/sdk/SourceAccountState;
+Lcom/musicone/source/sdk/SourceArtwork;
+Lcom/musicone/source/sdk/SourceAudioQuality;
+Lcom/musicone/source/sdk/SourceAuthChallenge;
+Lcom/musicone/source/sdk/SourceAuthProgress;
+Lcom/musicone/source/sdk/SourceAuthResult;
+Lcom/musicone/source/sdk/SourceAuthentication;
+Lcom/musicone/source/sdk/SourceAuthenticationPage;
+Lcom/musicone/source/sdk/SourceBasicComponents$ComposeDefaultImpls;
+Lcom/musicone/source/sdk/SourceBasicComponents;
+Lcom/musicone/source/sdk/SourceCapability;
+Lcom/musicone/source/sdk/SourceCatalog;
+Lcom/musicone/source/sdk/SourceChildItems;
+Lcom/musicone/source/sdk/SourceCollection;
+Lcom/musicone/source/sdk/SourceCollectionEdit;
+Lcom/musicone/source/sdk/SourceCollectionEditing;
+Lcom/musicone/source/sdk/SourceCollectionMembership$DefaultImpls;
+Lcom/musicone/source/sdk/SourceCollectionMembership;
+Lcom/musicone/source/sdk/SourceCollectionOperation;
+Lcom/musicone/source/sdk/SourceCollectionSortOption;
+Lcom/musicone/source/sdk/SourceCollections;
+Lcom/musicone/source/sdk/SourceComponentScope;
+Lcom/musicone/source/sdk/SourceComponentUi$DefaultImpls;
+Lcom/musicone/source/sdk/SourceComponentUi;
+Lcom/musicone/source/sdk/SourceContentUi;
+Lcom/musicone/source/sdk/SourceContents;
+Lcom/musicone/source/sdk/SourceCursorRequest;
+Lcom/musicone/source/sdk/SourceDailyRecommendations;
+Lcom/musicone/source/sdk/SourceDescriptor;
+Lcom/musicone/source/sdk/SourceDiscovery;
+Lcom/musicone/source/sdk/SourceEntities;
+Lcom/musicone/source/sdk/SourceEntity;
+Lcom/musicone/source/sdk/SourceEntityArtwork;
+Lcom/musicone/source/sdk/SourceEntityRef;
+Lcom/musicone/source/sdk/SourceEntry$DefaultImpls;
+Lcom/musicone/source/sdk/SourceEntry;
+Lcom/musicone/source/sdk/SourceEnvironment;
+Lcom/musicone/source/sdk/SourceFavorites;
+Lcom/musicone/source/sdk/SourceFetchPolicy;
+Lcom/musicone/source/sdk/SourceHomeContinuation;
+Lcom/musicone/source/sdk/SourceHomePresentation;
+Lcom/musicone/source/sdk/SourceHomeSection;
+Lcom/musicone/source/sdk/SourceHomeSectionPresentation;
+Lcom/musicone/source/sdk/SourceHost;
+Lcom/musicone/source/sdk/SourceImporting;
+Lcom/musicone/source/sdk/SourceKind;
+Lcom/musicone/source/sdk/SourceLegacySession;
+Lcom/musicone/source/sdk/SourceLibrarySection;
+Lcom/musicone/source/sdk/SourceLoginMethod;
+Lcom/musicone/source/sdk/SourceLyricBehavior$DefaultImpls;
+Lcom/musicone/source/sdk/SourceLyricBehavior;
+Lcom/musicone/source/sdk/SourceLyricLine;
+Lcom/musicone/source/sdk/SourceLyricProvider;
+Lcom/musicone/source/sdk/SourceLyricTiming;
+Lcom/musicone/source/sdk/SourceLyricWord;
+Lcom/musicone/source/sdk/SourceLyrics;
+Lcom/musicone/source/sdk/SourceMediaPlayback$DefaultImpls;
+Lcom/musicone/source/sdk/SourceMediaPlayback;
+Lcom/musicone/source/sdk/SourceMembershipDetector;
+Lcom/musicone/source/sdk/SourceMembershipProvider;
+Lcom/musicone/source/sdk/SourceMigrationReceipt;
+Lcom/musicone/source/sdk/SourceMigrationStatus;
+Lcom/musicone/source/sdk/SourceOperationException;
+Lcom/musicone/source/sdk/SourcePage;
+Lcom/musicone/source/sdk/SourcePayload;
+Lcom/musicone/source/sdk/SourcePermissions;
+Lcom/musicone/source/sdk/SourcePlayback;
+Lcom/musicone/source/sdk/SourcePlaybackBehavior$DefaultImpls;
+Lcom/musicone/source/sdk/SourcePlaybackBehavior;
+Lcom/musicone/source/sdk/SourcePlaybackPurpose;
+Lcom/musicone/source/sdk/SourcePlaybackRequest;
+Lcom/musicone/source/sdk/SourcePlaybackResource;
+Lcom/musicone/source/sdk/SourcePlaybackSessionEvent;
+Lcom/musicone/source/sdk/SourcePlaybackSessionEventType;
+Lcom/musicone/source/sdk/SourcePlaybackSessionObserver;
+Lcom/musicone/source/sdk/SourcePlaybackSessionProvider;
+Lcom/musicone/source/sdk/SourcePlayerAudioInfo;
+Lcom/musicone/source/sdk/SourcePlayerAudioInfoAccess;
+Lcom/musicone/source/sdk/SourcePlayerBackdropAccess;
+Lcom/musicone/source/sdk/SourcePlayerDismissGestureActions;
+Lcom/musicone/source/sdk/SourcePlayerForm;
+Lcom/musicone/source/sdk/SourcePlayerInsets;
+Lcom/musicone/source/sdk/SourcePlayerLyricLine;
+Lcom/musicone/source/sdk/SourcePlayerLyricWord;
+Lcom/musicone/source/sdk/SourcePlayerLyrics;
+Lcom/musicone/source/sdk/SourcePlayerLyricsDataAccess;
+Lcom/musicone/source/sdk/SourcePlayerLyricsMotion$ComposeDefaultImpls;
+Lcom/musicone/source/sdk/SourcePlayerLyricsMotion;
+Lcom/musicone/source/sdk/SourcePlayerLyricsMotionAccess;
+Lcom/musicone/source/sdk/SourcePlayerLyricsState;
+Lcom/musicone/source/sdk/SourcePlayerLyricsStyle;
+Lcom/musicone/source/sdk/SourcePlayerOpening;
+Lcom/musicone/source/sdk/SourcePlayerPresentation$DefaultImpls;
+Lcom/musicone/source/sdk/SourcePlayerPresentation;
+Lcom/musicone/source/sdk/SourcePlayerQuality;
+Lcom/musicone/source/sdk/SourcePlayerQueueAccess;
+Lcom/musicone/source/sdk/SourcePlayerQueueGestureActions;
+Lcom/musicone/source/sdk/SourcePlayerQueueSnapshot;
+Lcom/musicone/source/sdk/SourcePlayerSeekPreviewActions;
+Lcom/musicone/source/sdk/SourcePlayerSharedElement;
+Lcom/musicone/source/sdk/SourcePlayerSharedSource;
+Lcom/musicone/source/sdk/SourcePlayerSharedSourceAccess;
+Lcom/musicone/source/sdk/SourcePlayerSnapshot;
+Lcom/musicone/source/sdk/SourcePlayerTimeline;
+Lcom/musicone/source/sdk/SourcePlayerTrackMenuActions;
+Lcom/musicone/source/sdk/SourcePlayerTransition;
+Lcom/musicone/source/sdk/SourcePlayerUiActions;
+Lcom/musicone/source/sdk/SourcePlayerUiContext$ComposeDefaultImpls;
+Lcom/musicone/source/sdk/SourcePlayerUiContext;
+Lcom/musicone/source/sdk/SourcePlayerUiDeclaration;
+Lcom/musicone/source/sdk/SourcePlayerUiProvider;
+Lcom/musicone/source/sdk/SourcePlayerUiProviderAccess;
+Lcom/musicone/source/sdk/SourcePresentation;
+Lcom/musicone/source/sdk/SourceRadio;
+Lcom/musicone/source/sdk/SourceRadioBatch;
+Lcom/musicone/source/sdk/SourceRecentSnapshot;
+Lcom/musicone/source/sdk/SourceRemoteCollections;
+Lcom/musicone/source/sdk/SourceRoute;
+Lcom/musicone/source/sdk/SourceSearch;
+Lcom/musicone/source/sdk/SourceSearchKind;
+Lcom/musicone/source/sdk/SourceSearchResult;
+Lcom/musicone/source/sdk/SourceSessionSnapshot;
+Lcom/musicone/source/sdk/SourceSessionStatus;
+Lcom/musicone/source/sdk/SourceSettings;
+Lcom/musicone/source/sdk/SourceSubscriptions;
+Lcom/musicone/source/sdk/SourceTrack;
+Lcom/musicone/source/sdk/SourceTrackBadge;
+Lcom/musicone/source/sdk/SourceTrackDetails;
+Lcom/musicone/source/sdk/SourceTrackTheme;
+Lcom/musicone/source/sdk/SourceUiHost;
+Lcom/musicone/source/sdk/SourceVisuals;
+Lcom/musicone/source/sdk/TrackAccessBadge;
+Lcom/musicone/source/sdk/TrackAccessInfo;
+Lcom/musicone/source/sdk/TrackIdentity;
+=== SDK fields referenced ===
+Lcom/musicone/source/sdk/SourceArtwork; $stable I
+Lcom/musicone/source/sdk/SourceAuthProgress; CONFIRMATION_REQUIRED Lcom/musicone/source/sdk/SourceAuthProgress;
+Lcom/musicone/source/sdk/SourceAuthProgress; EXPIRED Lcom/musicone/source/sdk/SourceAuthProgress;
+Lcom/musicone/source/sdk/SourceAuthProgress; SUCCEEDED Lcom/musicone/source/sdk/SourceAuthProgress;
+Lcom/musicone/source/sdk/SourceAuthProgress; WAITING Lcom/musicone/source/sdk/SourceAuthProgress;
+Lcom/musicone/source/sdk/SourceCapability; ACCOUNT Lcom/musicone/source/sdk/SourceCapability;
+Lcom/musicone/source/sdk/SourceCapability; ALBUM Lcom/musicone/source/sdk/SourceCapability;
+Lcom/musicone/source/sdk/SourceCapability; ARTIST Lcom/musicone/source/sdk/SourceCapability;
+Lcom/musicone/source/sdk/SourceCapability; HOME Lcom/musicone/source/sdk/SourceCapability;
+Lcom/musicone/source/sdk/SourceCapability; LYRICS Lcom/musicone/source/sdk/SourceCapability;
+Lcom/musicone/source/sdk/SourceCapability; PLAYBACK Lcom/musicone/source/sdk/SourceCapability;
+Lcom/musicone/source/sdk/SourceCapability; PLAYLIST Lcom/musicone/source/sdk/SourceCapability;
+Lcom/musicone/source/sdk/SourceCapability; RADIO Lcom/musicone/source/sdk/SourceCapability;
+Lcom/musicone/source/sdk/SourceCapability; SEARCH Lcom/musicone/source/sdk/SourceCapability;
+Lcom/musicone/source/sdk/SourceCollectionOperation; CHANGE_TRACKS Lcom/musicone/source/sdk/SourceCollectionOperation;
+Lcom/musicone/source/sdk/SourceCollectionOperation; CREATE Lcom/musicone/source/sdk/SourceCollectionOperation;
+Lcom/musicone/source/sdk/SourceCollectionOperation; DELETE Lcom/musicone/source/sdk/SourceCollectionOperation;
+Lcom/musicone/source/sdk/SourceCollectionOperation; EDIT Lcom/musicone/source/sdk/SourceCollectionOperation;
+Lcom/musicone/source/sdk/SourceFetchPolicy; CACHE_FIRST Lcom/musicone/source/sdk/SourceFetchPolicy;
+Lcom/musicone/source/sdk/SourceKind; MAIN Lcom/musicone/source/sdk/SourceKind;
+Lcom/musicone/source/sdk/SourceLibrarySection; CREATED_COLLECTIONS Lcom/musicone/source/sdk/SourceLibrarySection;
+Lcom/musicone/source/sdk/SourceLibrarySection; FAVORITE_TRACKS Lcom/musicone/source/sdk/SourceLibrarySection;
+Lcom/musicone/source/sdk/SourceLibrarySection; SAVED_COLLECTIONS Lcom/musicone/source/sdk/SourceLibrarySection;
+Lcom/musicone/source/sdk/SourceMigrationStatus; ALREADY_IMPORTED Lcom/musicone/source/sdk/SourceMigrationStatus;
+Lcom/musicone/source/sdk/SourceMigrationStatus; EXISTING_SESSION_PRESERVED Lcom/musicone/source/sdk/SourceMigrationStatus;
+Lcom/musicone/source/sdk/SourceMigrationStatus; IMPORTED Lcom/musicone/source/sdk/SourceMigrationStatus;
+Lcom/musicone/source/sdk/SourcePlaybackPurpose; CACHE Lcom/musicone/source/sdk/SourcePlaybackPurpose;
+Lcom/musicone/source/sdk/SourcePlaybackPurpose; PLAYBACK Lcom/musicone/source/sdk/SourcePlaybackPurpose;
+Lcom/musicone/source/sdk/SourcePlaybackPurpose; PREFETCH Lcom/musicone/source/sdk/SourcePlaybackPurpose;
+Lcom/musicone/source/sdk/SourcePlaybackSessionEventType; END Lcom/musicone/source/sdk/SourcePlaybackSessionEventType;
+Lcom/musicone/source/sdk/SourcePlaybackSessionEventType; PAUSE Lcom/musicone/source/sdk/SourcePlaybackSessionEventType;
+Lcom/musicone/source/sdk/SourcePlaybackSessionEventType; START Lcom/musicone/source/sdk/SourcePlaybackSessionEventType;
+Lcom/musicone/source/sdk/SourcePlayerForm; PHONE_LANDSCAPE Lcom/musicone/source/sdk/SourcePlayerForm;
+Lcom/musicone/source/sdk/SourcePlayerForm; PHONE_PORTRAIT Lcom/musicone/source/sdk/SourcePlayerForm;
+Lcom/musicone/source/sdk/SourcePlayerForm; TABLET Lcom/musicone/source/sdk/SourcePlayerForm;
+Lcom/musicone/source/sdk/SourcePlayerLyricLine; $stable I
+Lcom/musicone/source/sdk/SourcePlayerLyrics; $stable I
+Lcom/musicone/source/sdk/SourcePlayerLyricsState; READY Lcom/musicone/source/sdk/SourcePlayerLyricsState;
+Lcom/musicone/source/sdk/SourcePlayerLyricsStyle; SIDE Lcom/musicone/source/sdk/SourcePlayerLyricsStyle;
+Lcom/musicone/source/sdk/SourcePlayerLyricsStyle; STACKED Lcom/musicone/source/sdk/SourcePlayerLyricsStyle;
+Lcom/musicone/source/sdk/SourcePlayerSharedElement; ARTIST Lcom/musicone/source/sdk/SourcePlayerSharedElement;
+Lcom/musicone/source/sdk/SourcePlayerSharedElement; ARTWORK Lcom/musicone/source/sdk/SourcePlayerSharedElement;
+Lcom/musicone/source/sdk/SourcePlayerSharedElement; PLAY_PAUSE Lcom/musicone/source/sdk/SourcePlayerSharedElement;
+Lcom/musicone/source/sdk/SourcePlayerSharedElement; TITLE Lcom/musicone/source/sdk/SourcePlayerSharedElement;
+Lcom/musicone/source/sdk/SourcePlayerUiDeclaration; $stable I
+Lcom/musicone/source/sdk/SourceSearchKind; ALBUM Lcom/musicone/source/sdk/SourceSearchKind;
+Lcom/musicone/source/sdk/SourceSearchKind; ARTIST Lcom/musicone/source/sdk/SourceSearchKind;
+Lcom/musicone/source/sdk/SourceSearchKind; COLLECTION Lcom/musicone/source/sdk/SourceSearchKind;
+Lcom/musicone/source/sdk/SourceSearchKind; TRACK Lcom/musicone/source/sdk/SourceSearchKind;
+Lcom/musicone/source/sdk/SourceSessionStatus; AUTHENTICATED Lcom/musicone/source/sdk/SourceSessionStatus;
+Lcom/musicone/source/sdk/SourceSessionStatus; EXPIRED Lcom/musicone/source/sdk/SourceSessionStatus;
+Lcom/musicone/source/sdk/SourceSessionStatus; GUEST Lcom/musicone/source/sdk/SourceSessionStatus;
+Lcom/musicone/source/sdk/SourceTrackDetails; $stable I
+Lcom/musicone/source/sdk/TrackAccessBadge; MEMBERSHIP Lcom/musicone/source/sdk/TrackAccessBadge;
+Lcom/musicone/source/sdk/TrackAccessBadge; PURCHASE Lcom/musicone/source/sdk/TrackAccessBadge;
+=== SDK methods referenced ===
+Lcom/musicone/source/sdk/PlaybackAddress; <init>(Ljava/lang/String;,Ljava/util/Map;,Ljava/util/List;,Ljava/lang/String;,Ljava/lang/String;,Ljava/lang/Long;,I,Lkotlin/jvm/internal/DefaultConstructorMarker;)V
+Lcom/musicone/source/sdk/SourceAccount; <init>(Ljava/lang/String;,Ljava/lang/String;,Ljava/lang/String;,Ljava/lang/String;,Ljava/lang/String;,Ljava/lang/String;,Ljava/lang/Long;,Ljava/lang/Long;)V
+Lcom/musicone/source/sdk/SourceAccountState; <init>(Lcom/musicone/source/sdk/SourceSessionStatus;,Lcom/musicone/source/sdk/SourceAccount;,J)V
+Lcom/musicone/source/sdk/SourceAccountState; getRevision()J
+Lcom/musicone/source/sdk/SourceArtwork; <init>(Ljava/lang/String;,J,J,Ljava/lang/String;)V
+Lcom/musicone/source/sdk/SourceArtwork; <init>(Ljava/lang/String;,J,J,Ljava/lang/String;,I,Lkotlin/jvm/internal/DefaultConstructorMarker;)V
+Lcom/musicone/source/sdk/SourceArtwork; getEndArgb()J
+Lcom/musicone/source/sdk/SourceArtwork; getMark()Ljava/lang/String;
+Lcom/musicone/source/sdk/SourceArtwork; getStartArgb()J
+Lcom/musicone/source/sdk/SourceArtwork; getUrl()Ljava/lang/String;
+Lcom/musicone/source/sdk/SourceAudioQuality; <init>(Ljava/lang/String;,Ljava/lang/String;,Ljava/lang/String;,Z,Ljava/lang/String;,Lcom/musicone/source/sdk/SourcePayload;,I,Lkotlin/jvm/internal/DefaultConstructorMarker;)V
+Lcom/musicone/source/sdk/SourceAuthChallenge; <init>(Ljava/lang/String;,Ljava/lang/String;,Ljava/lang/String;,Ljava/lang/String;,Ljava/lang/String;,Lcom/musicone/source/sdk/SourcePayload;,I,Lkotlin/jvm/internal/DefaultConstructorMarker;)V
+Lcom/musicone/source/sdk/SourceAuthChallenge; getId()Ljava/lang/String;
+Lcom/musicone/source/sdk/SourceAuthChallenge; getKind()Ljava/lang/String;
+Lcom/musicone/source/sdk/SourceAuthChallenge; getMessage()Ljava/lang/String;
+Lcom/musicone/source/sdk/SourceAuthResult; <init>(Lcom/musicone/source/sdk/SourceAuthProgress;,Ljava/lang/String;,Lcom/musicone/source/sdk/SourceAuthChallenge;,Lcom/musicone/source/sdk/SourceAccount;,I,Lkotlin/jvm/internal/DefaultConstructorMarker;)V
+Lcom/musicone/source/sdk/SourceAuthResult; getChallenge()Lcom/musicone/source/sdk/SourceAuthChallenge;
+Lcom/musicone/source/sdk/SourceAuthResult; getMessage()Ljava/lang/String;
+Lcom/musicone/source/sdk/SourceAuthResult; getProgress()Lcom/musicone/source/sdk/SourceAuthProgress;
+Lcom/musicone/source/sdk/SourceBasicComponents$ComposeDefaultImpls; Artwork$default(Lcom/musicone/source/sdk/SourceArtwork;,Landroidx/compose/ui/Modifier;,F,Z,F,Lcom/musicone/source/sdk/SourceBasicComponents;,Landroidx/compose/runtime/Composer;,I,I)V
+Lcom/musicone/source/sdk/SourceBasicComponents$ComposeDefaultImpls; TrackBadges$default(Lcom/musicone/source/sdk/SourceTrackDetails;,Z,Lcom/musicone/source/sdk/SourceBasicComponents;,Landroidx/compose/runtime/Composer;,I,I)V
+Lcom/musicone/source/sdk/SourceCollection; <init>(Lcom/musicone/source/sdk/TrackIdentity;,Ljava/lang/String;,Ljava/lang/String;,Ljava/lang/String;,Ljava/lang/String;,Ljava/lang/Integer;,Lcom/musicone/source/sdk/SourceArtwork;,Z,Z,Lcom/musicone/source/sdk/SourcePayload;)V
+Lcom/musicone/source/sdk/SourceCollection; getAccountFavorites()Z
+Lcom/musicone/source/sdk/SourceCollection; getArtwork()Lcom/musicone/source/sdk/SourceArtwork;
+Lcom/musicone/source/sdk/SourceCollection; getCount()Ljava/lang/Integer;
+Lcom/musicone/source/sdk/SourceCollection; getDescription()Ljava/lang/String;
+Lcom/musicone/source/sdk/SourceCollection; getIdentity()Lcom/musicone/source/sdk/TrackIdentity;
+Lcom/musicone/source/sdk/SourceCollection; getOwned()Z
+Lcom/musicone/source/sdk/SourceCollection; getPayload()Lcom/musicone/source/sdk/SourcePayload;
+Lcom/musicone/source/sdk/SourceCollection; getStableId()Ljava/lang/String;
+Lcom/musicone/source/sdk/SourceCollection; getSubtitle()Ljava/lang/String;
+Lcom/musicone/source/sdk/SourceCollection; getTitle()Ljava/lang/String;
+Lcom/musicone/source/sdk/SourceCollectionEdit; getArtworkUri()Ljava/lang/String;
+Lcom/musicone/source/sdk/SourceCollectionEdit; getDescription()Ljava/lang/String;
+Lcom/musicone/source/sdk/SourceCollectionEdit; getTitle()Ljava/lang/String;
+Lcom/musicone/source/sdk/SourceCollectionMembership$DefaultImpls; getSupportsMembership(Lcom/musicone/source/sdk/SourceCollectionMembership;)Z
+Lcom/musicone/source/sdk/SourceCollectionSortOption; <init>(Ljava/lang/String;,Ljava/lang/String;)V
+Lcom/musicone/source/sdk/SourceComponentUi$DefaultImpls; forSource$default(Lcom/musicone/source/sdk/SourceComponentUi;,Ljava/lang/String;,Lkotlin/jvm/functions/Function0;,I,Ljava/lang/Object;)Lcom/musicone/source/sdk/SourceComponentScope;
+Lcom/musicone/source/sdk/SourceContentUi; getComponents()Lcom/musicone/source/sdk/SourceComponentUi;
+Lcom/musicone/source/sdk/SourceCursorRequest; <init>(Ljava/lang/String;,I,Lcom/musicone/source/sdk/SourceFetchPolicy;,I,Lkotlin/jvm/internal/DefaultConstructorMarker;)V
+Lcom/musicone/source/sdk/SourceCursorRequest; getCursor()Ljava/lang/String;
+Lcom/musicone/source/sdk/SourceCursorRequest; getLimit()I
+Lcom/musicone/source/sdk/SourceDescriptor; <init>(Ljava/lang/String;,Ljava/lang/String;,Lcom/musicone/source/sdk/SourceKind;,J,Ljava/lang/String;,Ljava/util/Set;,Z,Z,Lcom/musicone/source/sdk/SourcePermissions;,Lcom/musicone/source/sdk/SourcePresentation;)V
+Lcom/musicone/source/sdk/SourceDescriptor; getCapabilities()Ljava/util/Set;
+Lcom/musicone/source/sdk/SourceEntity; <init>(Lcom/musicone/source/sdk/SourceEntityRef;,Ljava/lang/String;,Lcom/musicone/source/sdk/SourceArtwork;,Ljava/util/Map;)V
+Lcom/musicone/source/sdk/SourceEntity; <init>(Lcom/musicone/source/sdk/SourceEntityRef;,Ljava/lang/String;,Lcom/musicone/source/sdk/SourceArtwork;,Ljava/util/Map;,I,Lkotlin/jvm/internal/DefaultConstructorMarker;)V
+Lcom/musicone/source/sdk/SourceEntity; getArtwork()Lcom/musicone/source/sdk/SourceArtwork;
+Lcom/musicone/source/sdk/SourceEntityRef; <init>(Ljava/lang/String;,Ljava/lang/String;,Ljava/lang/String;,Lcom/musicone/source/sdk/SourcePayload;)V
+Lcom/musicone/source/sdk/SourceEntityRef; <init>(Ljava/lang/String;,Ljava/lang/String;,Ljava/lang/String;,Lcom/musicone/source/sdk/SourcePayload;,I,Lkotlin/jvm/internal/DefaultConstructorMarker;)V
+Lcom/musicone/source/sdk/SourceEntityRef; copy$default(Lcom/musicone/source/sdk/SourceEntityRef;,Ljava/lang/String;,Ljava/lang/String;,Ljava/lang/String;,Lcom/musicone/source/sdk/SourcePayload;,I,Ljava/lang/Object;)Lcom/musicone/source/sdk/SourceEntityRef;
+Lcom/musicone/source/sdk/SourceEntityRef; getId()Ljava/lang/String;
+Lcom/musicone/source/sdk/SourceEntityRef; getKind()Ljava/lang/String;
+Lcom/musicone/source/sdk/SourceEntityRef; getName()Ljava/lang/String;
+Lcom/musicone/source/sdk/SourceEntityRef; getPayload()Lcom/musicone/source/sdk/SourcePayload;
+Lcom/musicone/source/sdk/SourceEntry$DefaultImpls; getChildItems(Lcom/musicone/source/sdk/SourceEntry;)Lcom/musicone/source/sdk/SourceChildItems;
+Lcom/musicone/source/sdk/SourceEntry$DefaultImpls; getContents(Lcom/musicone/source/sdk/SourceEntry;)Lcom/musicone/source/sdk/SourceContents;
+Lcom/musicone/source/sdk/SourceEntry$DefaultImpls; getImporting(Lcom/musicone/source/sdk/SourceEntry;)Lcom/musicone/source/sdk/SourceImporting;
+Lcom/musicone/source/sdk/SourceEntry$DefaultImpls; getPageState(Lcom/musicone/source/sdk/SourceEntry;)Lkotlinx/coroutines/flow/StateFlow;
+Lcom/musicone/source/sdk/SourceEntry$DefaultImpls; getRemoteCollections(Lcom/musicone/source/sdk/SourceEntry;)Lcom/musicone/source/sdk/SourceRemoteCollections;
+Lcom/musicone/source/sdk/SourceEntry$DefaultImpls; getSettings(Lcom/musicone/source/sdk/SourceEntry;)Lcom/musicone/source/sdk/SourceSettings;
+Lcom/musicone/source/sdk/SourceEntry$DefaultImpls; getSubscriptions(Lcom/musicone/source/sdk/SourceEntry;)Lcom/musicone/source/sdk/SourceSubscriptions;
+Lcom/musicone/source/sdk/SourceEntry$DefaultImpls; getVisuals(Lcom/musicone/source/sdk/SourceEntry;)Lcom/musicone/source/sdk/SourceVisuals;
+Lcom/musicone/source/sdk/SourceEntry$DefaultImpls; onBack(Lcom/musicone/source/sdk/SourceEntry;)Z
+Lcom/musicone/source/sdk/SourceEnvironment; getContext()Landroid/content/Context;
+Lcom/musicone/source/sdk/SourceEnvironment; getHost()Lcom/musicone/source/sdk/SourceHost;
+Lcom/musicone/source/sdk/SourceEnvironment; getValidationOnly()Z
+Lcom/musicone/source/sdk/SourceHomePresentation; <init>(Ljava/lang/String;,Z,Z,Ljava/lang/String;,Ljava/lang/Integer;)V
+Lcom/musicone/source/sdk/SourceHomeSection; <init>(Ljava/lang/String;,Ljava/lang/String;,Ljava/util/List;,Ljava/util/List;,Ljava/util/List;,Lcom/musicone/source/sdk/SourcePayload;,I,Lkotlin/jvm/internal/DefaultConstructorMarker;)V
+Lcom/musicone/source/sdk/SourceHomeSection; getId()Ljava/lang/String;
+Lcom/musicone/source/sdk/SourceHomeSection; getPayload()Lcom/musicone/source/sdk/SourcePayload;
+Lcom/musicone/source/sdk/SourceHost; exitSource()V
+Lcom/musicone/source/sdk/SourceHost; getContentUi()Lcom/musicone/source/sdk/SourceContentUi;
+Lcom/musicone/source/sdk/SourceHost; getReduceMotion()Z
+Lcom/musicone/source/sdk/SourceHost; getUi()Lcom/musicone/source/sdk/SourceUiHost;
+Lcom/musicone/source/sdk/SourceHost; registerTask(Lkotlin/jvm/functions/Function0;)Ljava/lang/AutoCloseable;
+Lcom/musicone/source/sdk/SourceHost; reportError(Ljava/lang/String;)V
+Lcom/musicone/source/sdk/SourceLegacySession; getMigrationId()Ljava/lang/String;
+Lcom/musicone/source/sdk/SourceLegacySession; getPreferenceNamespaces()Ljava/util/Map;
+Lcom/musicone/source/sdk/SourceLegacySession; getSourceId()Ljava/lang/String;
+Lcom/musicone/source/sdk/SourceLibrarySection; ordinal()I
+Lcom/musicone/source/sdk/SourceLibrarySection; values()[Lcom/musicone/source/sdk/SourceLibrarySection;
+Lcom/musicone/source/sdk/SourceLoginMethod; <init>(Ljava/lang/String;,Ljava/lang/String;)V
+Lcom/musicone/source/sdk/SourceLyricBehavior$DefaultImpls; getPreserveVerbatimFallback(Lcom/musicone/source/sdk/SourceLyricBehavior;)Z
+Lcom/musicone/source/sdk/SourceLyricLine; <init>(J,Ljava/lang/String;,Ljava/util/List;,Ljava/lang/String;,Ljava/lang/String;,I)V
+Lcom/musicone/source/sdk/SourceLyricLine; getParserVersion()I
+Lcom/musicone/source/sdk/SourceLyricLine; getStartMs()J
+Lcom/musicone/source/sdk/SourceLyricLine; getText()Ljava/lang/String;
+Lcom/musicone/source/sdk/SourceLyricLine; getTranslation()Ljava/lang/String;
+Lcom/musicone/source/sdk/SourceLyricLine; getTransliteration()Ljava/lang/String;
+Lcom/musicone/source/sdk/SourceLyricLine; getWords()Ljava/util/List;
+Lcom/musicone/source/sdk/SourceLyricTiming; <init>(J,J)V
+Lcom/musicone/source/sdk/SourceLyricWord; <init>(J,J,Ljava/lang/String;)V
+Lcom/musicone/source/sdk/SourceLyricWord; getDurationMs()J
+Lcom/musicone/source/sdk/SourceLyricWord; getStartMs()J
+Lcom/musicone/source/sdk/SourceLyricWord; getText()Ljava/lang/String;
+Lcom/musicone/source/sdk/SourceLyrics; <init>(Ljava/util/List;,Ljava/lang/String;,I,Lkotlin/jvm/internal/DefaultConstructorMarker;)V
+Lcom/musicone/source/sdk/SourceLyrics; getLines()Ljava/util/List;
+Lcom/musicone/source/sdk/SourceMediaPlayback$DefaultImpls; getFollowsMainQualityPreference(Lcom/musicone/source/sdk/SourceMediaPlayback;)Z
+Lcom/musicone/source/sdk/SourceMigrationReceipt; <init>(Ljava/lang/String;,Lcom/musicone/source/sdk/SourceMigrationStatus;)V
+Lcom/musicone/source/sdk/SourceOperationException; <init>(Ljava/lang/String;,Ljava/lang/String;,Z)V
+Lcom/musicone/source/sdk/SourcePage; <init>(Ljava/util/List;,Ljava/lang/String;)V
+Lcom/musicone/source/sdk/SourcePage; getItems()Ljava/util/List;
+Lcom/musicone/source/sdk/SourcePage; getNextCursor()Ljava/lang/String;
+Lcom/musicone/source/sdk/SourcePayload; <init>(Ljava/lang/String;,I,Ljava/lang/String;)V
+Lcom/musicone/source/sdk/SourcePayload; getEncoded()Ljava/lang/String;
+Lcom/musicone/source/sdk/SourcePayload; getFormat()Ljava/lang/String;
+Lcom/musicone/source/sdk/SourcePermissions; <init>(Z,Z,Z,I,Lkotlin/jvm/internal/DefaultConstructorMarker;)V
+Lcom/musicone/source/sdk/SourcePlaybackBehavior$DefaultImpls; getPauseOnFailure(Lcom/musicone/source/sdk/SourcePlaybackBehavior;)Z
+Lcom/musicone/source/sdk/SourcePlaybackBehavior$DefaultImpls; getRenewOnPlayerErrorLimit(Lcom/musicone/source/sdk/SourcePlaybackBehavior;)I
+Lcom/musicone/source/sdk/SourcePlaybackBehavior$DefaultImpls; getSkipOnPlayerError(Lcom/musicone/source/sdk/SourcePlaybackBehavior;)Z
+Lcom/musicone/source/sdk/SourcePlaybackPurpose; ordinal()I
+Lcom/musicone/source/sdk/SourcePlaybackPurpose; values()[Lcom/musicone/source/sdk/SourcePlaybackPurpose;
+Lcom/musicone/source/sdk/SourcePlaybackRequest; <init>(Lcom/musicone/source/sdk/SourceTrackDetails;,Ljava/lang/String;,Ljava/util/Set;,Ljava/util/Set;,Z,Lcom/musicone/source/sdk/SourcePlaybackPurpose;,I,Lkotlin/jvm/internal/DefaultConstructorMarker;)V
+Lcom/musicone/source/sdk/SourcePlaybackRequest; getPurpose()Lcom/musicone/source/sdk/SourcePlaybackPurpose;
+Lcom/musicone/source/sdk/SourcePlaybackRequest; getQualityId()Ljava/lang/String;
+Lcom/musicone/source/sdk/SourcePlaybackRequest; getTrack()Lcom/musicone/source/sdk/SourceTrackDetails;
+Lcom/musicone/source/sdk/SourcePlaybackResource; <init>(Lcom/musicone/source/sdk/PlaybackAddress;,Ljava/lang/String;,Ljava/lang/String;,Ljava/lang/String;,Ljava/util/List;,Lcom/musicone/source/sdk/SourcePayload;,Ljava/lang/String;,I,Ljava/lang/String;,Z,Z,I,Lkotlin/jvm/internal/DefaultConstructorMarker;)V
+Lcom/musicone/source/sdk/SourcePlaybackResource; getAddress()Lcom/musicone/source/sdk/PlaybackAddress;
+Lcom/musicone/source/sdk/SourcePlaybackSessionEvent; getOccurredAtMs()J
+Lcom/musicone/source/sdk/SourcePlaybackSessionEvent; getPlayedMs()J
+Lcom/musicone/source/sdk/SourcePlaybackSessionEvent; getSequence()J
+Lcom/musicone/source/sdk/SourcePlaybackSessionEvent; getSessionId()Ljava/lang/String;
+Lcom/musicone/source/sdk/SourcePlaybackSessionEvent; getTrack()Lcom/musicone/source/sdk/SourceTrackDetails;
+Lcom/musicone/source/sdk/SourcePlaybackSessionEvent; getType()Lcom/musicone/source/sdk/SourcePlaybackSessionEventType;
+Lcom/musicone/source/sdk/SourcePlayerAudioInfo; getBitDepth()I
+Lcom/musicone/source/sdk/SourcePlayerAudioInfo; getCodec()Ljava/lang/String;
+Lcom/musicone/source/sdk/SourcePlayerAudioInfo; getSampleRate()I
+Lcom/musicone/source/sdk/SourcePlayerAudioInfo; getSummary()Ljava/lang/String;
+Lcom/musicone/source/sdk/SourcePlayerAudioInfoAccess; getAudioInfo()Lcom/musicone/source/sdk/SourcePlayerAudioInfo;
+Lcom/musicone/source/sdk/SourcePlayerBackdropAccess; Backdrop(Landroidx/compose/ui/Modifier;,Landroidx/compose/runtime/Composer;,I)V
+Lcom/musicone/source/sdk/SourcePlayerDismissGestureActions; dismissDrag(F)V
+Lcom/musicone/source/sdk/SourcePlayerDismissGestureActions; dismissDragCancel()V
+Lcom/musicone/source/sdk/SourcePlayerDismissGestureActions; dismissDragEnd(F)V
+Lcom/musicone/source/sdk/SourcePlayerDismissGestureActions; dismissDragStart()Z
+Lcom/musicone/source/sdk/SourcePlayerForm; ordinal()I
+Lcom/musicone/source/sdk/SourcePlayerForm; values()[Lcom/musicone/source/sdk/SourcePlayerForm;
+Lcom/musicone/source/sdk/SourcePlayerInsets; getBottom-D9Ej5fM()F
+Lcom/musicone/source/sdk/SourcePlayerInsets; getLeft-D9Ej5fM()F
+Lcom/musicone/source/sdk/SourcePlayerInsets; getRight-D9Ej5fM()F
+Lcom/musicone/source/sdk/SourcePlayerInsets; getTop-D9Ej5fM()F
+Lcom/musicone/source/sdk/SourcePlayerLyricLine; getText()Ljava/lang/String;
+Lcom/musicone/source/sdk/SourcePlayerLyricLine; getTimeMs()J
+Lcom/musicone/source/sdk/SourcePlayerLyricLine; getWords()Ljava/util/List;
+Lcom/musicone/source/sdk/SourcePlayerLyricLine; hashCode()I
+Lcom/musicone/source/sdk/SourcePlayerLyricWord; getEndMs()J
+Lcom/musicone/source/sdk/SourcePlayerLyricWord; getStartMs()J
+Lcom/musicone/source/sdk/SourcePlayerLyricWord; getText()Ljava/lang/String;
+Lcom/musicone/source/sdk/SourcePlayerLyrics; getLineLeadMs()J
+Lcom/musicone/source/sdk/SourcePlayerLyrics; getLines()Ljava/util/List;
+Lcom/musicone/source/sdk/SourcePlayerLyrics; getState()Lcom/musicone/source/sdk/SourcePlayerLyricsState;
+Lcom/musicone/source/sdk/SourcePlayerLyrics; getTrackId()Ljava/lang/String;
+Lcom/musicone/source/sdk/SourcePlayerLyrics; getWordLeadMs()J
+Lcom/musicone/source/sdk/SourcePlayerLyricsDataAccess; getLyricsData()Lcom/musicone/source/sdk/SourcePlayerLyrics;
+Lcom/musicone/source/sdk/SourcePlayerLyricsMotion$ComposeDefaultImpls; LyricsPanel$default(Lcom/musicone/source/sdk/SourcePlayerLyricsStyle;,Landroidx/compose/ui/Modifier;,Lcom/musicone/source/sdk/SourcePlayerLyricsMotion;,Landroidx/compose/runtime/Composer;,I,I)V
+Lcom/musicone/source/sdk/SourcePlayerLyricsMotion; drag(F)V
+Lcom/musicone/source/sdk/SourcePlayerLyricsMotion; dragCancel()V
+Lcom/musicone/source/sdk/SourcePlayerLyricsMotion; dragEnd(F)V
+Lcom/musicone/source/sdk/SourcePlayerLyricsMotion; dragStart()Z
+Lcom/musicone/source/sdk/SourcePlayerLyricsMotion; getHeaderProgress()F
+Lcom/musicone/source/sdk/SourcePlayerLyricsMotion; getLyricsProgress()F
+Lcom/musicone/source/sdk/SourcePlayerLyricsMotion; getOpened()Z
+Lcom/musicone/source/sdk/SourcePlayerLyricsMotion; setOpened(Z)V
+Lcom/musicone/source/sdk/SourcePlayerLyricsMotionAccess; getLyricsMotion()Lcom/musicone/source/sdk/SourcePlayerLyricsMotion;
+Lcom/musicone/source/sdk/SourcePlayerOpening; <init>(I,Z,Ljava/util/Set;,Z,Z,Ljava/util/Map;,F,Z,Z,I,Lkotlin/jvm/internal/DefaultConstructorMarker;)V
+Lcom/musicone/source/sdk/SourcePlayerPresentation$DefaultImpls; getPendingAudioDescription(Lcom/musicone/source/sdk/SourcePlayerPresentation;)Ljava/lang/String;
+Lcom/musicone/source/sdk/SourcePlayerPresentation$DefaultImpls; qualityCompactLabel(Lcom/musicone/source/sdk/SourcePlayerPresentation;,Ljava/lang/String;)Ljava/lang/String;
+Lcom/musicone/source/sdk/SourcePlayerPresentation$DefaultImpls; qualityLabel(Lcom/musicone/source/sdk/SourcePlayerPresentation;,Ljava/lang/String;)Ljava/lang/String;
+Lcom/musicone/source/sdk/SourcePlayerQuality; getCompactLabel()Ljava/lang/String;
+Lcom/musicone/source/sdk/SourcePlayerQuality; getId()Ljava/lang/String;
+Lcom/musicone/source/sdk/SourcePlayerQuality; getLabel()Ljava/lang/String;
+Lcom/musicone/source/sdk/SourcePlayerQueueAccess; getQueueSnapshot()Lcom/musicone/source/sdk/SourcePlayerQueueSnapshot;
+Lcom/musicone/source/sdk/SourcePlayerQueueGestureActions; queueDrag(F)V
+Lcom/musicone/source/sdk/SourcePlayerQueueGestureActions; queueDragCancel()V
+Lcom/musicone/source/sdk/SourcePlayerQueueGestureActions; queueDragEnd(F)V
+Lcom/musicone/source/sdk/SourcePlayerQueueGestureActions; queueDragStart()Z
+Lcom/musicone/source/sdk/SourcePlayerQueueSnapshot; getCurrentIndex()I
+Lcom/musicone/source/sdk/SourcePlayerQueueSnapshot; getSize()I
+Lcom/musicone/source/sdk/SourcePlayerQueueSnapshot; getUpcoming()Ljava/util/List;
+Lcom/musicone/source/sdk/SourcePlayerSeekPreviewActions; previewSeek(Ljava/lang/String;,J,Ljava/lang/Long;)V
+Lcom/musicone/source/sdk/SourcePlayerSharedSource; getInkArgb()Ljava/lang/Integer;
+Lcom/musicone/source/sdk/SourcePlayerSharedSourceAccess; sharedSource(Lcom/musicone/source/sdk/SourcePlayerSharedElement;)Lcom/musicone/source/sdk/SourcePlayerSharedSource;
+Lcom/musicone/source/sdk/SourcePlayerSnapshot; getActiveQualityId()Ljava/lang/String;
+Lcom/musicone/source/sdk/SourcePlayerSnapshot; getArtworkColors()Ljava/util/List;
+Lcom/musicone/source/sdk/SourcePlayerSnapshot; getFavorite()Z
+Lcom/musicone/source/sdk/SourcePlayerSnapshot; getQualities()Ljava/util/List;
+Lcom/musicone/source/sdk/SourcePlayerSnapshot; getQualityChanging()Z
+Lcom/musicone/source/sdk/SourcePlayerSnapshot; getQualityLoading()Z
+Lcom/musicone/source/sdk/SourcePlayerSnapshot; getRepeatMode()Ljava/lang/String;
+Lcom/musicone/source/sdk/SourcePlayerSnapshot; getShuffle()Z
+Lcom/musicone/source/sdk/SourcePlayerSnapshot; getTrack()Lcom/musicone/source/sdk/SourceTrackDetails;
+Lcom/musicone/source/sdk/SourcePlayerSnapshot; isPlaying()Z
+Lcom/musicone/source/sdk/SourcePlayerTimeline; getAdvancing()Z
+Lcom/musicone/source/sdk/SourcePlayerTimeline; getDurationMs()J
+Lcom/musicone/source/sdk/SourcePlayerTimeline; getGeneration()J
+Lcom/musicone/source/sdk/SourcePlayerTimeline; getPositionMs()J
+Lcom/musicone/source/sdk/SourcePlayerTimeline; getTrackId()Ljava/lang/String;
+Lcom/musicone/source/sdk/SourcePlayerTrackMenuActions; openTrackMenu(F,F,F,F,Z)Z
+Lcom/musicone/source/sdk/SourcePlayerTransition; getInteractive()Z
+Lcom/musicone/source/sdk/SourcePlayerTransition; getProgress()F
+Lcom/musicone/source/sdk/SourcePlayerTransition; getReduceMotion()Z
+Lcom/musicone/source/sdk/SourcePlayerUiActions; cyclePlaybackMode()V
+Lcom/musicone/source/sdk/SourcePlayerUiActions; next()V
+Lcom/musicone/source/sdk/SourcePlayerUiActions; openQueue()V
+Lcom/musicone/source/sdk/SourcePlayerUiActions; previous()V
+Lcom/musicone/source/sdk/SourcePlayerUiActions; refreshQualities()V
+Lcom/musicone/source/sdk/SourcePlayerUiActions; retryLyrics()V
+Lcom/musicone/source/sdk/SourcePlayerUiActions; seekTo(Ljava/lang/String;,J,J)V
+Lcom/musicone/source/sdk/SourcePlayerUiActions; selectQuality(Ljava/lang/String;)V
+Lcom/musicone/source/sdk/SourcePlayerUiActions; toggleFavorite()V
+Lcom/musicone/source/sdk/SourcePlayerUiActions; togglePlay()V
+Lcom/musicone/source/sdk/SourcePlayerUiContext$ComposeDefaultImpls; Lyrics$default(Landroidx/compose/ui/Modifier;,Lcom/musicone/source/sdk/SourcePlayerUiContext;,Landroidx/compose/runtime/Composer;,I,I)V
+Lcom/musicone/source/sdk/SourcePlayerUiContext$ComposeDefaultImpls; SharedElement$default(Lcom/musicone/source/sdk/SourcePlayerSharedElement;,Landroidx/compose/ui/Modifier;,Lkotlin/jvm/functions/Function2;,Lcom/musicone/source/sdk/SourcePlayerUiContext;,Landroidx/compose/runtime/Composer;,I,I)V
+Lcom/musicone/source/sdk/SourcePlayerUiContext; dismiss()V
+Lcom/musicone/source/sdk/SourcePlayerUiContext; getActions()Lcom/musicone/source/sdk/SourcePlayerUiActions;
+Lcom/musicone/source/sdk/SourcePlayerUiContext; getForm()Lcom/musicone/source/sdk/SourcePlayerForm;
+Lcom/musicone/source/sdk/SourcePlayerUiContext; getSafeDrawingInsets()Lcom/musicone/source/sdk/SourcePlayerInsets;
+Lcom/musicone/source/sdk/SourcePlayerUiContext; getSnapshot()Lcom/musicone/source/sdk/SourcePlayerSnapshot;
+Lcom/musicone/source/sdk/SourcePlayerUiContext; getTimeline()Lcom/musicone/source/sdk/SourcePlayerTimeline;
+Lcom/musicone/source/sdk/SourcePlayerUiContext; getTransition()Lcom/musicone/source/sdk/SourcePlayerTransition;
+Lcom/musicone/source/sdk/SourcePlayerUiDeclaration; <init>(Z,Z,Z,Lcom/musicone/source/sdk/SourcePlayerOpening;)V
+Lcom/musicone/source/sdk/SourcePresentation; <init>(Ljava/lang/Long;,Ljava/lang/Long;,Ljava/lang/String;,J,J,Ljava/util/List;,Ljava/util/List;)V
+Lcom/musicone/source/sdk/SourceRadioBatch; <init>(Ljava/util/List;,Lcom/musicone/source/sdk/SourcePayload;)V
+Lcom/musicone/source/sdk/SourceRecentSnapshot; <init>(Ljava/util/List;,I,Ljava/util/List;,I,Ljava/util/List;,I,Ljava/util/List;,I,Lkotlin/jvm/internal/DefaultConstructorMarker;)V
+Lcom/musicone/source/sdk/SourceRoute; getArguments()Ljava/util/Map;
+Lcom/musicone/source/sdk/SourceRoute; getPage()Ljava/lang/String;
+Lcom/musicone/source/sdk/SourceSearchKind; ordinal()I
+Lcom/musicone/source/sdk/SourceSearchKind; values()[Lcom/musicone/source/sdk/SourceSearchKind;
+Lcom/musicone/source/sdk/SourceSearchResult; <init>(Ljava/util/List;,Ljava/util/List;,Ljava/util/List;,Ljava/util/List;,Ljava/lang/String;,I,Lkotlin/jvm/internal/DefaultConstructorMarker;)V
+Lcom/musicone/source/sdk/SourceSearchResult; getNextCursor()Ljava/lang/String;
+Lcom/musicone/source/sdk/SourceSearchResult; getTracks()Ljava/util/List;
+Lcom/musicone/source/sdk/SourceSessionSnapshot; <init>(Ljava/lang/String;,I,Ljava/util/Map;)V
+Lcom/musicone/source/sdk/SourceTrack; <init>(Lcom/musicone/source/sdk/TrackIdentity;,Ljava/lang/String;,Ljava/util/List;,Ljava/lang/String;,Ljava/util/Map;)V
+Lcom/musicone/source/sdk/SourceTrack; getArtworkUrl()Ljava/lang/String;
+Lcom/musicone/source/sdk/SourceTrack; getIdentity()Lcom/musicone/source/sdk/TrackIdentity;
+Lcom/musicone/source/sdk/SourceTrack; getOpaqueData()Ljava/util/Map;
+Lcom/musicone/source/sdk/SourceTrack; getTitle()Ljava/lang/String;
+Lcom/musicone/source/sdk/SourceTrackBadge; <init>(Ljava/lang/String;,Ljava/lang/Long;,Ljava/lang/Long;,Ljava/lang/Long;,Ljava/lang/Long;,I,Lkotlin/jvm/internal/DefaultConstructorMarker;)V
+Lcom/musicone/source/sdk/SourceTrackDetails; <init>(Lcom/musicone/source/sdk/SourceTrack;,Ljava/lang/String;,Ljava/lang/String;,J,Lcom/musicone/source/sdk/SourceArtwork;,Ljava/util/List;,Lcom/musicone/source/sdk/SourceEntityRef;,Lcom/musicone/source/sdk/TrackAccessInfo;,Ljava/util/List;,Lcom/musicone/source/sdk/SourceLyrics;,Ljava/lang/String;,Lcom/musicone/source/sdk/SourcePayload;,Ljava/lang/String;,Ljava/lang/String;,Ljava/util/List;)V
+Lcom/musicone/source/sdk/SourceTrackDetails; <init>(Lcom/musicone/source/sdk/SourceTrack;,Ljava/lang/String;,Ljava/lang/String;,J,Lcom/musicone/source/sdk/SourceArtwork;,Ljava/util/List;,Lcom/musicone/source/sdk/SourceEntityRef;,Lcom/musicone/source/sdk/TrackAccessInfo;,Ljava/util/List;,Lcom/musicone/source/sdk/SourceLyrics;,Ljava/lang/String;,Lcom/musicone/source/sdk/SourcePayload;,Ljava/lang/String;,Ljava/lang/String;,Ljava/util/List;,I,Lkotlin/jvm/internal/DefaultConstructorMarker;)V
+Lcom/musicone/source/sdk/SourceTrackDetails; getAccess()Lcom/musicone/source/sdk/TrackAccessInfo;
+Lcom/musicone/source/sdk/SourceTrackDetails; getAlbum()Ljava/lang/String;
+Lcom/musicone/source/sdk/SourceTrackDetails; getAlbumRef()Lcom/musicone/source/sdk/SourceEntityRef;
+Lcom/musicone/source/sdk/SourceTrackDetails; getArtists()Ljava/util/List;
+Lcom/musicone/source/sdk/SourceTrackDetails; getArtistsText()Ljava/lang/String;
+Lcom/musicone/source/sdk/SourceTrackDetails; getArtwork()Lcom/musicone/source/sdk/SourceArtwork;
+Lcom/musicone/source/sdk/SourceTrackDetails; getDurationMs()J
+Lcom/musicone/source/sdk/SourceTrackDetails; getIdentityAliases()Ljava/util/List;
+Lcom/musicone/source/sdk/SourceTrackDetails; getLocalUri()Ljava/lang/String;
+Lcom/musicone/source/sdk/SourceTrackDetails; getLyrics()Lcom/musicone/source/sdk/SourceLyrics;
+Lcom/musicone/source/sdk/SourceTrackDetails; getPayload()Lcom/musicone/source/sdk/SourcePayload;
+Lcom/musicone/source/sdk/SourceTrackDetails; getPreviewUrl()Ljava/lang/String;
+Lcom/musicone/source/sdk/SourceTrackDetails; getStableId()Ljava/lang/String;
+Lcom/musicone/source/sdk/SourceTrackDetails; getTrack()Lcom/musicone/source/sdk/SourceTrack;
+Lcom/musicone/source/sdk/SourceUiHost; openDestination(Ljava/lang/String;,Ljava/util/Map;)V
+Lcom/musicone/source/sdk/TrackAccessBadge; ordinal()I
+Lcom/musicone/source/sdk/TrackAccessBadge; values()[Lcom/musicone/source/sdk/TrackAccessBadge;
+Lcom/musicone/source/sdk/TrackAccessInfo; <init>(Lcom/musicone/source/sdk/TrackAccessBadge;,Z,Z,Ljava/lang/String;,Lcom/musicone/source/sdk/SourceTrackBadge;)V
+Lcom/musicone/source/sdk/TrackAccessInfo; copy$default(Lcom/musicone/source/sdk/TrackAccessInfo;,Lcom/musicone/source/sdk/TrackAccessBadge;,Z,Z,Ljava/lang/String;,I,Ljava/lang/Object;)Lcom/musicone/source/sdk/TrackAccessInfo;
+Lcom/musicone/source/sdk/TrackAccessInfo; getBadge()Lcom/musicone/source/sdk/TrackAccessBadge;
+Lcom/musicone/source/sdk/TrackAccessInfo; getPlayable()Z
+Lcom/musicone/source/sdk/TrackAccessInfo; getReason()Ljava/lang/String;
+Lcom/musicone/source/sdk/TrackAccessInfo; getTrialAvailable()Z
+Lcom/musicone/source/sdk/TrackIdentity; <init>(Ljava/lang/String;,Ljava/lang/String;,Ljava/lang/String;)V
+Lcom/musicone/source/sdk/TrackIdentity; getAccountId()Ljava/lang/String;
+Lcom/musicone/source/sdk/TrackIdentity; getRemoteId()Ljava/lang/String;
+Lcom/musicone/source/sdk/TrackIdentity; getSourceId()Ljava/lang/String;

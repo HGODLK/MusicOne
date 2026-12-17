@@ -15,10 +15,11 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 
-class AiProviderClient(private val store: AiConfigurationStore) {
+class AiProviderClient(private val store: AiConfigurationStore, private val image: (String) -> String? = { null }) {
     suspend fun fetchModels(provider: AiProvider, apiKeyOverride: String? = null, baseUrlOverride: String? = null): AiModelRefresh {
         val json = request(provider, "/models", null, apiKeyOverride, baseUrlOverride) { connection -> readJson(connection) }
         val result = AiProviderProtocol.models(json, store.selectedModel(provider))
@@ -33,8 +34,30 @@ class AiProviderClient(private val store: AiConfigurationStore) {
         onDelta: suspend (AiChatDelta) -> Unit = {}
     ): AiChatResponse {
         // 请求体里只放协议字段，API Key 只放在请求头里。
-        val body = aiChatRequest(configuration,
-            store.models(configuration.provider).firstOrNull { it.id == configuration.modelId }, messages, tools)
+        val model = storedModel(configuration)
+        val hasImages = configuration.visionEnabled && aiImageCount(messages) > 0
+        return try { send(configuration, model, messages, tools, maxOutputTokens, onDelta) } catch (error: AiProviderException) {
+            // 带图请求被服务拒收时直接提示用户，不自动改开关也不去图重发。
+            if (hasImages && error.kind == AiFailureKind.SERVER && error.httpStatus in setOf(400, 415, 422)) {
+                throw AiProviderException(
+                    AiFailureKind.UNSUPPORTED_IMAGES,
+                    "请求被服务拒绝（HTTP ${error.httpStatus}），若当前模型不支持图片，请在 AI 设置中关闭视觉能力或切换支持视觉的模型",
+                    error.httpStatus, error.providerCode,
+                )
+            }
+            throw error
+        }
+    }
+
+    private fun storedModel(configuration: AiConfiguration) = store.models(configuration.provider).firstOrNull { it.id == configuration.modelId }
+
+    /** 能否看图完全由当前配置的视觉开关决定。 */
+    suspend fun supportsImages(configuration: AiConfiguration): Boolean = configuration.visionEnabled
+
+    private suspend fun send(configuration: AiConfiguration, model: AiModel?, messages: JSONArray, tools: JSONArray, maxOutputTokens: Int?,
+        onDelta: suspend (AiChatDelta) -> Unit): AiChatResponse {
+        // 图片在这里从磁盘读出并编码，不进聊天历史。
+        val body = withContext(Dispatchers.IO) { aiChatRequest(configuration, model, messages, tools, image) }
         maxOutputTokens?.let {
             require(it > 0 && it <= configuration.maxOutputTokens) { "输出覆盖值超出当前配置" }
             body.put("max_tokens", it)

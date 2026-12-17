@@ -6,7 +6,8 @@ import com.musicone.AiWelcomeSlot.*
 
 /** 欢迎页全部灵感句，首次用到时构建；各大类分函数编写，限定条件见 AiWelcomePoolBuilder。 */
 internal val aiWelcomeSuggestionPool: List<AiWelcomeSuggestion> by lazy {
-    timePool() + scenePool() + moodPool() + genrePool() + artistPool() + listeningPool() + playlistPool() + playbackPool() + knowledgePool()
+    timePool() + scenePool() + moodPool() + genrePool() + artistPool() + listeningPool() +
+        playlistPool() + playbackPool() + knowledgePool() + playerUiPool()
 }
 
 /** 欢迎页大标题与副标题池。 */
@@ -41,6 +42,7 @@ internal val aiWelcomeHeadings: List<AiWelcomeHeading> by lazy {
         AiWelcomeHeading("周末不用赶时间。", "窝在家里听听老唱片，或者找张新歌单换换气。"),
         AiWelcomeHeading("被哪一段旋律或前奏勾住了？", "说不清歌名也没事，形容下感觉我帮你找。"),
         AiWelcomeHeading("缺歌词或想要逐字歌词？", "把歌名告诉我，我看看其他音源有没有现成的。"),
+        AiWelcomeHeading("想给播放页换副新模样？", "告诉我想要的风格或发张参考图，我来做一份自定义播放页。"),
         AiWelcomeHeading("今天不挑难度，随便听点好听的。", "点下面气泡，或者直接把你的想法发给我。")
     )
 }
@@ -883,4 +885,18 @@ private fun knowledgePool() = aiWelcomePool(KNOWLEDGE) {
         +"查查正在放的这首歌作词作曲和制作人是谁"
         +"最近有哪些韩国独立音乐人发了好听的新歌？"
     }
+}
+
+/** 播放器界面定制与草稿工坊。 */
+private fun playerUiPool() = aiWelcomePool(PLAYER_UI) {
+    +"帮我设计一个极简留白风格的自定义播放页"
+    +"做一款带黑胶唱片转动和随封面变色的播放页"
+    +"把现在的播放页改得更紧凑，歌词区放大一点"
+    +"设计一套复古磁带机质感的播放器界面"
+    +"做一个居中大封面、底部悬浮按钮的现代播放页"
+    +"给平板横屏做一套左右分栏的自定义播放页"
+    +"看看我已有哪几个播放器，挑一份帮我二次微调"
+    +"设计一个高对比度大字号、顺手单手点的播放页"
+    +"做一个带封面流光背景和圆形进度条的播放器草稿"
+    +"帮我做一款带实时频谱律动效果的音乐播放页"
 }

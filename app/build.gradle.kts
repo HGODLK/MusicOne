@@ -110,8 +110,8 @@ android {
         buildConfigField("boolean", "MUSICONE_LYRIC_RESOURCE_PREPARE", musiconeLyricResourcePrepare.toString())
         buildConfigField("boolean", "MUSICONE_RESIDENT_LYRIC_REFRESH", musiconeResidentLyricRefresh.toString())
         buildConfigField("boolean", "MUSICONE_DIAGNOSTICS", musiconeDiagnostics.toString())
-        versionCode = 7
-        versionName = "0.4.1-橙味芬达"
+        versionCode = 8
+        versionName = "0.4.2-杨枝甘露"
         // 诊断包在版本名上带标识，避免和公开发版混淆。
         if (musiconeDiagnostics) versionNameSuffix = "-诊断"
         manifestPlaceholders["musiconeTrace"] = musiconeTrace.toString()
@@ -209,6 +209,11 @@ listOf("debug", "sourceDebug", "debugRelease", "release").forEach { variant ->
                 include("*.mscm", "*.mscp")
                 into("source-packs")
             }
+        }
+        // 应用内的播放器接入规范与仓库里的是同一份文件。
+        from(rootProject.layout.projectDirectory.file("接入文档/播放器接入规范.md")) {
+            into("player")
+            rename { "guide.md" }
         }
         into(assetsDirectory)
     }

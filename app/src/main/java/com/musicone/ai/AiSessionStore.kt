@@ -46,21 +46,43 @@ internal class AiSessionStore(context: Context) {
         discardConnection()
     }
 
-    /** 当前会话必须先由控制器安全切走；删除不影响共享偏好及已确认的音乐资料。 */
-    @Synchronized fun deleteConversations(ids: Set<String>) {
+    /** 当前会话必须先由控制器安全切走；删除不影响共享偏好及已确认的音乐资料，返回可一并清理的用户图片编号。 */
+    @Synchronized fun deleteConversations(ids: Set<String>): Set<String> {
         require(currentConversationId !in ids) { "请先切换当前对话" }
         val data = JSONObject(index().toString())
         val entries = data.getJSONArray("conversations").objects()
         val removed = entries.filter { it.getString("id") in ids }
-        data.put("conversations", JSONArray(entries.filterNot { it.getString("id") in ids }))
+        val remaining = entries.filterNot { it.getString("id") in ids }
+        val removedUploads = HashSet<String>()
+        removed.forEach { entry -> removedUploads += aiReadConversationUploadIds(conversationDbFile(entry.getString("id"))) }
+        data.put("conversations", JSONArray(remaining))
         saveIndex(data)
         removed.forEach { entry ->
             val id = entry.getString("id")
-            val path = if (id == "default") File(folder, "session.db") else File(folder, "conversations/$id.db")
+            val path = conversationDbFile(id)
             SQLiteDatabase.deleteDatabase(path)
             if (id == "default") AtomicFile(File(folder, "session.json")).delete()
         }
+        if (removedUploads.isEmpty()) return emptySet()
+        val retainedUploads = HashSet<String>()
+        remaining.forEach { entry -> retainedUploads += aiReadConversationUploadIds(conversationDbFile(entry.getString("id"))) }
+        return removedUploads - retainedUploads
     }
+
+    /** 汇总所有已保存会话当前上下文窗口中仍在引用的截图编号，防止被工作区自动清掉。 */
+    @Synchronized fun protectedSnapshotIds(excludeCurrent: Boolean = false): Set<String> {
+        val current = currentConversationId
+        val result = HashSet<String>()
+        index().getJSONArray("conversations").objects().forEach { entry ->
+            val id = entry.getString("id")
+            if (excludeCurrent && id == current) return@forEach
+            result += aiReadContextImageRefs(conversationDbFile(id))
+        }
+        return result
+    }
+
+    private fun conversationDbFile(id: String): File =
+        if (id == "default") File(folder, "session.db") else File(folder, "conversations/$id.db")
 
     @Synchronized fun listConversations(): List<AiConversationSummary> = index().getJSONArray("conversations").objects().map {
         AiConversationSummary(it.getString("id"), it.getString("title"), it.getLong("updatedAt"))
@@ -299,6 +321,10 @@ internal fun AiChatMessageUi.toAiJson(): JSONObject = JSONObject().put("id", id)
     .put("progressSteps", JSONArray(progressSteps))
     .put("isNativeReceipt", isNativeReceipt)
     .put("playlist", playlist?.toAiPlaylistJson()).put("receipt", receipt?.toAiReceiptJson())
+    .apply {
+        if (images.isNotEmpty()) put("images", JSONArray(images))
+        draftCard?.let { put("draftCard", it.toAiDraftCardJson()) }
+    }
 
 internal fun JSONObject.toAiMessage(): AiChatMessageUi = AiChatMessageUi(optString("id"), optString("role"), optString("text"),
     optJSONArray("tracks")?.let { list -> (0 until list.length()).mapNotNull { list.optJSONObject(it)?.toStoredTrack() } }.orEmpty(),
@@ -308,4 +334,6 @@ internal fun JSONObject.toAiMessage(): AiChatMessageUi = AiChatMessageUi(optStri
     reasoningElapsedMs = if (isNull("reasoningElapsedMs")) null else optLong("reasoningElapsedMs"), isThinking = false,
     progressSteps = optJSONArray("progressSteps")?.let { values -> (0 until values.length()).map { values.optString(it) } }.orEmpty(),
     isNativeReceipt = optBoolean("isNativeReceipt") || optString("text") in setOf("操作已完成。", "已取消，歌单未修改。"),
-    playlist = optJSONObject("playlist")?.toAiPlaylist(), receipt = optJSONObject("receipt")?.toAiReceipt())
+    playlist = optJSONObject("playlist")?.toAiPlaylist(), receipt = optJSONObject("receipt")?.toAiReceipt(),
+    images = optJSONArray("images")?.let { list -> (0 until list.length()).mapNotNull { list.optString(it).takeIf(String::isNotBlank) } }.orEmpty(),
+    draftCard = optJSONObject("draftCard")?.toAiDraftCard())

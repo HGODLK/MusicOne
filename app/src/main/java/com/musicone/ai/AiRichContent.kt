@@ -30,6 +30,21 @@ internal fun JSONObject.toAiReceipt() = AiReceiptUi(optString("summary"), optJSO
     })
 })
 
+internal fun AiPlayerDraftCardUi.toAiDraftCardJson(): JSONObject = JSONObject()
+    .put("draftId", draftId).put("title", title).put("forms", JSONArray(forms))
+    .put("checkOk", checkOk).put("errorCount", errorCount)
+    .put("images", JSONArray(images)).put("note", note)
+
+internal fun JSONObject.toAiDraftCard(): AiPlayerDraftCardUi = AiPlayerDraftCardUi(
+    draftId = optString("draftId"),
+    title = optString("title"),
+    forms = optJSONArray("forms")?.let { list -> (0 until list.length()).mapNotNull { list.optString(it).takeIf(String::isNotBlank) } }.orEmpty(),
+    checkOk = optBoolean("checkOk", true),
+    errorCount = optInt("errorCount", 0),
+    images = optJSONArray("images")?.let { list -> (0 until list.length()).mapNotNull { list.optString(it).takeIf(String::isNotBlank) } }.orEmpty(),
+    note = optString("note"),
+)
+
 /** 待展示的歌曲卡片里有音源私有数据，只在本地恢复界面用，不能发给模型。 */
 internal fun JSONObject.aiPublicCheckpoint(): JSONObject = JSONObject(toString()).apply {
     remove("pendingCards")
@@ -54,12 +69,29 @@ internal class AiDeferredCards(private val checkpoint: JSONObject) {
         pending.remove("tracks")
     }
 
+    fun stageDraft(card: AiPlayerDraftCardUi) {
+        data().put("draftCard", card.toAiDraftCardJson())
+    }
+
+    fun stageImages(images: List<String>) {
+        if (images.isEmpty()) return
+        val pending = data()
+        val existing = pending.optJSONArray("images")?.let { list ->
+            (0 until list.length()).mapNotNull { list.optString(it).takeIf(String::isNotBlank) }
+        }.orEmpty()
+        pending.put("images", JSONArray((existing + images).distinct()))
+    }
+
     fun finish(): AiChatMessageUi? {
         val pending = checkpoint.optJSONObject("pendingCards") ?: return null
         if (pending.optString("turnId") != checkpoint.optString("activeTurnId")) return null
         val playlist = pending.optJSONObject("playlist")?.toAiPlaylist()
         val tracks = (playlist?.tracks.orEmpty() + pending.optJSONArray("tracks")?.objects().orEmpty().mapNotNull { it.toStoredTrack() })
             .distinctBy { it.source.id to it.id }
+        val draftCard = pending.optJSONObject("draftCard")?.toAiDraftCard()
+        val images = pending.optJSONArray("images")?.let { list ->
+            (0 until list.length()).mapNotNull { list.optString(it).takeIf(String::isNotBlank) }
+        }.orEmpty()
         val combined = when {
             playlist != null && pending.optJSONArray("tracks")?.length().let { it == null || it == 0 } -> playlist
             playlist != null -> aiTemporaryPlaylist("ai-turn-${pending.getString("turnId")}",
@@ -69,7 +101,12 @@ internal class AiDeferredCards(private val checkpoint: JSONObject) {
             else -> null
         }
         checkpoint.remove("pendingCards")
-        return AiChatMessageUi(pending.getString("turnId"), "assistant", "", tracks = if (combined == null) tracks else emptyList(), playlist = combined)
+        if (combined == null && tracks.isEmpty() && draftCard == null && images.isEmpty()) return null
+        return AiChatMessageUi(pending.getString("turnId"), "assistant", "",
+            tracks = if (combined == null) tracks else emptyList(),
+            playlist = combined,
+            images = images,
+            draftCard = draftCard)
     }
 
     private fun data(): JSONObject {

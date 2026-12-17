@@ -79,7 +79,7 @@ internal fun autoMixFirstSungLineMs(lyrics: List<TimedLyric>, entryMs: Long): Lo
     lyrics.firstOrNull { it.text.isNotBlank() && it.timeMs >= entryMs }?.timeMs
 
 /** 根据当前播放进度，判断此刻是否还需要先留着上一首的歌词。 */
-internal fun MusicPlaybackRuntime.autoMixHeldLyricPlan(nowMs: Long = android.os.SystemClock.elapsedRealtime()): AutoMixPlan? {
+internal fun MusicPlaybackRuntime.autoMixHeldLyricPlan(nowMs: Long): AutoMixPlan? {
     if (AutoMixSession.active.value == null && AutoMixSession.lastEnd.value == null) return null
     val playback = state.value
     val track = playback.currentTrack

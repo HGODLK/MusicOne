@@ -26,6 +26,9 @@ internal data class PlayerArtworkFrame(val identity: ArtworkIdentity, val bitmap
 internal fun rememberPlayerArtwork(track: MusicTrack): State<PlayerArtworkFrame> {
     val identity = track.artworkIdentity()
     val state = remember { mutableStateOf(PlayerArtworkFrame(identity, ArtworkRepository.peek(identity.url))) }
+    // 目标封面已在内存缓存里时当帧同步，避免报错回退或隐藏切歌后的首帧仍残留旧封面。
+    val cachedBitmap = if (state.value.identity != identity) ArtworkRepository.peek(identity.url) else null
+    if (cachedBitmap != null) state.value = PlayerArtworkFrame(identity, cachedBitmap)
     var resumeSignal by remember { mutableIntStateOf(0) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { resumeSignal++ }
     LaunchedEffect(identity) {

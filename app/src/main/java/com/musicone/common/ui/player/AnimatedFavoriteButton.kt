@@ -1,6 +1,8 @@
 package com.musicone
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -29,6 +31,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.Job
@@ -43,9 +46,17 @@ internal fun AnimatedFavoriteButton(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     onLongClick: (() -> Unit)? = null,
+    iconSize: Dp = 27.dp,
+    activeColor: Color = PlayerFavoriteColor,
+    icon: (@Composable (Boolean, Modifier) -> Unit)? = null,
 ) {
     val scale = remember { Animatable(1f) }
     val halo = remember { Animatable(0f) }
+    val favoriteAlpha by animateFloatAsState(
+        targetValue = if (favorite) 1f else 0f,
+        animationSpec = if (ExperiencePreferences.options.reduceMotion) snap() else musicMotion(260),
+        label = "红心状态淡入",
+    )
     val scope = rememberCoroutineScope()
     var feedbackJob by remember { mutableStateOf<Job?>(null) }
     val haptic = LocalHapticFeedback.current
@@ -70,22 +81,32 @@ internal fun AnimatedFavoriteButton(
         }
     }
     val content: @Composable () -> Unit = {
-        Box(Modifier.size(36.dp), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(maxOf(36.dp, iconSize + 9.dp)), contentAlignment = Alignment.Center) {
             Canvas(Modifier.matchParentSize()) {
                 drawCircle(
-                    color = PlayerFavoriteColor.copy(alpha = halo.value * .34f),
+                    color = activeColor.copy(alpha = halo.value * .34f),
                     radius = size.minDimension * (.28f + (1f - halo.value) * .2f),
                 )
             }
-            Icon(
-                imageVector = if (favorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
-                contentDescription = if (favorite) "取消收藏" else "收藏",
-                tint = if (favorite) PlayerFavoriteColor else idleColor,
-                modifier = Modifier.size(27.dp).graphicsLayer {
-                    scaleX = scale.value
-                    scaleY = scale.value
-                },
-            )
+            if (icon != null) icon(favorite, Modifier.size(iconSize).graphicsLayer { scaleX = scale.value; scaleY = scale.value })
+            else Box(Modifier.size(iconSize).graphicsLayer { scaleX = scale.value; scaleY = scale.value }, contentAlignment = Alignment.Center) {
+                if (favoriteAlpha < .995f) {
+                    Icon(
+                        imageVector = Icons.Default.FavoriteBorder,
+                        contentDescription = if (favorite) null else "收藏",
+                        tint = idleColor,
+                        modifier = Modifier.size(iconSize).graphicsLayer { alpha = 1f - favoriteAlpha },
+                    )
+                }
+                if (favoriteAlpha > .005f) {
+                    Icon(
+                        imageVector = Icons.Default.Favorite,
+                        contentDescription = if (favorite) "取消收藏" else null,
+                        tint = activeColor,
+                        modifier = Modifier.size(iconSize).graphicsLayer { alpha = favoriteAlpha },
+                    )
+                }
+            }
         }
     }
     if (onLongClick == null) {

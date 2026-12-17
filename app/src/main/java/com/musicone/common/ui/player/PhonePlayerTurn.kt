@@ -151,6 +151,8 @@ private class PhoneTurnGroup {
 @Stable
 internal class PhonePlayerTurn(private val scope: CoroutineScope) {
     private val groups = linkedMapOf<String, PhoneTurnGroup>()
+    /** 转屏前暂存各跑马灯文字的滚动位置与窗口宽度，宿主页重建节点与自定义页换宽时都能平滑衔接。 */
+    internal val marqueeSnapshots = mutableMapOf<String, SoftMarqueeTurnSnapshot>()
     private val layoutMotionKeys = mutableSetOf<String>()
     private var sourceFrame: Map<String, PhoneTurnSourceFrame>? = null
     private var sourceFrameGeneration = -1
@@ -219,6 +221,9 @@ internal class PhonePlayerTurn(private val scope: CoroutineScope) {
     fun refreshEndpoints(keys: Set<String>, rotation: Int) {
         keys.forEach { key -> groups[key]?.takeIf { it.refreshRotation == rotation }?.refreshPose?.invoke() }
     }
+
+    /** 换布局前重读所有元素的实际坐标，避免沿用开合途中留下的旧姿态。 */
+    fun refreshEndpoints(rotation: Int) = refreshEndpoints(groups.keys.toSet(), rotation)
 
     /** 所有目标布局就绪后统一启动各元素动画，避免先测量完的元素抢跑。 */
     fun releasePreparation() {
@@ -767,11 +772,14 @@ internal fun PhoneTurnElement(key: String, modifier: Modifier = Modifier,
     nativeDrawing: (() -> Boolean)? = null,
     scaleContent: Boolean = true,
     uniformScale: Boolean = false,
+    /** 固定手机物理方向：转屏时只按物理坐标平移，角度与尺寸锁死在目标朝向。 */
+    physicalLock: Boolean = false,
     content: @Composable BoxScope.() -> Unit) {
     val turn = LocalPhonePlayerTurn.current
     val endpointRotation = LocalPhonePlayerRotation.current
     val latestPivot by rememberUpdatedState(pivotForSize)
     val latestCorner by rememberUpdatedState(cornerRadius)
+    val latestPhysicalLock by rememberUpdatedState(physicalLock)
     val expectedRotation = physicalRotation ?: endpointRotation.takeIf { key in PhonePlayerPresentation.BodyKeys }
     val latestPhysicalRotation by rememberUpdatedState(expectedRotation)
     val latestIndependentOffset by rememberUpdatedState(independentPhysicalOffset)
@@ -837,12 +845,13 @@ internal fun PhoneTurnElement(key: String, modifier: Modifier = Modifier,
             }
             val local = phoneTurnLocalOffset(current.pivot - base.pivot +
                 (latestIndependentOffset?.invoke() ?: Offset.Zero), base.rotation)
+            val locked = latestPhysicalLock
             transformOrigin = TransformOrigin(base.pivotFraction.x, base.pivotFraction.y)
             translationX = local.x * size.width / base.size.width.coerceAtLeast(.001f)
             translationY = local.y * size.height / base.size.height.coerceAtLeast(.001f)
-            scaleX = if (scaleContent) current.size.width / base.size.width.coerceAtLeast(.001f) else 1f
-            scaleY = if (scaleContent) current.size.height / base.size.height.coerceAtLeast(.001f) else 1f
-            rotationZ = current.rotation - base.rotation
+            scaleX = phoneTurnLayerScale(locked, scaleContent, current.size.width, base.size.width)
+            scaleY = phoneTurnLayerScale(locked, scaleContent, current.size.height, base.size.height)
+            rotationZ = phoneTurnLayerRotation(locked, current.rotation, base.rotation)
             if (key == "clock" || key == "lyrics") PlayerMotionDiagnostics.sample("layer/$key") {
                 "token=${System.identityHashCode(token)} raw=$base pose=$current " +
                     "translation=$translationX,$translationY rotation=$rotationZ scale=$scaleX,$scaleY " +

@@ -56,12 +56,35 @@ class AiConfigurationStore(context: Context) {
 
     fun selectedProvider(): AiProvider = load().provider
     fun selectProvider(provider: AiProvider) { preferences.edit().putString("provider", provider.name).apply() }
-    fun configuration(provider: AiProvider): AiConfiguration = AiConfiguration(provider, selectedModel(provider),
-        webSearchEnabled = webSearchAvailable(), thinkingEnabled = preferences.getBoolean("thinking_${provider.name}", false),
-        personality = personality(), personalityEnabled = personalityEnabled(), baseUrl = baseUrl(provider),
-        contextTokens = if (provider == AiProvider.DEEPSEEK) aiDefaultContextTokens(provider) else preferences.getInt("context_OTHER", aiDefaultContextTokens(provider)),
-        maxOutputTokens = if (provider == AiProvider.DEEPSEEK) aiDefaultOutputTokens(provider) else preferences.getInt("output_OTHER", aiDefaultOutputTokens(provider)),
-        reasoningEffort = preferences.getString("effort_${provider.name}", "low").orEmpty())
+    fun configuration(provider: AiProvider): AiConfiguration {
+        val model = selectedModel(provider)
+        return AiConfiguration(provider, model,
+            webSearchEnabled = webSearchAvailable(), thinkingEnabled = preferences.getBoolean("thinking_${provider.name}", false),
+            personality = personality(), personalityEnabled = personalityEnabled(), baseUrl = baseUrl(provider),
+            contextTokens = if (provider == AiProvider.DEEPSEEK) aiDefaultContextTokens(provider) else preferences.getInt("context_OTHER", aiDefaultContextTokens(provider)),
+            maxOutputTokens = if (provider == AiProvider.DEEPSEEK) aiDefaultOutputTokens(provider) else preferences.getInt("output_OTHER", aiDefaultOutputTokens(provider)),
+            reasoningEffort = preferences.getString("effort_${provider.name}", "low").orEmpty(),
+            visionEnabled = visionEnabled(provider, model))
+    }
+
+    /** DeepSeek 固定开启视觉能力，其他服务按模型保存且默认关闭。 */
+    fun visionEnabled(provider: AiProvider, modelId: String = selectedModel(provider)): Boolean {
+        if (provider == AiProvider.DEEPSEEK) return true
+        val id = modelId.trim()
+        if (id.isEmpty()) return false
+        val saved = runCatching { JSONObject(preferences.getString("vision_models_OTHER", "{}") ?: "{}") }.getOrDefault(JSONObject())
+        return saved.optBoolean(id, false)
+    }
+
+    /** 仅保存第三方服务的单模型视觉开关，刷新模型列表或重启后不丢失。 */
+    fun saveVisionEnabled(provider: AiProvider, modelId: String, enabled: Boolean) {
+        if (provider != AiProvider.OTHER) return
+        val id = modelId.trim()
+        if (id.isEmpty()) return
+        val saved = runCatching { JSONObject(preferences.getString("vision_models_OTHER", "{}") ?: "{}") }.getOrDefault(JSONObject())
+        saved.put(id, enabled)
+        preferences.edit().putString("vision_models_OTHER", saved.toString()).apply()
+    }
     fun personality(): String = preferences.getString("personality", "").orEmpty()
     fun personalityEnabled(): Boolean = preferences.getBoolean("personality_enabled", false)
     fun savePersonality(text: String, enabled: Boolean) {

@@ -22,7 +22,6 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.musicone.source.runtime.SourceInstance
 import com.musicone.source.sdk.SourceRoute
 import com.musicone.source.sdk.SourceSupplementalPageContext
-import com.musicone.source.sdk.SourcePlayerUiContext
 import kotlinx.coroutines.*
 
 /** 独立隔离承载音源包的 Compose 页面：包内崩溃只在这里显示错误页，不弄崩宿主和导航。 */
@@ -31,7 +30,6 @@ import kotlinx.coroutines.*
 internal fun SourceExternalSurface(instance: SourceInstance, route: SourceRoute, modifier: Modifier = Modifier,
     mode: String = "content", onExit: () -> Unit = {}, interactive: Boolean = true,
     supplementalPage: SourceSupplementalPageContext? = null, onFailure: ((String) -> Unit)? = null,
-    playerUi: SourcePlayerUiContext? = null, onReady: (() -> Unit)? = null,
     rootIdentity: SourceRootIdentity? = null) {
     val context = LocalContext.current
     val host = remember(context) { SourceApplicationHost.get(context) }
@@ -44,8 +42,6 @@ internal fun SourceExternalSurface(instance: SourceInstance, route: SourceRoute,
     val latestRoute by rememberUpdatedState(route)
     val latestInteractive by rememberUpdatedState(interactive)
     val latestSupplementalPage by rememberUpdatedState(supplementalPage)
-    val latestPlayerUi by rememberUpdatedState(playerUi)
-    val latestReady by rememberUpdatedState(onReady)
     val latestFailure by rememberUpdatedState(onFailure)
     val colors by rememberUpdatedState(MaterialTheme.colorScheme)
     val typography by rememberUpdatedState(MaterialTheme.typography)
@@ -65,8 +61,7 @@ internal fun SourceExternalSurface(instance: SourceInstance, route: SourceRoute,
     SideEffect { surfaceLifecycle.setInteractive(interactive) }
     DisposableEffect(surfaceLifecycle) { onDispose { surfaceLifecycle.close() } }
     val surface = remember(instance, mode, surfaceLifecycle, rootIdentity) {
-        IsolatedSourceView(context, { failure = it.message ?: "音源页面加载失败" },
-            reportCancellation = mode == "player", ready = { latestReady?.invoke() }) {
+        IsolatedSourceView(context, { failure = it.message ?: "音源页面加载失败" }) {
             CompositionLocalProvider(inheritedLocals) {
             CompositionLocalProvider(LocalActivityResultRegistryOwner provides resultOwner,
                 LocalOnBackPressedDispatcherOwner provides backOwner,
@@ -80,7 +75,6 @@ internal fun SourceExternalSurface(instance: SourceInstance, route: SourceRoute,
                 SideEffect { if (!latestInteractive) focus.clearFocus(force = true) }
                 MaterialTheme(colorScheme = colors, shapes = shapes, typography = typography) {
                     when (mode) {
-                        "player" -> instance.PlayerUi(requireNotNull(latestPlayerUi))
                         "supplemental-page" -> instance.SupplementalPage(requireNotNull(latestSupplementalPage))
                         "authentication" -> instance.AuthenticationContent()
                         "settings" -> instance.SettingsContent()

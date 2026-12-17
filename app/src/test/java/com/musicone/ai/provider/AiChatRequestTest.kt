@@ -122,4 +122,27 @@ class AiChatRequestTest {
         assertEquals(messages.getJSONObject(2).toString(), protocol.getJSONObject(2).toString())
         assertEquals(original, messages.toString())
     }
+
+    @Test fun allContextImagesAreEncodedInRequestWithoutDroppingEarlierOnes() {
+        val history = JSONArray()
+        history.put(JSONObject().put("role", "user").put("content", "").put(AI_IMAGE_REFS, JSONArray().put("u-1")))
+        listOf("b", "c").forEach { history.put(JSONObject().put("role", "tool").put("tool_call_id", it).put("content", "结果$it")
+            .put(AI_IMAGE_REFS, JSONArray().put(it))) }
+        val before = history.toString()
+        val config = AiConfiguration(provider = AiProvider.OTHER, modelId = "m", visionEnabled = true)
+        val sent = aiChatRequest(config, AiModel("m"), history, JSONArray()) { "data:image/jpeg;base64,$it" }.getJSONArray("messages")
+        assertEquals(before, history.toString())
+        assertFalse(before.contains("base64"))
+        // 用户只发图不写字时带上图片编号供草稿工具引用，且三张历史图全部原样保留。
+        val userContent = sent.getJSONObject(0).getJSONArray("content")
+        assertTrue(userContent.getJSONObject(0).getString("text").contains("u-1"))
+        assertEquals("data:image/jpeg;base64,u-1", userContent.getJSONObject(1).getJSONObject("image_url").getString("url"))
+        assertEquals("data:image/jpeg;base64,b", sent.getJSONObject(1).getJSONArray("content").getJSONObject(1).getJSONObject("image_url").getString("url"))
+        assertEquals("data:image/jpeg;base64,c", sent.getJSONObject(2).getJSONArray("content").getJSONObject(1).getJSONObject("image_url").getString("url"))
+        val blind = aiChatRequest(config.copy(visionEnabled = false), AiModel("m"), history, JSONArray()) { error("关闭视觉能力时不该读取图片") }.toString()
+        assertFalse(blind.contains("image_url") || blind.contains(AI_IMAGE_REFS))
+        // 预算按实际图片总张数（3 张）计算，不再封顶在 2 张。
+        val plain = JSONArray(before).apply { for (index in 0 until length()) getJSONObject(index).remove(AI_IMAGE_REFS) }
+        assertTrue(AiContextBudget.size(history, JSONArray()) - AiContextBudget.size(plain, JSONArray()) in 3 * AI_IMAGE_TOKENS..3 * AI_IMAGE_TOKENS + 100)
+    }
 }

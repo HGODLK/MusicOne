@@ -10,12 +10,11 @@ class PhoneLandscapePreferenceTest {
             PhonePlayerPreferences.updateDisableLandscapePlayer(true)
             for (rotation in listOf(-90, 0, 90)) {
                 val presentation = PhonePlayerPresentation(this).apply {
-                    isPhone = true; latestRotation = rotation
+                    isPhone = true
                     nativeOrientation = PhonePlayerNativeOrientation(rotation, true)
                 }
                 presentation.prepareOpen()
                 assertEquals(0, presentation.rotationDegrees)
-                assertEquals(rotation, presentation.latestRotation)
                 assertEquals(0, presentation.nativeRotation)
                 assertEquals(0, retainedPlayerLayoutRotation(0, presentation.nativeRotation,
                     mounted = false, retentionAllowed = true, defaultPhonePlayer = true))
@@ -24,15 +23,20 @@ class PhoneLandscapePreferenceTest {
         } finally { PhonePlayerPreferences.updateDisableLandscapePlayer(false) }
     }
 
-    @Test fun reenablingLandscapeRestoresSensorDirectionAndNeverChangesTheCustomPlayerPolicy() = runBlocking {
+    @Test fun customPlayerFollowsTheSameLandscapePreference() = runBlocking {
         try {
             PhonePlayerPreferences.updateDisableLandscapePlayer(true)
             for (rotation in listOf(-90, 90)) {
                 val presentation = PhonePlayerPresentation(this).apply {
-                    isPhone = true; customPlayer = true; latestRotation = rotation
+                    isPhone = true; customPlayer = true
+                    nativeOrientation = PhonePlayerNativeOrientation(rotation, true)
                 }
                 presentation.prepareOpen()
+                assertEquals(0, presentation.rotationDegrees)
+                PhonePlayerPreferences.updateDisableLandscapePlayer(false)
+                presentation.prepareOpen()
                 assertEquals(rotation, presentation.rotationDegrees)
+                PhonePlayerPreferences.updateDisableLandscapePlayer(true)
                 presentation.updateCustomPresentation(rotation, mounted = true)
                 assertEquals(rotation, presentation.rotationDegrees)
             }

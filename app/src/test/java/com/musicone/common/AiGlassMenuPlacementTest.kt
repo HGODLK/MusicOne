@@ -42,4 +42,21 @@ class AiGlassMenuPlacementTest {
         val offset = aiGlassMenuOffset(button, host, IntSize(360, 200), 8f, 12f)
         assertEquals(12f, offset.x)
     }
+
+    @Test fun safeBoundsAvoidsStatusBarBackButtonAndMiniPlayer() {
+        val safe = aiGlassMenuSafeBounds(
+            width = 400f, height = 900f,
+            safeLeft = 10f, safeTop = 40f, safeRight = 10f, safeBottom = 30f,
+            backClearance = 56f, playerBottom = 96f,
+        )
+        assertEquals(10f, safe.left)
+        assertEquals(390f, safe.right)
+        assertEquals(96f, safe.top)
+        assertEquals(804f, safe.bottom)
+        val maxHeight = (safe.height - 24f).toInt()
+        val button = Rect(16f, 520f, 384f, 568f)
+        val offset = aiGlassMenuOffset(button, safe, IntSize(356, maxHeight), 8f, 12f)
+        assertEquals(108f, offset.y)
+        assertEquals(792f, offset.y + maxHeight)
+    }
 }

@@ -76,6 +76,10 @@ internal class LyricPlaybackStepMotion(
     private var turnPositionHeld = false
     private var wordsEntering = false
 
+    /** 播放页作者声明的逐行滚动方式，只影响自动换句；经典页始终为空。 */
+    var lineStyle: LyricLineMotionStyle? = null
+    private var delayedIndex = -1
+
     /** 跨屏跳转的新窗口进场时调用，避免首帧按旧进度亮起后再突然跳变。 */
     fun enterWords(entering: Boolean) {
         if (wordsEntering == entering) return
@@ -130,7 +134,17 @@ internal class LyricPlaybackStepMotion(
     fun row(index: Int): LyricPlaybackRowMotion = rows.getOrPut(index) {
         LyricPlaybackRowMotion(index, emphasisIndex, scrollPosition).also { row ->
             row.words.entering = wordsEntering
-            request?.takeUnless { it.uniform }?.let { row.position.retarget(it.target, rowPositionSpec(index - presentedIndex)) }
+            request?.takeUnless { it.uniform }?.let { active ->
+                val style = active.style
+                if (style == null) row.position.retarget(active.target, rowPositionSpec(index - presentedIndex))
+                else {
+                    // 滑入屏幕的新行跟着最近一行的位置起步，不会插到还没动身的行中间。
+                    rows.values.minByOrNull { abs(it.index - index) }?.let {
+                        row.position.snapTo(it.position.value, it.position.velocity) }
+                    val relative = index - active.current
+                    row.follow(active.target, style.spec(relative), style.delayNanos(relative) - active.elapsed)
+                }
+            }
         }
     }
 
@@ -202,6 +216,7 @@ internal class LyricPlaybackStepMotion(
         if (trackFadeFrozen) return LyricPlaybackStepChange.NONE
         val previous = presentedIndex
         val interrupted = pendingIndex == targetIndex
+        if (previous != targetIndex) delayedIndex = -1
         presentedIndex = targetIndex
         // 正常播放跟随时先记下目标行，等滚动到位再确认；seek 完成后则直接确认。
         pendingIndex = targetIndex.takeIf { enabled && resumeInterrupted && (previous != it || interrupted) }
@@ -243,6 +258,7 @@ internal class LyricPlaybackStepMotion(
         // 屏内接管时把各行位移换算到新原点并保留速度，避免画面跳变；屏外准备的新窗口才直接清零。
         rows.values.forEach { row ->
             row.words.cancelTail()
+            row.cancelFollow()
             if (presentedIndex != null) {
                 row.position.snapTo(0f)
                 row.emphasize(presentedIndex, animate = false, playback = false)
@@ -267,6 +283,7 @@ internal class LyricPlaybackStepMotion(
         request?.finished?.complete(false)
         request = null
         rows.forEach { (line, row) ->
+            row.cancelFollow()
             if (preserveOffsets) {
                 row.position.snapTo(row.position.value - previousScroll, row.position.velocity - previousVelocity)
                 row.position.retarget(0f, rowPositionSpec(line - index))
@@ -284,12 +301,21 @@ internal class LyricPlaybackStepMotion(
         val uniform = purpose == LyricPlaybackMotionPurpose.SEEK
         val target = if (uniform) travel else scrollPosition + travel
         visibleIndices.forEach { row(it) }
-        val operation = ScrollRequest(target, scrollBy, canScroll, uniform)
+        val style = lineStyle?.takeIf { purpose == LyricPlaybackMotionPurpose.PLAYBACK }
+        // 同一句滚完后的对齐补偿不再重新等待。
+        val delays = style != null && delayedIndex != current
+        if (style != null) delayedIndex = current
+        val operation = ScrollRequest(target, scrollBy, canScroll, uniform, current, style)
+        if (delays) operation.waitNanos = requireNotNull(style).delayNanos(0)
         request = operation
         if (uniform) scroll.snapTo(0f)
-        scroll.retarget(target, lyricPlaybackMotionSpec(travel, purpose))
+        // 列表本身跟随当前句，回弹只画在各行图层上，列表不会滚过头。
+        scroll.retarget(target, if (style == null) lyricPlaybackMotionSpec(travel, purpose)
+            else musicSpring(style.stiffness(0), visibilityThreshold = .1f))
         if (!uniform) rows.forEach { (index, row) ->
-            row.position.retarget(target, rowPositionSpec(index - current))
+            val relative = index - current
+            if (style == null) row.follow(target, rowPositionSpec(relative), 0L)
+            else row.follow(target, style.spec(relative), if (delays) style.delayNanos(relative) else 0L)
             row.emphasize(current, animate = true, playback = true)
         }
         if (!uniform) emphasisIndex = current
@@ -367,7 +393,10 @@ internal class LyricPlaybackStepMotion(
         var diagRequested = Float.NaN
         var diagConsumed = Float.NaN
         if (operation != null) {
-            scroll.advance(elapsed, finish)
+            operation.elapsed += elapsed
+            val moving = if (finish) elapsed else (elapsed - operation.waitNanos).coerceAtLeast(0L)
+            operation.waitNanos = if (finish) 0L else (operation.waitNanos - elapsed).coerceAtLeast(0L)
+            if (finish || operation.waitNanos == 0L) scroll.advance(moving, finish)
             // 列表只能按整像素摆放，小数部分会留到下一帧，逐帧位移变成 9、9、10 或 1、2、1 的台阶。
             // 播放切句只交给列表整像素，余下的小数由各行位置弹簧（offsetPx）呈现，视觉位置始终是连续的浮点值。
             val requested = if (operation.uniform) scroll.value - operation.consumed
@@ -381,7 +410,8 @@ internal class LyricPlaybackStepMotion(
                 operation.target = if (operation.uniform) operation.consumed else scrollPosition
                 scroll.snapTo(operation.target)
                 if (!operation.uniform) rows.forEach { (index, row) ->
-                    row.position.retarget(scrollPosition, rowPositionSpec(index - presentedIndex))
+                    row.redirect(scrollPosition, operation.style?.spec(index - operation.current)
+                        ?: rowPositionSpec(index - presentedIndex))
                 }
             }
         }
@@ -389,13 +419,13 @@ internal class LyricPlaybackStepMotion(
             row.advance(elapsed, finish, positionHeld)
             if (!row.words.observesClock && wordObservers.remove(row) != null) wordBindings++
         }
-        if (operation != null && !scroll.running && rows.values.none { it.position.running }) {
+        if (operation != null && !scroll.running && rows.values.none { it.positionRunning }) {
             request = null
             if (operation.uniform) scroll.snapTo(scrollPosition)
             operation.finished.complete(true)
         }
         if (MusicOneDiagnostics.enabled) DiagnosticsLyricMotion.frame(frameTimeNanos ?: 0L, elapsed, diagRequested, diagConsumed,
-            rows.values.count { it.position.running }, offsetPx(presentedIndex), presentedIndex)
+            rows.values.count { it.positionRunning }, offsetPx(presentedIndex), presentedIndex)
     }
 
     private fun wake() {
@@ -404,8 +434,12 @@ internal class LyricPlaybackStepMotion(
     }
 
     private class ScrollRequest(var target: Float, val scrollBy: (Float) -> Float, val canScroll: () -> Boolean,
-                              val uniform: Boolean = false) {
+                              val uniform: Boolean = false, val current: Int = -1,
+                              val style: LyricLineMotionStyle? = null) {
         var consumed = 0f
+        /** 列表起步前还要等多久，以及这次换句已经过去多久。 */
+        var waitNanos = 0L
+        var elapsed = 0L
         val finished = CompletableDeferred<Boolean>()
     }
 }
@@ -419,8 +453,47 @@ internal class LyricPlaybackRowMotion(val index: Int, current: Int, initialPosit
     val blur = LyricMotionValue(lyricBlurDp(index, current))
     private var opacityTarget = lyricRowOpacity(index, current)
     private var opacitySpec: FiniteAnimationSpec<Float> = snap()
-    val running get() = position.running || focus.running || played.running || opacity.running || blur.running || words.running
-    fun running(positionHeld: Boolean) = (!positionHeld && position.running) ||
+    private var pending: PendingFollow? = null
+    val positionRunning get() = position.running || pending != null
+    val running get() = positionRunning || focus.running || played.running || opacity.running || blur.running || words.running
+
+    /**
+     * 等一会儿再跟上新的位置；等待期间继续走完手上的动画。
+     * 上一次还没起步又换句时，只改目的地、取较短的剩余等待，连续短句不会越拖越晚。
+     */
+    fun follow(target: Float, spec: FiniteAnimationSpec<Float>, delayNanos: Long) {
+        val remaining = pending?.let { minOf(it.remaining, delayNanos) } ?: delayNanos
+        if (remaining <= 0L) {
+            pending = null
+            position.retarget(target, spec)
+        } else pending = PendingFollow(target, spec, remaining)
+    }
+
+    /** 目的地被列表边界截断：还在等的改目的地，已经起步的直接转向。 */
+    fun redirect(target: Float, spec: FiniteAnimationSpec<Float>) {
+        val waiting = pending
+        if (waiting == null) position.retarget(target, spec) else waiting.target = target
+    }
+
+    fun cancelFollow() { pending = null }
+
+    private fun advancePosition(elapsed: Long, finish: Boolean) {
+        val waiting = pending
+        if (waiting == null) { position.advance(elapsed, finish); return }
+        if (!finish && elapsed < waiting.remaining) {
+            waiting.remaining -= elapsed
+            position.advance(elapsed)
+            return
+        }
+        position.advance(waiting.remaining)
+        pending = null
+        position.retarget(waiting.target, waiting.spec)
+        position.advance((elapsed - waiting.remaining).coerceAtLeast(0L), finish)
+    }
+
+    private class PendingFollow(var target: Float, val spec: FiniteAnimationSpec<Float>, var remaining: Long)
+
+    fun running(positionHeld: Boolean) = (!positionHeld && positionRunning) ||
         focus.running || played.running || opacity.running || blur.running || words.running
 
     fun emphasize(current: Int, animate: Boolean, playback: Boolean) {
@@ -438,7 +511,7 @@ internal class LyricPlaybackRowMotion(val index: Int, current: Int, initialPosit
     }
 
     fun advance(elapsed: Long, finish: Boolean, positionHeld: Boolean = false) {
-        if (!positionHeld) position.advance(elapsed, finish)
+        if (!positionHeld) advancePosition(elapsed, finish)
         focus.advance(elapsed, finish)
         played.advance(elapsed, finish)
         if (words.running || words.finishingTail) words.advance(elapsed / 1_000_000_000f, finish)
@@ -448,12 +521,15 @@ internal class LyricPlaybackRowMotion(val index: Int, current: Int, initialPosit
     }
 }
 
+/** 经典歌词里离当前句最远的几句。 */
+internal const val LYRIC_FAR_OPACITY = .18f
+
 private fun lyricRowOpacity(index: Int, current: Int): Float =
     when {
         index == current -> 1f
         index == current + 1 -> .5f
         index == current + 2 -> .3f
-        index > current + 2 -> .18f
+        index > current + 2 -> LYRIC_FAR_OPACITY
         else -> .28f
     }
 

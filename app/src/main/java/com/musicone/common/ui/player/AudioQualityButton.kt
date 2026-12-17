@@ -87,7 +87,7 @@ internal val LocalPlayerQualityMenu = staticCompositionLocalOf<PlayerQualityMenu
 
 @Composable
 internal fun AudioQualityButton(trackId: String, source: MusicSource, current: AudioQuality?,
-    onSelect: (AudioQuality) -> Unit, modifier: Modifier = Modifier) {
+    onSelect: (AudioQuality) -> Unit, modifier: Modifier = Modifier, labelStyle: androidx.compose.ui.text.TextStyle? = null) {
     val playerInk = LocalContentColor.current
     val menu = LocalPlayerQualityMenu.current
     var anchor by remember { mutableStateOf(Rect.Zero) }
@@ -110,11 +110,17 @@ internal fun AudioQualityButton(trackId: String, source: MusicSource, current: A
     ) {
         Crossfade(
             targetState = if (source == MusicSource.LOCAL) "原始" else current?.displayCompactLabel(source) ?: "音质",
-            modifier = Modifier.width(44.dp),
+            modifier = if (labelStyle == null) Modifier.width(44.dp) else Modifier.widthIn(min = 44.dp),
             animationSpec = musicMotion(280),
             label = "音质标签切换",
         ) { label ->
-            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            // 短文字也落在触摸区正中，只有明确靠一侧对齐时才贴边。
+            if (labelStyle != null) Box(Modifier.widthIn(min = 44.dp), contentAlignment = when (labelStyle.textAlign) {
+                androidx.compose.ui.text.style.TextAlign.Left, androidx.compose.ui.text.style.TextAlign.Start -> Alignment.CenterStart
+                androidx.compose.ui.text.style.TextAlign.Right, androidx.compose.ui.text.style.TextAlign.End -> Alignment.CenterEnd
+                else -> Alignment.Center
+            }) { Text(label, style = labelStyle, color = playerInk, maxLines = 1, softWrap = false) }
+            else Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                 Text(label, fontSize = 10.sp, fontWeight = FontWeight.Medium, color = playerInk)
             }
         }

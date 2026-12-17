@@ -1,0 +1,4 @@
+-keep class com.musicone.sample.classicplayer.ClassicPlayerSourceEntry { *; }
+-repackageclasses com.musicone.sample.classicplayer.privateimpl
+-dontwarn androidx.**
+-dontwarn kotlinx.coroutines.**

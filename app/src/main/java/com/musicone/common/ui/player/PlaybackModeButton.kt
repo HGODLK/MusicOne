@@ -20,6 +20,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 @Composable
@@ -28,6 +29,8 @@ internal fun PlaybackModeButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    iconSize: Dp = 25.dp,
+    icon: (@Composable (PlayerPlaybackMode, Modifier) -> Unit)? = null,
 ) {
     val ink = LocalContentColor.current
     val label = if (!enabled) "猜你喜欢固定顺序" else when (mode) {
@@ -49,11 +52,11 @@ internal fun PlaybackModeButton(
             (scaleIn(musicMotion(220), initialScale = .65f) + fadeIn(musicMotion(150))) togetherWith
                 (scaleOut(musicMotion(140), targetScale = .65f) + fadeOut(musicMotion(100)))
         }, label = "播放模式图标切换") { current ->
-            Icon(when (current) {
+            if (icon != null) icon(current, Modifier.size(iconSize)) else Icon(when (current) {
                 PlayerPlaybackMode.LIST -> Icons.Default.Repeat
                 PlayerPlaybackMode.SHUFFLE -> Icons.Default.Shuffle
                 PlayerPlaybackMode.SINGLE -> Icons.Default.RepeatOne
-            }, null, Modifier.size(25.dp))
+            }, null, Modifier.size(iconSize))
         }
     }
 }

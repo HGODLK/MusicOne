@@ -22,7 +22,8 @@ internal class AiProviderSettings(
             store.selectedModel(provider), store.isVerified(provider) && (provider == AiProvider.OTHER || key.getOrDefault("").isNotBlank()),
             error = key.exceptionOrNull()?.message, baseUrl = store.baseUrl(provider), modelInput = store.selectedModel(provider),
             contextTokens = options.contextTokens.toString(), maxOutputTokens = options.maxOutputTokens.toString(),
-            thinkingEnabled = options.thinkingEnabled, reasoningEffort = options.reasoningEffort)
+            thinkingEnabled = options.thinkingEnabled, reasoningEffort = options.reasoningEffort,
+            visionEnabled = options.visionEnabled)
     }
 
     fun editOptions(provider: AiProvider, action: AiUiAction) {
@@ -50,7 +51,19 @@ internal class AiProviderSettings(
     }
 
     fun editModel(value: String) {
-        update(AiProvider.OTHER) { it.copy(modelInput = value, verified = false, error = null) }
+        update(AiProvider.OTHER) { it.copy(modelInput = value, verified = false, error = null,
+            visionEnabled = store.visionEnabled(AiProvider.OTHER, value)) }
+        changed()
+    }
+
+    /** 保存第三方服务当前模型的视觉能力开关；DeepSeek 固定开启不可更改。 */
+    fun editVision(provider: AiProvider, enabled: Boolean) {
+        if (provider == AiProvider.DEEPSEEK) return
+        val draft = current().providers.first { it.id == provider.name.lowercase() }
+        val model = draft.modelInput.trim().ifBlank { draft.selectedModel.trim() }
+        if (model.isEmpty()) return
+        store.saveVisionEnabled(provider, model, enabled)
+        update(provider) { it.copy(visionEnabled = enabled) }
         changed()
     }
 
@@ -75,7 +88,7 @@ internal class AiProviderSettings(
                         if (known.any { it.id == model }) known else known + AiModel(model)
                     }
                 } else client.fetchModels(provider, key, endpoint).models
-                require(models.isNotEmpty()) { "未发现可用文字模型，可在其他服务中手动填写模型名称并验证" }
+                require(models.isNotEmpty()) { "未获取到模型列表，可在其他服务中手动填写模型名称并验证" }
                 if (!sameDraft()) { update(provider) { it.copy(refreshing = false) }; return@launch }
                 withContext(Dispatchers.IO) { store.saveVerified(provider, key, models, endpoint, model.takeIf { manual }) }
                 update(provider) { state(provider) }

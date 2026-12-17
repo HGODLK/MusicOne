@@ -1,0 +1,79 @@
+{
+ "format": "musicone-player",
+ "schemaVersion": 1,
+ "id": "liusheng.mimo-v2.6-pro",
+ "name": "MiMo V2.6 Pro",
+ "author": "MiMo V2.6 Pro",
+ "version": "1",
+ "description": "黑胶唱机，唱臂跟着歌曲往里走。",
+ "settings": [
+  {
+   "key": "accentColor",
+   "label": "强调色",
+   "type": "color",
+   "default": "#E8BD8E"
+  },
+  {
+   "key": "wallpaper",
+   "label": "自定义背景图",
+   "type": "image"
+  },
+  {
+   "key": "lyricSize",
+   "label": "手机歌词字号",
+   "type": "slider",
+   "min": 18,
+   "max": 30,
+   "default": 23
+  },
+  {
+   "key": "tabletLyricSize",
+   "label": "平板歌词字号",
+   "type": "slider",
+   "min": 24,
+   "max": 44,
+   "default": 32
+  },
+  {
+   "key": "lyricGap",
+   "label": "歌词句间距（dp）",
+   "type": "choice",
+   "options": [
+    "12",
+    "20",
+    "30"
+   ],
+   "default": "20"
+  },
+  {
+   "key": "showTrans",
+   "label": "显示歌词翻译",
+   "type": "switch",
+   "default": true
+  },
+  {
+   "key": "showEq",
+   "label": "唱片中心律动",
+   "type": "switch",
+   "default": true
+  }
+ ],
+ "states": [
+  {
+   "key": "lyrics",
+   "default": false,
+   "remember": true
+  },
+  {
+   "key": "queuePanel",
+   "default": false,
+   "remember": false
+  }
+ ],
+ "layouts": {
+  "phonePortrait": "layouts/phone-portrait.json",
+  "phoneLandscape": "layouts/phone-landscape.json",
+  "tabletPortrait": "layouts/tablet-portrait.json",
+  "tabletLandscape": "layouts/tablet-landscape.json"
+ }
+}

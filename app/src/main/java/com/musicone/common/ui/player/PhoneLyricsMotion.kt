@@ -326,6 +326,14 @@ internal fun rememberPhoneLyricsMotion(
         if (latestPageVisible.value && presentation?.bodyMoving != true && presentation?.preparation?.preparing != true)
             motion.repairAfterResume(latestVisible.value)
     }
+    // 打开后偶发透明度停在半途且无动画在跑时自动拉回，防止歌词整页保持透明。
+    LaunchedEffect(visible, pageVisible, motion.lyricsProgress, motion.entranceAlpha.value) {
+        if (!visible || !pageVisible || motion.dragging || motion.lyrics.isRunning || motion.entranceAlpha.isRunning) return@LaunchedEffect
+        if (motion.lyricsProgress >= 1f && motion.entranceAlpha.value < 1f) {
+            kotlinx.coroutines.delay(LyricResumeRepairDelayMs)
+            motion.repairAfterResume(latestVisible.value)
+        }
+    }
     LaunchedEffect(visible, exitAlignment, motion.gestureRevision, pageVisible, prepareOpening, preparingTurn, fadingTurn) {
         if (preparingTurn) return@LaunchedEffect
         // 开关请求与对应的列表对齐逻辑绑定在同一个 LaunchedEffect 里，反向时一起取消。

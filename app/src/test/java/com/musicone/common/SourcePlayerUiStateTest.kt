@@ -1,21 +1,10 @@
 package com.musicone
 
-import com.musicone.source.sdk.*
 import com.musicone.sourceintegration.*
 import org.junit.Assert.*
 import org.junit.Test
 
 class SourcePlayerUiStateTest {
-    @Test fun deviceSupportUsesExplicitPhoneLandscapeDeclaration() {
-        val phone = SourcePlayerUiDeclaration(true, false, false, SourcePlayerOpening(240, false, emptySet()))
-        assertTrue(phone.supports(SourcePlayerForm.PHONE_PORTRAIT))
-        assertFalse(phone.supports(SourcePlayerForm.PHONE_LANDSCAPE))
-        assertFalse(phone.supports(SourcePlayerForm.TABLET))
-        val tablet = phone.copy(supportsPhone = false, supportsTablet = true)
-        assertFalse(tablet.supports(SourcePlayerForm.PHONE_PORTRAIT))
-        assertTrue(tablet.supports(SourcePlayerForm.TABLET))
-    }
-
     @Test fun delayedSeekRejectsPreviousTrackOrPlaybackGeneration() {
         val progress = PlaybackProgressSnapshot("current", 1500, 8)
         assertTrue(sourcePlayerSeekMatches("current", 8, "current", progress))

@@ -49,7 +49,7 @@ internal fun playerTimelineSnapshots(
 }.distinctUntilChanged()
 
 @Composable
-internal fun rememberPlayerTimelineSnapshot(viewModel: MusicPlaybackRuntime): State<PlayerTimelineSnapshot> =
+internal fun rememberPlayerTimelineSnapshot(viewModel: PlayerPlayback): State<PlayerTimelineSnapshot> =
     remember(viewModel) {
         playerTimelineSnapshots(viewModel.state, viewModel.playbackProgress,
             viewModel.playbackActivity, viewModel.rapidTrackSwitch.presentation)

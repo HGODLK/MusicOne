@@ -1,4 +1,5 @@
 package com.musicone
+import com.musicone.playerpage.*
 
 import com.musicone.sourceintegration.sourceAnchorKey
 import com.musicone.sourceintegration.usesGlass
@@ -54,7 +55,7 @@ internal fun BottomPlayerBar(
     animatePlayerTransitions: Boolean,
     publicPageMounted: Boolean = false,
     immersiveVisual: SourceBackdropVisual? = null,
-    sourcePlayerOpening: com.musicone.source.sdk.SourcePlayerOpening? = null,
+    sourcePlayerOpening: PlayerPageOpening? = null,
     modifier: Modifier = Modifier,
     searchProgress: () -> Float = { 0f },
 ) {
@@ -71,8 +72,6 @@ internal fun BottomPlayerBar(
     val miniBackdropBounds = miniBackdrop.bounds
     val systemBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val phonePresentation = LocalPhonePlayerPresentation.current
-    // 与自建播放页同一判断：手机横屏页面不画玻璃，迷你条也不让位。
-    val sourcePlayerRotation = if (phonePresentation?.isPhone == true) phonePresentation.latestRotation else 0
     SideEffect { measurements.systemHeight = systemBottom }
     val openPlayer = {
         // 先进入准备阶段再切换页面状态，避免展开页抢先显示一帧封面。
@@ -208,7 +207,7 @@ internal fun BottomPlayerBar(
         LocalSourcePlayerBarHandoff provides sourcePlayerOpening?.takeIf { !it.pageFade }?.let { opening ->
             SourcePlayerBarHandoff(opening.sharedElements.mapTo(mutableSetOf()) {
                 it.sourceAnchorKey()
-            }, opening.sharedOnClose, opening.usesGlass(sourcePlayerRotation))
+            }, opening.sharedOnClose, opening.usesGlass())
         },
         LocalBottomBarStyle provides style,
     ) {

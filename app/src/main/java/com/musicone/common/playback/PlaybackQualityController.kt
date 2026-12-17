@@ -5,6 +5,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.yield
+import java.util.concurrent.atomic.AtomicInteger
 
 internal sealed interface PlaybackQualityEvent {
     val key: PlaybackRequestKey
@@ -86,10 +88,20 @@ internal class PlaybackQualityController(
                     while (isCurrent(key) && waitingForPlayback()) delay(100)
                 }
                 if (request == optionsSequence) optionsDeferred = false
+                val pendingPartials = AtomicInteger()
                 val values = options(track) { partial ->
                     // 音源包可能在 IO 线程逐档回报，切回主线程按顺序合并，完整结果之后的迟到片段丢弃。
-                    scope.launch { if (request == optionsSequence && !optionsReady) emit(PlaybackQualityEvent.Options(key, partial, false)) }
+                    pendingPartials.incrementAndGet()
+                    scope.launch {
+                        try {
+                            if (request == optionsSequence && !optionsReady) emit(PlaybackQualityEvent.Options(key, partial, false))
+                        } finally {
+                            pendingPartials.decrementAndGet()
+                        }
+                    }
                 }
+                // withContext 走快路径时不会重新调度，查询返回前已排队的片段要先发完，否则会被当成迟到片段丢弃。
+                while (pendingPartials.get() > 0) yield()
                 if (request == optionsSequence) optionsReady = true
                 emit(PlaybackQualityEvent.Options(key, values, true))
             } catch (cancelled: CancellationException) {

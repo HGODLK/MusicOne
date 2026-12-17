@@ -72,6 +72,13 @@ jobs:
             "-Dorg.gradle.jvmargs=-Xmx6g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8" \
             "-Pkotlin.daemon.jvmargs=-Xmx3g"
 
+      - name: 输出完整 Lint 报告
+        if: failure()
+        run: |
+          f=app/build/intermediates/lint_intermediate_text_report/debug/lintReportDebug/lint-results-debug.txt
+          [ -f "$f" ] || f=app/build/reports/lint-results-debug.txt
+          [ -f "$f" ] && grep -E 'Error:' "$f" || echo "没有找到 Lint 文本报告"
+
       - name: 上传测试与 Lint 报告
         if: always()
         uses: actions/upload-artifact@v7

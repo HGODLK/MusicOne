@@ -10,15 +10,15 @@ import java.util.concurrent.ConcurrentHashMap
 
 /** Subsonic 协议错误；code 沿用协议定义（40 账号或密码错误、50 无权限、70 不存在等）。 */
 internal class SubsonicApiException(val code: Int, message: String) : Exception(message)
-/** 网络、HTTP 状态或非 Subsonic 响应；消息不含带凭据的地址。[unreachable] 表示根本连不上这个地址，可以换备用地址重试。 */
-internal class SubsonicTransportException(message: String, cause: Throwable? = null, val unreachable: Boolean = false) : IOException(message, cause)
+/** 网络、HTTP 状态或非 Subsonic 响应；消息不含带凭据的地址。[retryable] 为真表示请求没有产生副作用（未连上，或只是读取），可以换备用地址重试。 */
+internal class SubsonicTransportException(message: String, cause: Throwable? = null, val retryable: Boolean = false) : IOException(message, cause)
 
 /**
  * Subsonic REST 请求封装：查询走 GET，批量传歌曲 ID 的写操作走表单 POST。
  * 有 [settings] 时附加自定义请求头、按音乐库范围过滤，并在主地址和备用地址之间自动切换。
  */
 internal class SubsonicClient(
-    private val settings: SubsonicSettingsStore? = null,
+    private val settings: SubsonicServerSettingsSource? = null,
     private val connectTimeoutMs: Int = 15_000,
     private val readTimeoutMs: Int = 30_000,
     private val clock: () -> Long = System::currentTimeMillis,
@@ -83,22 +83,52 @@ internal class SubsonicClient(
         }, "subsonic-probe").apply { isDaemon = true }.start()
     }
 
+    /**
+     * 按候选地址依次尝试。只有“没有得到 Subsonic 协议应答”才换下一个地址：连不上、证书失败、返回的不是 Subsonic；
+     * 服务器已经应答的协议错误（如账号错误）换地址也没用，直接抛出。写操作的请求体发出后不再重放，以免重复执行。
+     */
     private fun execute(server: SubsonicServer, method: String, parameters: List<Pair<String, String>>, post: Boolean): JSONObject {
         val candidates = addresses(server)
         val scopedParameters = scoped(server, method, parameters)
-        var failure: SubsonicTransportException? = null
-        for (base in candidates) {
-            val (text, status) = try { request(server, base, method, scopedParameters, post, connectTimeoutMs, readTimeoutMs) }
+        val failures = mutableListOf<Pair<String, SubsonicTransportException>>()
+        for ((index, base) in candidates.withIndex()) {
+            // 后面还有备用地址时缩短连接超时，尽快换过去；最后一个地址保留完整超时。
+            val connectTimeout = if (index < candidates.lastIndex) minOf(connectTimeoutMs, FAILOVER_CONNECT_TIMEOUT_MS) else connectTimeoutMs
+            val (text, status) = try { request(server, base, method, scopedParameters, post, connectTimeout, readTimeoutMs) }
             catch (error: SubsonicTransportException) {
-                // 只有连不上才换地址；服务器已经应答的错误，换地址也没用。
-                if (!error.unreachable) throw error
-                failure = failure ?: error
+                if (!error.retryable) throw error
+                failures += base to error
                 continue
             }
-            if (candidates.size > 1) routes[server.key] = Route(base, clock())
-            return parseSubsonicResponse(text, status)
+            val root = try { parseSubsonicResponse(text, status) }
+            catch (error: SubsonicTransportException) {
+                // 返回的不是 Subsonic（如登录页、路由器页面）：GET 可以换地址，写操作不能重放。
+                if (post) throw error
+                failures += base to error
+                continue
+            }
+            catch (error: SubsonicApiException) {
+                // 服务器已经给出协议错误（如账号错误），换地址没有意义。
+                markRoute(server, candidates, base)
+                throw error
+            }
+            markRoute(server, candidates, base)
+            return root
         }
-        throw failure ?: SubsonicTransportException("服务器地址无效")
+        throw unreachableError(server, failures)
+    }
+
+    private fun markRoute(server: SubsonicServer, candidates: List<String>, base: String) {
+        if (candidates.size > 1) routes[server.key] = Route(base, clock())
+    }
+
+    /** 所有候选地址都失败：只有一个地址就沿用它的原始错误；有备用地址时两边的原因都告诉用户。 */
+    private fun unreachableError(server: SubsonicServer, failures: List<Pair<String, SubsonicTransportException>>): SubsonicTransportException {
+        if (failures.size <= 1) return failures.firstOrNull()?.second ?: SubsonicTransportException("服务器地址无效")
+        val detail = failures.joinToString("；") { (base, error) ->
+            "${if (base == server.baseUrl) "主地址" else "备用地址"}：${error.message}"
+        }
+        return SubsonicTransportException("主地址和备用地址都无法使用（$detail）", failures.first().second)
     }
 
     private fun request(server: SubsonicServer, base: String, method: String, parameters: List<Pair<String, String>>,
@@ -107,6 +137,8 @@ internal class SubsonicClient(
         val target = if (post) "$base/rest/$method" else "$base/rest/$method?$query"
         val connection = try { URL(target).openConnection() as HttpURLConnection }
         catch (error: Exception) { throw SubsonicTransportException("服务器地址无效", error) }
+        // 写操作的请求体一旦开始发出，之后的失败就不能换地址重放。
+        var bodySent = false
         try {
             connection.connectTimeout = connectTimeout
             connection.readTimeout = readTimeout
@@ -118,19 +150,29 @@ internal class SubsonicClient(
                 connection.requestMethod = "POST"
                 connection.doOutput = true
                 connection.setRequestProperty("Content-Type", "application/x-www-form-urlencoded; charset=UTF-8")
+            }
+            // 先单独建立连接（含 TLS 握手）：这一步失败时请求还没发出，换地址是安全的。
+            connection.connect()
+            if (post) {
+                bodySent = true
                 connection.outputStream.use { it.write(query.toByteArray(Charsets.UTF_8)) }
             }
             val status = connection.responseCode
             val stream = if (status in 200..299) connection.inputStream else connection.errorStream
             return stream?.use { it.readBytes().toString(Charsets.UTF_8) }.orEmpty() to status
         } catch (error: SubsonicTransportException) { throw error }
-        catch (error: java.net.UnknownHostException) { throw SubsonicTransportException("找不到服务器，请检查地址", error, unreachable = true) }
-        catch (error: java.net.ConnectException) { throw SubsonicTransportException("无法连接服务器，请确认服务器已启动且网络可达", error, unreachable = true) }
-        catch (error: java.net.NoRouteToHostException) { throw SubsonicTransportException("无法连接服务器，请确认网络可达", error, unreachable = true) }
-        catch (error: java.net.SocketTimeoutException) { throw SubsonicTransportException("连接服务器超时", error, unreachable = true) }
-        catch (error: javax.net.ssl.SSLException) { throw SubsonicTransportException("HTTPS 证书校验失败；自签名证书请先在系统设置中安装为用户证书", error) }
-        catch (error: IOException) { throw SubsonicTransportException("与服务器通信失败", error) }
+        catch (error: IOException) { throw transportFailure(error, replayable = !post || !bodySent) }
         finally { connection.disconnect() }
+    }
+
+    /** 把连接层异常转成带提示的传输错误；[replayable] 为真表示请求没有产生副作用，可以换地址重试。 */
+    private fun transportFailure(error: IOException, replayable: Boolean): SubsonicTransportException = when (error) {
+        is java.net.UnknownHostException -> SubsonicTransportException("找不到服务器，请检查地址", error, replayable)
+        is java.net.ConnectException -> SubsonicTransportException("无法连接服务器，请确认服务器已启动且网络可达", error, replayable)
+        is java.net.NoRouteToHostException -> SubsonicTransportException("无法连接服务器，请确认网络可达", error, replayable)
+        is java.net.SocketTimeoutException -> SubsonicTransportException("连接服务器超时", error, replayable)
+        is javax.net.ssl.SSLException -> SubsonicTransportException("HTTPS 证书校验失败；自签名证书请先在系统设置中安装为用户证书", error, replayable)
+        else -> SubsonicTransportException("与服务器通信失败", error, replayable)
     }
 
     /** 支持音乐库过滤的接口附加 musicFolderId；选了多个库时重复传参（Navidrome 支持，其他服务器通常只认第一个）。 */
@@ -147,6 +189,8 @@ internal class SubsonicClient(
     private companion object {
         const val PRIMARY_RECHECK_MS = 5 * 60_000L
         const val PROBE_TIMEOUT_MS = 2_000
+        // 后面还有备用地址可试时的连接超时：正常网络下建立 TCP 连接远快于此，超过即视为这个地址不通。
+        const val FAILOVER_CONNECT_TIMEOUT_MS = 5_000
         val FOLDER_SCOPED_METHODS = setOf("search3", "getRandomSongs", "getAlbumList2", "getStarred2")
     }
 }

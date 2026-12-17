@@ -24,7 +24,7 @@ private const val NEXT_LYRIC_PREBUILD_DELAY_MS = 1_500L
  */
 @Composable
 internal fun PrebuildNextLyricWindow(
-    viewModel: MusicPlaybackRuntime,
+    viewModel: PlayerPlayback,
     standby: LyricWindowStandby,
     currentId: String?,
     idle: () -> Boolean,
@@ -62,7 +62,7 @@ private const val LYRIC_QUIET_BEFORE_LINE_MS = 1_000L
 private const val LYRIC_QUIET_MAX_WAIT_MS = 8_000L
 
 /** 等到当前歌词处在两句之间的空档；没有歌词或无法取得进度时直接返回。 */
-internal suspend fun MusicPlaybackRuntime.awaitLyricQuietGap(lineTimes: List<Long>) {
+internal suspend fun PlayerPlayback.awaitLyricQuietGap(lineTimes: List<Long>) {
     if (lineTimes.isEmpty()) return
     val started = android.os.SystemClock.elapsedRealtime()
     while (android.os.SystemClock.elapsedRealtime() - started < LYRIC_QUIET_MAX_WAIT_MS) {
@@ -80,7 +80,7 @@ internal fun lyricQuietGap(lineTimes: List<Long>, positionMs: Long): Boolean {
         (next == null || next - positionMs >= LYRIC_QUIET_BEFORE_LINE_MS)
 }
 
-private fun MusicPlaybackRuntime.currentLyricPositionMs(): Long? {
+private fun PlayerPlayback.currentLyricPositionMs(): Long? {
     val track = state.value.currentTrack ?: return null
     val progress = playbackProgress.value.takeIf { it.trackId == track.id } ?: return null
     val activity = playbackActivity.value

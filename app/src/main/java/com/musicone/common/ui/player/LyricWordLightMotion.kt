@@ -18,6 +18,7 @@ internal class LyricWordLightMotion {
     private var strength = LyricWordSample(0f)
     private var initialized = false
     val configured get() = initialized
+    internal val rowFocused: Boolean get() = focused
     private var drawRevision by mutableIntStateOf(0)
     internal val renderRevision: Int get() = drawRevision
     internal var lightTimeNanos = 0L; private set
@@ -190,10 +191,15 @@ internal fun lyricWordsCover(ranges: List<LyricHighlightRange>, position: Long):
 /** 柔边占整个词宽的 80%，从词外进入并完全离开，保证首尾亮度准确。 */
 internal const val LYRIC_WORD_SWEEP_WIDTH = .8f
 
-internal fun lyricWordSweepAlpha(progress: Float, fraction: Float, strength: Float, spatial: Boolean): Float {
+/** 作者写的柔边宽度换算成占整词宽度的比例；写 0 时留半像素，边缘干脆但不起锯齿。 */
+internal fun lyricWordSweepWidth(softEdgePx: Float?, wordWidthPx: Float): Float =
+    if (softEdgePx == null) LYRIC_WORD_SWEEP_WIDTH else softEdgePx.coerceAtLeast(.5f) / wordWidthPx.coerceAtLeast(1f)
+
+internal fun lyricWordSweepAlpha(progress: Float, fraction: Float, strength: Float, spatial: Boolean,
+    sweepWidth: Float = LYRIC_WORD_SWEEP_WIDTH): Float {
     val bright = if (spatial) {
-        ((progress * (1f + LYRIC_WORD_SWEEP_WIDTH) - fraction.coerceIn(0f, 1f)) /
-            LYRIC_WORD_SWEEP_WIDTH).coerceIn(0f, 1f)
+        ((progress * (1f + sweepWidth) - fraction.coerceIn(0f, 1f)) /
+            sweepWidth).coerceIn(0f, 1f)
     } else progress
     return 1f - .3f * (1f - bright) * strength
 }

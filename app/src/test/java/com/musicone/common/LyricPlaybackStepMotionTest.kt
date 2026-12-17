@@ -618,6 +618,83 @@ class LyricPlaybackStepMotionTest {
         (0..4).forEach { assertEquals(0f, motion.offsetPx(it), .001f) }
     }
 
+    private fun lineStyle(vararg binds: LyricLineBind) = LyricLineMotionStyle(binds.toList())
+
+    private val stagger = LyricLineBind(LyricLineProperty.DELAY, LyricLineSignal.OFFSET,
+        LyricBindCurve(listOf(0f, 3f), listOf(0f, 300f)))
+
+    @Test fun authoredDelayHoldsLaterRowsThenEveryRowLandsExactly() = checkMotion {
+        motion.lineStyle = lineStyle(stagger)
+        val before = (0..4).map(::screenY)
+        val job = step(1, 100f)
+        frames(5)
+        // 当前句先动，下一句等 100ms，再往下等得更久，画面上都还在原处。
+        assertTrue(screenY(1) < before[1] - 5f)
+        assertEquals(before[2], screenY(2), .01f)
+        assertEquals(before[4], screenY(4), .01f)
+        frames(5)
+        assertTrue(screenY(2) < before[2] - 1f)
+        assertEquals(before[4], screenY(4), .01f)
+        frames(200)
+        assertTrue(job.isCompleted)
+        (0..4).forEach { assertEquals(before[it] - 100f, screenY(it), .2f) }
+    }
+
+    @Test fun shortLinesDoNotAccumulateAuthoredDelay() = checkMotion {
+        motion.lineStyle = lineStyle(stagger)
+        val before = screenY(4)
+        // 每 100ms 换一句，第 4 行每次都要等 100～300ms；等待不重新计满，第一次的 300ms 一到就动身。
+        var job: Job? = null
+        for (line in 1..3) {
+            job?.cancelAndJoin()
+            job = step(line, 100f)
+            frames(6)
+        }
+        frames(2)
+        assertTrue(screenY(4) < before)
+        frames(200)
+        assertEquals(before - actualScroll, screenY(4), .2f)
+    }
+
+    @Test fun takingOverDuringTheWaitNeverJumpsAndDropsTheDelay() = checkMotion {
+        motion.lineStyle = lineStyle(stagger)
+        val job = step(1, 100f)
+        frames(6)
+        val shown = (0..4).map(::screenY)
+        job.cancelAndJoin()
+        motion.reset()
+        (0..4).forEach { assertEquals(shown[it], screenY(it), .01f) }
+        frame()
+        assertTrue(screenY(4) != shown[4])
+        frames(200)
+        (0..4).forEach { assertEquals(it * 100f - actualScroll, screenY(it), .2f) }
+    }
+
+    @Test fun onlyAuthoredDampingOvershootsAndListItselfNeverDoes() = checkMotion {
+        motion.lineStyle = lineStyle(LyricLineBind(LyricLineProperty.DAMPING, LyricLineSignal.DISTANCE,
+            LyricBindCurve(listOf(0f, 1f), listOf(.45f, 1f))))
+        step(1, 100f)
+        var lowest = 100f
+        var other = 200f
+        repeat(120) {
+            frame()
+            lowest = minOf(lowest, screenY(1))
+            other = minOf(other, screenY(2))
+            assertTrue(actualScroll <= 100f)
+        }
+        assertTrue(lowest < -5f)
+        assertTrue(other > 99f)
+        assertEquals(0f, screenY(1), .2f)
+    }
+
+    @Test fun lineStyleWithoutMatchingPropertyKeepsTheClassicSpring() {
+        val style = lineStyle(stagger)
+        (-3..6).forEach { assertEquals(lyricPlaybackRowStiffness(it), style.stiffness(it), 0f) }
+        assertEquals(musicSpring(lyricPlaybackRowStiffness(2), visibilityThreshold = .1f), style.spec(2))
+        assertEquals(0L, style.delayNanos(-2))
+        assertEquals(300_000_000L, style.delayNanos(9))
+    }
+
     private fun checkMotion(scale: Float = 1f, block: suspend MotionFrames.() -> Unit) = runBlocking {
         withTimeout(10_000) {
             val clock = BroadcastFrameClock()

@@ -1,10 +1,12 @@
 package com.musicone
 
 import androidx.media3.common.C
+import androidx.media3.common.util.UnstableApi
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
 /** 自然过渡支持的整数 / 浮点 PCM 输入格式（播放链路解码器输出）。 */
+@androidx.annotation.OptIn(UnstableApi::class)
 internal data class AutoMixPcmFormat(val sampleRate: Int, val channels: Int, val encoding: Int) {
     val bytesPerSample: Int get() = when (encoding) {
         C.ENCODING_PCM_16BIT -> 2

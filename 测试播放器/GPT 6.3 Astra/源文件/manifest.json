@@ -1,0 +1,38 @@
+{
+  "format": "musicone-player",
+  "schemaVersion": 1,
+  "id": "apple.fluid.gpt-6.3-astra",
+  "name": "GPT 6.3 Astra",
+  "author": "GPT 6.3 Astra",
+  "version": "1.0",
+  "description": "流光、逐字微抬与弹性滑块。",
+  "settings": [
+    {
+      "key": "translation",
+      "label": "显示歌词翻译",
+      "type": "switch",
+      "default": true
+    },
+    {
+      "key": "spacing",
+      "label": "歌词句间距",
+      "type": "slider",
+      "min": 14,
+      "max": 36,
+      "default": 20
+    },
+    {
+      "key": "farBlur",
+      "label": "歌词景深模糊",
+      "type": "switch",
+      "default": true
+    }
+  ],
+  "layouts": {
+    "phonePortrait": "layouts/phone_portrait.json",
+    "phoneLandscape": "layouts/phone_landscape.json",
+    "tabletPortrait": "layouts/tablet_portrait.json",
+    "tabletLandscape": "layouts/tablet_landscape.json"
+  },
+  "idleAfter": 5000
+}

@@ -8,6 +8,7 @@ import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontWeight
 import java.io.File
 import java.io.FileOutputStream
+import java.util.Collections
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 
@@ -23,12 +24,14 @@ import java.util.concurrent.Executors
  */
 internal object BundledFontFiles {
     private const val TAG = "MusicOneFonts"
+    const val DIRECTORY = "bundled_fonts"
     /** 剩余空间低于这个值就不解压，继续按资源加载。 */
     private const val MIN_FREE_BYTES = 256L * 1024 * 1024
 
     @Volatile private var dir: File? = null
     @Volatile private var resources: Resources? = null
-    private val scheduled = ConcurrentHashMap.newKeySet<Int>()
+    // ConcurrentHashMap.newKeySet 需要 API 24，minSdk 23 上会直接闪退，改用等价写法。
+    private val scheduled: MutableSet<Int> = Collections.newSetFromMap(ConcurrentHashMap<Int, Boolean>())
     private val worker = Executors.newSingleThreadExecutor { task ->
         Thread(task, "MusicOneFontUnpack").apply { isDaemon = true; priority = Thread.MIN_PRIORITY }
     }
@@ -39,13 +42,16 @@ internal object BundledFontFiles {
             if (dir != null) return
             val app = context.applicationContext
             val apk = File(app.applicationInfo.sourceDir)
-            val root = File(app.noBackupFilesDir, "bundled_fonts")
+            val root = File(app.noBackupFilesDir, DIRECTORY)
             val current = File(root, "${apk.lastModified()}-${apk.length()}")
             resources = app.resources
             dir = current
+            val outdated = root.listFiles()?.filter { it != current }.orEmpty()
+            // 宋体先挪走再安排清理，清理线程碰不到它们。
+            outdated.forEach { KeptClassicFonts.rescue(it, ClassicFontStore.keptDirectory(app)) }
             worker.execute {
                 current.mkdirs()
-                root.listFiles()?.filter { it != current }?.forEach { it.deleteRecursively() }
+                outdated.forEach { it.deleteRecursively() }
             }
         }
     }

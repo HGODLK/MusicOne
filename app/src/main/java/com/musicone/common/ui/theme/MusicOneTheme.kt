@@ -11,7 +11,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.Color
 
 
-private val MusicOneColors = lightColorScheme(
+internal val MusicOneColors = lightColorScheme(
     primary = Color(0xFFFF7867),
     onPrimary = Color(0xFF321416),
     primaryContainer = Color(0xFFFFE4DE),
@@ -23,7 +23,14 @@ private val MusicOneColors = lightColorScheme(
     onSurface = Color(0xFF19202C),
     surfaceVariant = Color(0xFFF4F5F7),
     onSurfaceVariant = Color(0xFF687181),
+    surfaceContainerLowest = Color.White,
+    surfaceContainerLow = Color(0xFFF7F8FA),
+    surfaceContainer = Color(0xFFF3F4F6),
+    surfaceContainerHigh = Color(0xFFECEEF2),
+    surfaceContainerHighest = Color(0xFFE5E8ED),
     outline = Color(0xFFDCE0E6),
+    outlineVariant = Color(0xFFE4E7ED),
+    surfaceTint = Color.Transparent,
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -34,6 +41,7 @@ fun MusicOneTheme(content: @Composable () -> Unit) {
     // 必须在首次用到内置字体家族之前，内置字体才能改走解压文件
     BundledFontFiles.initialize(context)
     CustomFontStore.initialize(context)
+    ClassicFontStore.initialize(context)
     val dark = useDarkTheme(ExperiencePreferences.options.alwaysDark, androidx.compose.foundation.isSystemInDarkTheme())
     val fontMode = ExperiencePreferences.options.fontMode
     val customConfig = CustomFontStore.config

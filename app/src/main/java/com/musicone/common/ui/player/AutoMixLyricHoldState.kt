@@ -17,7 +17,7 @@ private const val AUTOMIX_LYRIC_HOLD_POLL_MS = 100L
  * 交接点随歌曲切换同步判定；保持期间低频复查，下一首开唱或被打断时释放并唤醒正常切歌。
  */
 @Composable
-internal fun rememberAutoMixLyricHold(viewModel: MusicPlaybackRuntime, track: MusicTrack): AutoMixPlan? {
+internal fun rememberAutoMixLyricHold(viewModel: PlayerPlayback, track: MusicTrack): AutoMixPlan? {
     val polled = remember(viewModel) { mutableStateOf(viewModel.autoMixHeldLyricPlan()) }
     LaunchedEffect(viewModel) {
         combine(AutoMixSession.active, AutoMixSession.lastEnd, viewModel.state, viewModel.seekPreview.position) { _, _, _, _ -> }

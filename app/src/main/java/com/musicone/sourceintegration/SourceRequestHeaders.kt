@@ -19,7 +19,7 @@ internal fun sourceRequestHeaders(url: String): Map<String, String> {
         headers.forEach { (name, value) ->
             val valid = name.isNotBlank() && name.all { it.isLetterOrDigit() || it in "-_" } &&
                 name.lowercase() !in reservedRequestHeaders && value.none { it == '\r' || it == '\n' }
-            if (valid) result.putIfAbsent(name, value)
+            if (valid && name !in result) result[name] = value
         }
     }
     return result

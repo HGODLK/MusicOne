@@ -13,13 +13,18 @@ internal class AiToolExecutor(context: Context, val library: AiLibraryTools, pri
     private val showPlan: suspend (String) -> Unit,
     private val play: suspend (List<MusicTrack>, String) -> JSONObject,
     private val showPlaylist: suspend (MusicPlaylist) -> Unit = {},
+    private val showDraft: (AiPlayerDraftCardUi) -> Unit = {},
+    private val showImages: (List<String>) -> Unit = {},
+    private val playerPlans: AiPlayerPlans = AiPlayerPlans(context),
     playback: suspend () -> MusicOneUiState? = { null },
+    conversation: () -> String? = { null },
 ) {
     private val store = MusicLibraryStore.get(context)
     val sources = AiSourceTools(context, library, checkpoint)
     private val supplemental = AiSupplementalTools(context, library)
     private val playbackQueue = AiPlaybackQueueTools(library, playback)
     private val lyrics = AiLyricTools(context, library, checkpoint)
+    private val players = AiPlayerTools(context, conversation, playback, showDraft, showImages, playerPlans)
     private val dependencies = AiReadDependencies(checkpoint)
     private val effects = AiToolEffects(checkpoint)
     suspend fun execute(call: AiToolCall, configuration: AiConfiguration): JSONObject {
@@ -119,7 +124,9 @@ internal class AiToolExecutor(context: Context, val library: AiLibraryTools, pri
                 library.prepareCreatePlaylist(args.getString("title"), tracks)
             }
             "prepare_delete_playlist" -> library.prepareDeletePlaylist(args.getString("playlistId"))
-            "prepare_undo" -> library.prepareUndo(args.getString("operationId"))
+            "prepare_undo" -> args.getString("operationId").let { opId ->
+                if (isAiPlayerPlanId(opId)) playerPlans.prepareUndo(opId) else library.prepareUndo(opId)
+            }
             "read_lyrics" -> lyrics.read(args.getString("trackRef"), args.optional("cursor"))
             "prepare_lyric_annotations" -> lyrics.prepareAnnotations(args.getString("trackRef"), args.getString("kind"),
                 args.optJSONArray("lines") ?: JSONArray(), args.optBoolean("replace"))
@@ -146,7 +153,7 @@ internal class AiToolExecutor(context: Context, val library: AiLibraryTools, pri
                 lyrics.rememberPage(args.getString("url"), page)
                 webResult(page)
             }
-            else -> error("未知工具")
+            else -> players.execute(call.name, args) { client.supportsImages(configuration) } ?: error("未知工具")
         }
         val result = effects.saved(call)?.let { JSONObject(it.toString()) }
             ?: if (call.name.startsWith("prepare_")) effects.stage(call, "生成操作明细", transactional = true) { operation() } else operation()
@@ -228,4 +235,4 @@ internal fun aiResponseOnlyToolAllowed(name: String): Boolean = name in setOf(
     "supplemental_collections", "supplemental_contents", "supplemental_content",
     "remote_playlists", "remote_tracks", "search_tracks", "search_playlists", "show_tracks", "show_playlist", "read_task", "web_search", "web_fetch",
     "read_lyrics",
-)
+) || name in AI_PLAYER_READS

@@ -53,7 +53,7 @@ class CustomFontSettingsTest {
         )
 
         assertSame(defaultClock, resolvePhoneLandscapeClockFontFamily(AppFontMode.DEFAULT, config, defaultClock) { importedClock })
-        assertSame(defaultClock, resolvePhoneLandscapeClockFontFamily(AppFontMode.SANS_SERIF, config, defaultClock) { importedClock })
+        assertSame(defaultClock, resolvePhoneLandscapeClockFontFamily(AppFontMode.CLASSIC, config, defaultClock) { importedClock })
         assertSame(defaultClock, resolvePhoneLandscapeClockFontFamily(AppFontMode.SYSTEM, config, defaultClock) { importedClock })
         assertSame(importedClock, resolvePhoneLandscapeClockFontFamily(AppFontMode.CUSTOM, config, defaultClock) {
             if (it == "f1") importedClock else null
@@ -73,7 +73,7 @@ class CustomFontSettingsTest {
         val recA = CustomFontRecord("a1", "LXGW", "font_a.ttf", 2048L, 100L)
         val recB = CustomFontRecord("b2", "Vazirmatn", "font_b.otf", 4096L, 200L)
         val original = CustomFontConfig(
-            fallback = CustomFontFallback.SANS_SERIF,
+            fallback = CustomFontFallback.CLASSIC,
             uiFonts = mapOf(MusicOneScript.SC to "a1", MusicOneScript.ARABIC to "b2"),
             lyricFonts = mapOf(
                 MusicOneScript.SC to CustomLyricSlot.FollowUi,

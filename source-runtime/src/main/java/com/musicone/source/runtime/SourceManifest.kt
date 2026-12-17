@@ -1,7 +1,23 @@
 package com.musicone.source.runtime
 
 import com.musicone.source.sdk.*
+import org.json.JSONArray
 import org.json.JSONObject
+
+/** 音源清单 players 数组的一项；asset 为音源包 assets 下的 .mscs 相对路径。 */
+data class SourcePlayerDeclaration(
+    val id: String,
+    val name: String,
+    val asset: String,
+    val isDefault: Boolean = false,
+)
+
+/** 与 mscs 清单保持一致的长度与数量上限。 */
+internal const val SOURCE_PLAYER_MAX_PATH_LENGTH = 200
+internal const val SOURCE_PLAYER_MAX_COUNT = 256
+internal const val SOURCE_PLAYER_MAX_NAME_LENGTH = 64
+private val SOURCE_PLAYER_ID = Regex("[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
+private val SOURCE_PLAYER_ASSET_SEGMENT = Regex("[A-Za-z0-9][A-Za-z0-9._-]*")
 
 data class SourceManifest(
     val descriptor: SourceDescriptor,
@@ -12,6 +28,8 @@ data class SourceManifest(
     val composeVersion: String,
     val minHostVersionCode: Long? = null,
     val minHostVersionName: String? = null,
+    val players: List<SourcePlayerDeclaration> = emptyList(),
+    val playerErrors: List<String> = emptyList(),
 ) {
     fun checkCompatibility(androidApi: Int, host: SourceHostCompatibility = SourceHostCompatibility(0, "未知")) {
         require(descriptor.id.matches(Regex("[a-z][a-z0-9_.-]{2,127}"))) { "音源 ID 无效" }
@@ -30,6 +48,7 @@ data class SourceManifest(
             }
             val permissions = json.optJSONObject("permissions") ?: JSONObject()
             val presentation = json.optJSONObject("presentation") ?: JSONObject()
+            val (players, playerErrors) = parsePlayers(json)
             return SourceManifest(
                 SourceDescriptor(
                     id = json.getString("id"), name = json.getString("name"),
@@ -67,7 +86,61 @@ data class SourceManifest(
                     }
                     value
                 } else null,
+                players,
+                playerErrors,
             )
+        }
+
+        /**
+         * 宽松读取 players：结构或单项有误只跳过该播放页并记录原因，不影响音源安装和其余能力。
+         * 不写 players 的旧清单得到空列表，行为与以前一致。
+         */
+        private fun parsePlayers(json: JSONObject): Pair<List<SourcePlayerDeclaration>, List<String>> {
+            if (!json.has("players") || json.isNull("players")) return emptyList<SourcePlayerDeclaration>() to emptyList()
+            val array = json.opt("players") as? JSONArray
+                ?: return emptyList<SourcePlayerDeclaration>() to listOf("players 必须是数组")
+            val players = ArrayList<SourcePlayerDeclaration>()
+            val errors = ArrayList<String>()
+            val ids = HashSet<String>()
+            var defaultTaken = false
+            for (index in 0 until array.length()) {
+                val label = "第 ${index + 1} 个播放页"
+                val item = array.opt(index) as? JSONObject
+                if (item == null) { errors += "$label 必须是对象"; continue }
+                val id = (item.opt("id") as? String)?.takeIf { SOURCE_PLAYER_ID.matches(it) }
+                if (id == null) { errors += "$label 的 id 不合法"; continue }
+                if (!ids.add(id)) { errors += "$label 的 id 重复：$id"; continue }
+                val name = (item.opt("name") as? String)?.trim()
+                if (name.isNullOrEmpty() || name.length > SOURCE_PLAYER_MAX_NAME_LENGTH) {
+                    errors += "$label 的 name 为空或超过 $SOURCE_PLAYER_MAX_NAME_LENGTH 字"
+                    continue
+                }
+                val asset = (item.opt("asset") as? String)?.takeIf(::validPlayerAsset)
+                if (asset == null) {
+                    errors += "$label 的 asset 必须是包内 assets 下的 .mscs 相对路径"
+                    continue
+                }
+                val isDefault = if (item.has("default") && !item.isNull("default")) {
+                    val raw = item.get("default")
+                    if (raw !is Boolean) { errors += "$label 的 default 必须是布尔值"; continue }
+                    raw
+                } else false
+                if (isDefault && defaultTaken) { errors += "$label 重复声明 default，最多只能有一个"; continue }
+                if (players.size >= SOURCE_PLAYER_MAX_COUNT) {
+                    errors += "播放页数量超过 $SOURCE_PLAYER_MAX_COUNT 个上限，其余已忽略"
+                    break
+                }
+                if (isDefault) defaultTaken = true
+                players += SourcePlayerDeclaration(id, name, asset, isDefault)
+            }
+            return players to errors
+        }
+
+        private fun validPlayerAsset(path: String): Boolean {
+            if (path.isEmpty() || path.length > SOURCE_PLAYER_MAX_PATH_LENGTH) return false
+            if (path.startsWith("/") || path.contains('\\') || path.contains("://")) return false
+            if (!path.endsWith(".mscs", ignoreCase = true)) return false
+            return path.split('/').all { it != "." && it != ".." && SOURCE_PLAYER_ASSET_SEGMENT.matches(it) }
         }
     }
 }

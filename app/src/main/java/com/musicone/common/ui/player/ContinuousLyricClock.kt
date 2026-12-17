@@ -2,6 +2,8 @@ package com.musicone
 
 import android.os.SystemClock
 import androidx.compose.runtime.*
+import androidx.compose.runtime.snapshots.Snapshot
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import kotlin.coroutines.EmptyCoroutineContext
@@ -29,18 +31,23 @@ internal fun rememberContinuousLyricClock(
         { continuousLyricPosition(latestPosition(), latestSample(), SystemClock.elapsedRealtime(),
             latestAdvancing(), latestSeeking(), latestDuration) }
     }
-    val running = advancing() && !seeking()
+    val latestEnabled by rememberUpdatedState(enabled)
     val frameClock = LocalLyricAnimationClock.current
-    val position = produceState(readPosition(), enabled, running, sampledAtMs(), turnHeld, resetKey) {
-        fun sample() = presentation.sample(readPosition(), SystemClock.elapsedRealtimeNanos(), turnHeld,
-            resetKey, latestSeeking(), ExperiencePreferences.options.reduceMotion)
-        value = sample()
-        if (enabled && running || presentation.catchingUp) withContext(frameClock ?: EmptyCoroutineContext) {
-            while (isActive && (enabled && running || presentation.catchingUp)) withFrameNanos { value = sample() }
+    val position = remember { mutableLongStateOf(Snapshot.withoutReadObservation { readPosition() }) }
+    val live = remember { mutableStateOf(false) }
+    // 出声与否、播放器报时都在这里订阅，只重启时钟，不让整块歌词跟着重组。
+    LaunchedEffect(enabled, turnHeld, resetKey) {
+        snapshotFlow { (latestAdvancing() && !latestSeeking()) to latestSample() }.collectLatest { (running, _) ->
+            fun sample() = presentation.sample(readPosition(), SystemClock.elapsedRealtimeNanos(), turnHeld,
+                resetKey, latestSeeking(), ExperiencePreferences.options.reduceMotion)
+            position.longValue = sample()
+            live.value = running
+            if (enabled && running || presentation.catchingUp) withContext(frameClock ?: EmptyCoroutineContext) {
+                while (isActive && (enabled && running || presentation.catchingUp)) withFrameNanos { position.longValue = sample() }
+            }
         }
     }
-    val latestRunning by rememberUpdatedState(enabled && running)
     return remember(position) {
-        { if (latestHeld || presentation.presenting || latestRunning) position.value else readPosition() }
+        { if (latestHeld || presentation.presenting || latestEnabled && live.value) position.longValue else readPosition() }
     }
 }

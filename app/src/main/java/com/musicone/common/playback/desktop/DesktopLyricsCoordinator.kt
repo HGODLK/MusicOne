@@ -62,16 +62,15 @@ internal class DesktopLyricsCoordinator(
                 var loadedKey: Pair<AppFontMode, Long>? = null
                 var typefaces = DesktopLyricTypefaces.system
                 combine(DesktopLyricsOptions.config, snapshotFlow { ExperiencePreferences.options },
-                    snapshotFlow { CustomFontStore.revision },
-                    desktopLyricsAccents(context)) { config, options, customRevision, accent ->
-                    listOf(config, options, customRevision, accent)
+                    snapshotFlow { CustomFontStore.revision to ClassicFontStore.revision },
+                    desktopLyricsAccents(context)) { config, options, fontRevisions, accent ->
+                    listOf(config, options, fontRevisions, accent)
                 }.distinctUntilChanged().collectLatest { values ->
                     val config = values[0] as DesktopLyricsConfig
                     val options = values[1] as ExperienceOptions
-                    val customRevision = values[2] as Long
                     val accent = values[3] as Int
-                    val mode = if (config.font == DesktopLyricsFont.SANS_SERIF) AppFontMode.SANS_SERIF else options.fontMode
-                    val key = mode to if (mode == AppFontMode.CUSTOM) customRevision else 0L
+                    val mode = if (config.font == DesktopLyricsFont.SANS_SERIF) AppFontMode.DEFAULT else options.fontMode
+                    val key = mode to fontContentRevision(mode)
                     if (key != loadedKey) {
                         typefaces = DesktopLyricTypefaces.load(context, mode)
                         loadedKey = key

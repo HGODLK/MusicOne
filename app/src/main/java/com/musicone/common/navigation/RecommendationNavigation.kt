@@ -120,14 +120,17 @@ internal fun RecommendationDestination(
         val dataEntrance = androidx.compose.runtime.key(playlist.id) {
             rememberEntityDataEntrance(paging.page != null || playlist.tracks.isNotEmpty())
         }
-        val sourceFavorites = com.musicone.sourceintegration.SourcePackageController.get(context)
-            .running(playlist.source.id)?.entry?.favorites
+        val sourceEntry = com.musicone.sourceintegration.SourcePackageController.get(context)
+            .running(playlist.source.id)?.entry
+        val sourceFavorites = sourceEntry?.favorites
         val supportsCollections = sourceFavorites?.supportsCollections == true
         val refreshAfterAnyReturn = (com.musicone.sourceintegration.SourcePackageController.get(context)
             .running(playlist.source.id)?.entry?.collections as? com.musicone.source.sdk.SourceCollectionReturnBehavior)
             ?.refreshLibraryAfterAnyReturn == true
-        val showCollection = supportsCollections && playlist.canCollectWith(sourceFavorites, accountId) && !playlist.isManagedLibrary && !playlist.isSourceAlbum &&
-            !playlist.isOwned && mainLibrary.createdPlaylists.none { it.source == playlist.source && it.id == playlist.id }
+        // 专辑与歌单共用收藏按钮；专辑只在音源声明收藏专辑分区时显示。
+        val albumsOpen = !playlist.isSourceAlbum || albumCollectionOpen(sourceEntry?.collections)
+        val showCollection = supportsCollections && albumsOpen && playlist.canCollectWith(sourceFavorites, accountId) &&
+            !playlist.isManagedLibrary && !playlist.isOwned && mainLibrary.createdPlaylists.none { it.source == playlist.source && it.id == playlist.id }
         val deferFavoriteRemovals = playlist.isAccountFavorites()
         androidx.compose.runtime.DisposableEffect(playlist.id, deferFavoriteRemovals) {
             onDispose { if (deferFavoriteRemovals) favorites.flushDeferredRemovals {} }
@@ -173,7 +176,7 @@ internal fun RecommendationDestination(
                     loading = (paging.loading && paging.cached == null) || loadingPlaylistId == playlist.id,
                     loadMessage = paging.error ?: loadMessage,
                     onBack = closePlaylist,
-                    saved = if (supportsCollections) mainLibrary.collectedPlaylists.any { sameSourceCollection(it, playlist, sourceFavorites, accountId) } else playlist.id in savedPlaylistIds,
+                    saved = if (supportsCollections) isCollectionSaved(mainLibrary, playlist, sourceFavorites, accountId) else playlist.id in savedPlaylistIds,
                     updatingCollection = playlist.id in mainLibrary.updatingCollections,
                     collectionMessage = mainLibrary.collectionMessage,
                     showCollection = showCollection,

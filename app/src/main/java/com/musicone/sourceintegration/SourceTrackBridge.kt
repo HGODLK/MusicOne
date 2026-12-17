@@ -5,7 +5,8 @@ import com.musicone.source.sdk.*
 import org.json.JSONObject
 
 /** 宿主 MusicTrack 和 SDK SourceTrackDetails 互转，私有字段原样透传不解析。 */
-internal fun MusicTrack.toSourceTrack(accountId: String? = sourceAccountId): SourceTrackDetails {
+internal fun MusicTrack.toSourceTrack(accountId: String? = sourceAccountId,
+    sourceLyrics: SourceLyrics? = lyrics.takeIf(List<TimedLyric>::isNotEmpty)?.toSourceLyrics()): SourceTrackDetails {
     val sourceData = providerData - SOURCE_ORIGINAL_STABLE_ID
     // 宿主载荷键另经 payload 交付，不放进 opaqueData，避免音源回传后层层嵌套。
     val opaque = sourceData - HOST_SOURCE_PAYLOAD_KEYS + mapOf(
@@ -25,7 +26,7 @@ internal fun MusicTrack.toSourceTrack(accountId: String? = sourceAccountId): Sou
             null -> null
         }, trialAvailable, playable, unavailableReason, displayBadge),
         qualities = audioQualities ?: qualityIds.keys.map { SourceAudioQuality(it.qualityId, it.label) },
-        lyrics = lyrics.takeIf(List<TimedLyric>::isNotEmpty)?.toSourceLyrics(),
+        lyrics = sourceLyrics,
         localUri = localUri, artistsText = artists, previewUrl = previewUrl, payload = sourceData.sourcePayload(), identityAliases = identityAliases,
     )
 }

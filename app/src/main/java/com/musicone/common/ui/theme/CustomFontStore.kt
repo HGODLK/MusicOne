@@ -29,16 +29,16 @@ internal const val CUSTOM_FONT_DEFAULT_GHPROXY_PREFIX = "https://gh-proxy.com/"
 internal const val CUSTOM_FONT_MAX_FILE_BYTES = 256L * 1024L * 1024L
 internal const val CUSTOM_FONT_MAX_ARCHIVE_BYTES = 1024L * 1024L * 1024L
 
-/** 自定义字体未绑定槽位时的回退风格；初始为“默认”，未修改时表现与默认模式一致。 */
+/** 自定义字体未绑定槽位时的回退风格；初始为“默认”，未修改时表现与默认模式一致。旧存值由 [FontPreferenceMigration] 事先换好。 */
 internal enum class CustomFontFallback(val storedValue: String, val label: String) {
-    DEFAULT("default", "默认"),
-    SANS_SERIF("sans_serif", "黑体"),
-    SYSTEM("system", "跟随系统");
+    DEFAULT("sarasa", "默认"),
+    SYSTEM("system", "跟随系统"),
+    CLASSIC("classic", "MusicOne经典");
 
     fun asBaseFontMode(): AppFontMode = when (this) {
         DEFAULT -> AppFontMode.DEFAULT
-        SANS_SERIF -> AppFontMode.SANS_SERIF
         SYSTEM -> AppFontMode.SYSTEM
+        CLASSIC -> AppFontMode.CLASSIC
     }
 
     companion object {
@@ -249,6 +249,20 @@ internal fun isVariableFontBytes(bytes: ByteArray, length: Int = bytes.size): Bo
     return false
 }
 
+/** 从字体文件得到可用字族，可变字体按常用字重各取一档；播放器自带字体共用。 */
+internal fun customFontFamily(file: File): FontFamily? = runCatching {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && isVariableFontFile(file)) {
+        FontFamily(
+            Font(file, FontWeight.Normal, variationSettings = FontVariation.Settings(FontVariation.weight(400))),
+            Font(file, FontWeight.Medium, variationSettings = FontVariation.Settings(FontVariation.weight(500))),
+            Font(file, FontWeight.SemiBold, variationSettings = FontVariation.Settings(FontVariation.weight(600))),
+            Font(file, FontWeight.Bold, variationSettings = FontVariation.Settings(FontVariation.weight(700))),
+        )
+    } else {
+        FontFamily(Font(file, FontWeight.Normal))
+    }
+}.getOrNull()
+
 private fun isVariableFontFile(file: File): Boolean = runCatching {
     FileInputStream(file).use { input ->
         val header = ByteArray(12 + 128 * 16)
@@ -366,6 +380,7 @@ internal object CustomFontStore {
 
     fun initialize(context: Context) {
         if (preferences != null) return
+        FontPreferenceMigration.run(context)
         val app = context.applicationContext
         val dir = File(app.filesDir, "custom_fonts").apply { mkdirs() }
         val store = app.getSharedPreferences("custom_fonts", Context.MODE_PRIVATE)
@@ -393,18 +408,7 @@ internal object CustomFontStore {
         if (fontId == null) return null
         familyCache[fontId]?.let { return it }
         val file = fontFile(fontId) ?: return null
-        val family = runCatching {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && isVariableFontFile(file)) {
-                FontFamily(
-                    Font(file, FontWeight.Normal, variationSettings = FontVariation.Settings(FontVariation.weight(400))),
-                    Font(file, FontWeight.Medium, variationSettings = FontVariation.Settings(FontVariation.weight(500))),
-                    Font(file, FontWeight.SemiBold, variationSettings = FontVariation.Settings(FontVariation.weight(600))),
-                    Font(file, FontWeight.Bold, variationSettings = FontVariation.Settings(FontVariation.weight(700))),
-                )
-            } else {
-                FontFamily(Font(file, FontWeight.Normal))
-            }
-        }.getOrNull() ?: return null
+        val family = customFontFamily(file) ?: return null
         familyCache[fontId] = family
         return family
     }
@@ -685,7 +689,7 @@ internal object CustomFontStore {
         preferences?.edit()?.putString(KEY_CONFIG, encodeCustomFontConfig(value))?.apply()
     }
 
-    private const val KEY_CONFIG = "config_v1"
+    internal const val KEY_CONFIG = "config_v1"
 }
 
 internal fun copyBounded(input: InputStream, target: File, maxBytes: Long): Long {

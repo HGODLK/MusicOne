@@ -1,6 +1,5 @@
 package com.musicone
 
-import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -56,7 +55,7 @@ internal fun PlayerSongInformation(track: MusicTrack, favorite: Boolean, motion:
                         .motionAnchor(if (anchorsEnabled) motion else null, "subtitle", true, hideDuringMotion = false, textSizeSp = 16f)
                         .playerTextHandoffCapture(motion, "subtitle", track)
                         .playerRelatedInformation(actionTrack, lyricsOpened && motion.phase == MotionPhase.SHOWN)
-                        .basicMarquee(iterations = if (textMarquee) Int.MAX_VALUE else 0))
+                        .softMarquee(textMarquee, artistText))
             }
         }
         PlayerFavoriteButton(actionTrack, favorite, onFavorite,

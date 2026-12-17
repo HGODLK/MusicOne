@@ -1,0 +1,244 @@
+{
+ "contentColor": "@cover.onDark",
+ "background": [
+  {
+   "type": "cover",
+   "blur": "$bgBlur"
+  },
+  {
+   "type": "gradient",
+   "gradient": "linear",
+   "angle": 180,
+   "colors": [
+    "#8C07070A",
+    "#2407070A",
+    "#7307070A",
+    "#F207070A"
+   ],
+   "stops": [
+    0,
+    0.4,
+    0.64,
+    1
+   ]
+  }
+ ],
+ "elements": [
+  {
+   "id": "btnMore",
+   "type": "menu",
+   "anchor": "topRight",
+   "x": 1,
+   "y": 0,
+   "dx": -20,
+   "dy": 18,
+   "widthDp": 52,
+   "heightDp": 52,
+   "style": {
+    "iconSize": 24,
+    "color": "@cover.onDark/80"
+   }
+  },
+  {
+   "id": "artwork",
+   "type": "artwork",
+   "anchor": "topCenter",
+   "x": 0.5,
+   "y": 0.07,
+   "longPress": "menu",
+   "style": {
+    "corner": "$coverRadius",
+    "circle": "$circleCover",
+    "shadow": 22,
+    "shadowColor": "#59000000",
+    "border": 1,
+    "borderColor": "#24FFFFFF",
+    "swipe": true,
+    "transition": "slide"
+   },
+   "states": {
+    "paused": {
+     "scale": 0.96
+    },
+    "lyrics": {
+     "anchor": "topLeft",
+     "x": 0.14,
+     "y": 0.035,
+     "widthDp": 84,
+     "heightDp": 84,
+     "style": {
+      "corner": 16,
+      "shadow": 10
+     }
+    }
+   },
+   "widthDp": 420,
+   "heightDp": 420,
+   "tap": "toggle:lyrics"
+  },
+  {
+   "id": "title",
+   "type": "title",
+   "anchor": "topLeft",
+   "x": 0.14,
+   "y": 0.475,
+   "width": 0.72,
+   "heightDp": 42,
+   "style": {
+    "fontSize": 30,
+    "fontWeight": 600,
+    "align": "left",
+    "color": "@cover.onDark"
+   },
+   "states": {
+    "lyrics": {
+     "y": 0.035,
+     "dx": 104,
+     "dy": 7,
+     "width": 0.5,
+     "heightDp": 36,
+     "style": {
+      "fontSize": 26
+     }
+    }
+   }
+  },
+  {
+   "id": "artist",
+   "type": "artist",
+   "anchor": "topLeft",
+   "relativeTo": "title",
+   "x": 0,
+   "y": 1,
+   "dy": 8,
+   "width": 1,
+   "heightDp": 24,
+   "style": {
+    "fontSize": 16,
+    "fontWeight": 400,
+    "align": "left",
+    "color": "@cover.onDark/66"
+   },
+   "states": {
+    "lyrics": {
+     "dy": 4
+    }
+   }
+  },
+  {
+   "id": "lyrics",
+   "type": "lyrics",
+   "anchor": "topLeft",
+   "x": 0.14,
+   "y": 0.565,
+   "width": 0.76,
+   "height": 0.175,
+   "style": {
+    "fontSize": "$tabletLyricSize",
+    "fontWeight": 600,
+    "lineHeight": 1.34,
+    "spacing": "$lyricSpacing",
+    "align": "left",
+    "color": "@cover.onDark",
+    "unplayedColor": "@cover.onDark/72",
+    "translation": "$showTranslation",
+    "position": 0.3,
+    "fadeTop": 0.08,
+    "fadeBottom": 0.14,
+    "farBlur": "$farLyricBlur",
+    "activeScale": 1.03,
+    "translationSize": 18,
+    "translationColor": "@cover.onDark/68",
+    "farOpacity": 0.6
+   },
+   "states": {
+    "lyrics": {
+     "y": 0.145,
+     "height": 0.595
+    }
+   },
+   "dx": -16
+  },
+  {
+   "id": "progress",
+   "type": "progress",
+   "anchor": "topCenter",
+   "x": 0.5,
+   "y": 0.79,
+   "width": 0.72,
+   "heightDp": 26,
+   "style": {
+    "thickness": "$barThickness",
+    "color": "@cover.accentOnDark",
+    "trackColor": "@cover.onDark/18"
+   }
+  },
+  {
+   "id": "time",
+   "type": "time",
+   "anchor": "topLeft",
+   "relativeTo": "progress",
+   "x": 0,
+   "y": 1,
+   "dy": -2,
+   "width": 1,
+   "heightDp": 20,
+   "style": {
+    "fontSize": 12,
+    "fontWeight": 500,
+    "color": "@cover.onDark/60"
+   }
+  },
+  {
+   "id": "btnFavorite",
+   "type": "favorite",
+   "anchor": "center",
+   "x": 0.18,
+   "y": 0.905,
+   "widthDp": 56,
+   "heightDp": 56,
+   "style": {
+    "iconSize": 26,
+    "color": "@cover.onDark/80",
+    "activeColor": "@cover.accentOnDark"
+   }
+  },
+  {
+   "id": "btnQueue",
+   "type": "queue",
+   "anchor": "center",
+   "x": 0.82,
+   "y": 0.905,
+   "widthDp": 56,
+   "heightDp": 56,
+   "style": {
+    "iconSize": 26,
+    "color": "@cover.onDark/80"
+   }
+  },
+  {
+   "id": "controls",
+   "type": "controls",
+   "anchor": "center",
+   "x": 0.5,
+   "y": 0.905,
+   "widthDp": 280,
+   "heightDp": 84,
+   "style": {
+    "iconSize": 28,
+    "color": "@cover.onDark",
+    "background": "transparent"
+   }
+  },
+  {
+   "id": "playPause",
+   "type": "playPause",
+   "anchor": "center",
+   "x": 0.5,
+   "y": 0.905,
+   "widthDp": 72,
+   "heightDp": 72
+  }
+ ],
+ "baseColor": "@cover.dark"
+}

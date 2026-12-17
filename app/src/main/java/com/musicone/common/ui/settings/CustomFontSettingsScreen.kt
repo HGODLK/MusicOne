@@ -5,7 +5,6 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
@@ -13,7 +12,6 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckBox
 import androidx.compose.material.icons.filled.CheckBoxOutlineBlank
@@ -26,8 +24,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
@@ -46,7 +42,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlinx.coroutines.delay
 
 /**
  * 自定义字体二级设置页：复用 MusicLibrarySettingsScreen 同款手机单栏 / 平板双栏骨架、
@@ -75,7 +70,7 @@ internal fun CustomFontSettingsScreen(onBack: () -> Unit, bottomInset: Dp = 0.dp
     }
 
     PlaybackSettingsMenuHost(bottomInset = bottomInset) {
-        val needsBackdrop = CustomFontImportSession.hasOverlay ||
+        val needsBackdrop = CustomFontImportSession.hasOverlay || ClassicFontSession.visible ||
             CustomFontImportSession.activeTask != null ||
             CustomFontImportSession.notice != null
         Box(Modifier.fillMaxSize().onGloballyPositioned { hostBounds = it.boundsInRoot() }) {
@@ -136,14 +131,19 @@ internal fun CustomFontSettingsScreen(onBack: () -> Unit, bottomInset: Dp = 0.dp
             }
 
             // 固定在底部安全区上方的任务进度与瞬态提示，复用同款实时毛玻璃避免透明透底。
-            CustomFontFloatingStatus(
+            FloatingTaskStatus(
                 backdrop = backdrop,
                 hostBounds = hostBounds,
                 bottomInset = bottomInset,
+                task = CustomFontImportSession.activeTask,
+                notice = CustomFontImportSession.notice,
+                onCancel = CustomFontImportSession::cancelActive,
+                onNoticeEnd = { if (CustomFontImportSession.notice?.id == it.id) CustomFontImportSession.clearNotice() },
                 modifier = Modifier.align(Alignment.BottomCenter),
             )
 
             CustomFontOverlays(backdrop, hostBounds)
+            ClassicFontOverlay(backdrop, hostBounds)
         }
     }
 }
@@ -297,7 +297,8 @@ private fun CustomFontFallbackGroup(config: CustomFontConfig) {
             subtitle = "未绑定自定义字体的语系沿用此风格；未修改时与默认模式一致",
             options = CustomFontFallback.entries.map { fb ->
                 PlaybackSettingsMenuOption(fb.label, fb == config.fallback) {
-                    CustomFontStore.updateFallback(fb)
+                    if (fb == CustomFontFallback.CLASSIC) ClassicFontSession.choose(ClassicFontUse.CUSTOM_FALLBACK)
+                    else CustomFontStore.updateFallback(fb)
                 }
             },
         )
@@ -592,69 +593,6 @@ private fun CustomFontLibraryGroup(config: CustomFontConfig, busy: Boolean) {
         if (!selectionMode && (config.records.isNotEmpty() || config.hasActiveOverrides())) {
             LibraryActionRow("重置自定义字体", "删除全部已导入字体并恢复默认", enabled = !busy) {
                 CustomFontImportSession.openResetConfirm()
-            }
-        }
-    }
-}
-
-@Composable
-private fun CustomFontFloatingStatus(
-    backdrop: GraphicsLayer,
-    hostBounds: Rect,
-    bottomInset: Dp,
-    modifier: Modifier = Modifier,
-) {
-    val task = CustomFontImportSession.activeTask
-    val notice = CustomFontImportSession.notice
-    if (task == null && notice == null) return
-    Box(
-        modifier = modifier.fillMaxWidth().navigationBarsPadding()
-            .padding(start = 20.dp, end = 20.dp, bottom = bottomInset + 16.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        if (task != null) {
-            MusicOneBackdropGlass(
-                backdropLayer = backdrop,
-                backdropBounds = hostBounds,
-                modifier = Modifier.widthIn(max = 560.dp).fillMaxWidth(),
-                shape = RoundedCornerShape(20.dp),
-                containerColor = playlistMenuContainer,
-            ) {
-                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(task.summary, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    if (task.totalBytes > 0L) {
-                        LinearProgressIndicator(
-                            progress = { (task.downloadedBytes.toFloat() / task.totalBytes.toFloat()).coerceIn(0f, 1f) },
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    } else {
-                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                    }
-                    LibraryActionButton("取消当前任务", CustomFontImportSession::cancelActive, primary = false)
-                }
-            }
-        } else if (notice != null) {
-            val alpha = remember { Animatable(1f) }
-            LaunchedEffect(notice.id) {
-                alpha.snapTo(1f)
-                delay(if (notice.isError) 3_500L else 1_800L)
-                alpha.animateTo(0f, musicMotion(300))
-                if (CustomFontImportSession.notice?.id == notice.id) CustomFontImportSession.clearNotice()
-            }
-            MusicOneBackdropGlass(
-                backdropLayer = backdrop,
-                backdropBounds = hostBounds,
-                modifier = Modifier.widthIn(max = 560.dp).fillMaxWidth().graphicsLayer { this.alpha = alpha.value },
-                shape = RoundedCornerShape(20.dp),
-                containerColor = playlistMenuContainer,
-            ) {
-                Box(Modifier.padding(horizontal = 18.dp, vertical = 14.dp)) {
-                    Text(
-                        notice.text,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = if (notice.isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
-                    )
-                }
             }
         }
     }

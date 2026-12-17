@@ -36,6 +36,7 @@ internal fun ReadyArtworkCrossfade(frame: PlayerArtworkFrame, durationMillis: In
     val latestRespectReduceMotion by rememberUpdatedState(respectReduceMotion)
     val latestOnDisplayed by rememberUpdatedState(onDisplayed)
     val latestOnBlendSnapshot by rememberUpdatedState(onBlendSnapshot)
+    val latestPlayerVisible by rememberUpdatedState(LocalPlayerVisible.current)
     var layers by remember { mutableStateOf(
         (initialBlend ?: if (autoMixDriven) autoMixInitialArtworkBlend(frame) else null)
             ?.map { ArtworkBlend(it.frame, mutableFloatStateOf(it.opacity)) }
@@ -53,8 +54,8 @@ internal fun ReadyArtworkCrossfade(frame: PlayerArtworkFrame, durationMillis: In
             if (frozen) return@collectLatest
             val drive = if (autoMixDriven) autoMixVisualDriveFor(next.identity) else null
             // 自然过渡期间展开播放页不能直接收成目标封面，要接着当前混合比例继续。
-            if (adopt && drive == null) {
-                // 展开播放页交接：直接接管目标封面，立即清除隐藏播放页遗留的上一首图层
+            // 播放页处于隐藏态时无需播切歌淡变，直接落定到最新封面，避免回退或再开时残留旧图。
+            if ((!latestPlayerVisible || adopt) && drive == null) {
                 Snapshot.withMutableSnapshot {
                     layers = listOf(ArtworkBlend(next, mutableFloatStateOf(1f)))
                     settling = false

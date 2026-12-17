@@ -10,6 +10,13 @@ internal fun phoneTurnDrawingProgress(distance: Float, remaining: Float): Float 
     return progress * progress * (3f - 2f * progress)
 }
 
+/** 固定手机物理方向的元素只做物理平移：转屏图层不参与旋转与缩放。 */
+internal fun phoneTurnLayerRotation(locked: Boolean, currentRotation: Float, baseRotation: Float): Float =
+    if (locked) 0f else currentRotation - baseRotation
+
+internal fun phoneTurnLayerScale(locked: Boolean, scaleContent: Boolean, current: Float, base: Float): Float =
+    if (locked || !scaleContent) 1f else current / base.coerceAtLeast(.001f)
+
 /** 更换旋转枢轴比例时，同步换算等价的新枢轴坐标，保证当前画面位置不动。 */
 internal fun phoneTurnReanchor(pose: PhoneTurnPose, fraction: Offset): PhoneTurnPose {
     val local = Offset(pose.size.width * (fraction.x - pose.pivotFraction.x),

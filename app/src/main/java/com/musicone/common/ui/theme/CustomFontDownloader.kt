@@ -82,7 +82,7 @@ internal fun parseCustomFontLink(rawInput: String): CustomFontLinkTarget {
         githubRepoRootRegex.matchEntire(path)?.let { m ->
             return CustomFontLinkTarget.GitHubRelease(m.groupValues[1], m.groupValues[2].removeSuffix(".git"), tag = null)
         }
-        return CustomFontLinkTarget.Invalid("无法识别该 GitHub 链接，请粘贴仓库主页、Release 页或字体文件链接")
+        return CustomFontLinkTarget.Invalid("无法识别该 GitHub 链接，请粘贴仓库主页、Release 页或文件链接")
     }
     if (host == "raw.githubusercontent.com") {
         return CustomFontLinkTarget.DirectFile(normalized, suggestedFileNameFromPath(path))
@@ -261,10 +261,20 @@ internal suspend fun downloadCustomFontToTemp(
     context: Context,
     url: String,
     onProgress: (downloadedBytes: Long, totalBytes: Long) -> Unit,
-): Pair<File, String> = withContext(Dispatchers.IO) {
+): Pair<File, String> {
+    val temp = File(context.cacheDir, "font_dl_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(6)}.tmp")
+    return temp to downloadHttpToFile(url, temp, CUSTOM_FONT_MAX_ARCHIVE_BYTES, onProgress)
+}
+
+/** 流式写入 [temp]，跟随重定向；失败或取消时删掉写了一半的文件。返回服务器建议的文件名。 */
+internal suspend fun downloadHttpToFile(
+    url: String,
+    temp: File,
+    maxBytes: Long,
+    onProgress: (downloadedBytes: Long, totalBytes: Long) -> Unit,
+): String = withContext(Dispatchers.IO) {
     var currentUrl = url
     var connection: HttpURLConnection? = null
-    val temp = File(context.cacheDir, "font_dl_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(6)}.tmp")
     try {
         var redirects = 0
         while (true) {
@@ -290,10 +300,11 @@ internal suspend fun downloadCustomFontToTemp(
                 conn.disconnect()
                 error("下载失败（HTTP $code），可切换 ghproxy / 直连通道后重试")
             }
-            val totalBytes = conn.contentLengthLong
-            if (totalBytes > CUSTOM_FONT_MAX_ARCHIVE_BYTES) {
+            // getContentLengthLong 需要 API 24，直接读响应头，minSdk 23 也能用。
+            val totalBytes = conn.getHeaderField("Content-Length")?.trim()?.toLongOrNull() ?: -1L
+            if (totalBytes > maxBytes) {
                 conn.disconnect()
-                error("远程文件超过 ${formatFontFileSize(CUSTOM_FONT_MAX_ARCHIVE_BYTES)} 上限")
+                error("远程文件超过 ${formatFontFileSize(maxBytes)} 上限")
             }
             val suggestedName = parseContentDispositionFileName(conn.getHeaderField("Content-Disposition"))
                 ?: suggestedFileNameFromPath(URI.create(currentUrl).rawPath.orEmpty())
@@ -306,8 +317,8 @@ internal suspend fun downloadCustomFontToTemp(
                         val read = input.read(buffer)
                         if (read < 0) break
                         downloaded += read
-                        if (downloaded > CUSTOM_FONT_MAX_ARCHIVE_BYTES) {
-                            error("下载文件超过 ${formatFontFileSize(CUSTOM_FONT_MAX_ARCHIVE_BYTES)} 上限")
+                        if (downloaded > maxBytes) {
+                            error("下载文件超过 ${formatFontFileSize(maxBytes)} 上限")
                         }
                         output.write(buffer, 0, read)
                         onProgress(downloaded, totalBytes)
@@ -315,7 +326,7 @@ internal suspend fun downloadCustomFontToTemp(
                 }
             }
             conn.disconnect()
-            return@withContext temp to suggestedName
+            return@withContext suggestedName
         }
     } catch (error: Throwable) {
         connection?.disconnect()

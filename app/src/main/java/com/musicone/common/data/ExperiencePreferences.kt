@@ -42,6 +42,7 @@ internal object ExperiencePreferences {
 
     fun initialize(context: Context) {
         if (preferences != null) return
+        FontPreferenceMigration.run(context)
         val store = context.applicationContext.getSharedPreferences("experience", Context.MODE_PRIVATE)
         preferences = store
         options = ExperienceOptions(

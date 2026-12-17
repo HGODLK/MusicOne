@@ -39,6 +39,8 @@ internal class SubsonicLibraryService(
                     .filter { it.owner.isBlank() || it.owner == server.username }.map { it.collection(server, urls) }
                 SourceLibrarySection.SAVED_COLLECTIONS -> client.get(server, "getStarred2").optJSONObject("starred2")
                     ?.objects("album").orEmpty().mapNotNull { it.album() }.map { it.collection(server, urls) }
+                // Subsonic 的“收藏”已经是星标专辑，本包不再单独声明收藏专辑分区。
+                SourceLibrarySection.SAVED_ALBUMS -> throw UnsupportedOperationException("此音源不声明收藏专辑分区")
             }
             pageOf(values, request)
         }

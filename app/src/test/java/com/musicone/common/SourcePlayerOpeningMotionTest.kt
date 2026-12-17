@@ -1,11 +1,9 @@
 package com.musicone
+import com.musicone.playerpage.*
 
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
-import com.musicone.source.sdk.SourcePlayerOpening
-import com.musicone.source.sdk.SourcePlayerSharedElement
-import com.musicone.source.sdk.SourcePlayerSharedScale
 import com.musicone.sourceintegration.scaleOf
 import com.musicone.sourceintegration.sourcePlayerLerpRect
 import com.musicone.sourceintegration.sourcePlayerSharedPose
@@ -20,24 +18,24 @@ class SourcePlayerOpeningMotionTest {
     private val target = Size(300f, 40f)
 
     @Test fun legacyConstructorKeepsWholePageFade() {
-        val opening = SourcePlayerOpening(300, true, setOf(SourcePlayerSharedElement.TITLE))
+        val opening = PlayerPageOpening(300, true, setOf(PlayerSharedElement.TITLE))
         assertTrue(opening.pageFade)
         assertFalse(opening.sharedOnClose)
         assertEquals(0f, opening.artworkCornerDp)
     }
 
     @Test fun textDefaultsToUniformScaleAndOthersStretch() {
-        val opening = SourcePlayerOpening(300, true, emptySet())
-        assertEquals(SourcePlayerSharedScale.UNIFORM, opening.scaleOf(SourcePlayerSharedElement.TITLE))
-        assertEquals(SourcePlayerSharedScale.UNIFORM, opening.scaleOf(SourcePlayerSharedElement.ARTIST))
-        assertEquals(SourcePlayerSharedScale.STRETCH, opening.scaleOf(SourcePlayerSharedElement.ARTWORK))
-        val declared = opening.copy(sharedScale = mapOf(SourcePlayerSharedElement.TITLE to SourcePlayerSharedScale.STRETCH))
-        assertEquals(SourcePlayerSharedScale.STRETCH, declared.scaleOf(SourcePlayerSharedElement.TITLE))
+        val opening = PlayerPageOpening(300, true, emptySet())
+        assertEquals(PlayerSharedScale.UNIFORM, opening.scaleOf(PlayerSharedElement.TITLE))
+        assertEquals(PlayerSharedScale.UNIFORM, opening.scaleOf(PlayerSharedElement.ARTIST))
+        assertEquals(PlayerSharedScale.STRETCH, opening.scaleOf(PlayerSharedElement.ARTWORK))
+        val declared = opening.copy(sharedScale = mapOf(PlayerSharedElement.TITLE to PlayerSharedScale.STRETCH))
+        assertEquals(PlayerSharedScale.STRETCH, declared.scaleOf(PlayerSharedElement.TITLE))
     }
 
     @Test fun uniformTextStartsAtBarHeightAndWidthWithoutStretching() {
         val pose = sourcePlayerSharedPose(source, 0f, Offset(40f, 100f), target, 0, 0f,
-            SourcePlayerSharedScale.UNIFORM, null)
+            PlayerSharedScale.UNIFORM, null)
         assertEquals(.5f, pose.scaleX, 1e-4f)
         assertEquals(pose.scaleX, pose.scaleY, 1e-4f)
         // 起点本地裁剪宽度 × 缩放 = 迷你条文字宽度。
@@ -47,7 +45,7 @@ class SourcePlayerOpeningMotionTest {
 
     @Test fun uniformTextSettlesWithoutClipOrTransform() {
         val pose = sourcePlayerSharedPose(source, 0f, Offset(40f, 100f), target, 0, 1f,
-            SourcePlayerSharedScale.UNIFORM, null)
+            PlayerSharedScale.UNIFORM, null)
         assertEquals(1f, pose.scaleX, 1e-4f)
         assertNull(pose.clipWidth)
         assertEquals(0f, pose.translation.x, 1e-4f)
@@ -56,7 +54,7 @@ class SourcePlayerOpeningMotionTest {
 
     @Test fun stretchKeepsSeparateAxes() {
         val pose = sourcePlayerSharedPose(source, 0f, Offset.Zero, target, 0, 0f,
-            SourcePlayerSharedScale.STRETCH, null)
+            PlayerSharedScale.STRETCH, null)
         assertEquals(100f / 300f, pose.scaleX, 1e-4f)
         assertEquals(.5f, pose.scaleY, 1e-4f)
         assertNull(pose.clipWidth)
@@ -65,17 +63,17 @@ class SourcePlayerOpeningMotionTest {
     @Test fun artworkCornerInterpolatesInScreenSpace() {
         val square = Rect(0f, 0f, 48f, 48f)
         val start = sourcePlayerSharedPose(square, 16f, Offset.Zero, Size(480f, 480f), 0, 0f,
-            SourcePlayerSharedScale.STRETCH, 0f)
+            PlayerSharedScale.STRETCH, 0f)
         // 屏幕上 16px 的源端圆角，换算到 0.1 倍缩放的本地坐标是 160。
         assertEquals(160f, start.cornerPx, 1e-3f)
         val end = sourcePlayerSharedPose(square, 16f, Offset.Zero, Size(480f, 480f), 0, 1f,
-            SourcePlayerSharedScale.STRETCH, 24f)
+            PlayerSharedScale.STRETCH, 24f)
         assertEquals(24f, end.cornerPx, 1e-3f)
     }
 
     @Test fun landscapeRotatesBackToPhysicalAtStart() {
         val pose = sourcePlayerSharedPose(source, 0f, Offset.Zero, target, 90, 0f,
-            SourcePlayerSharedScale.STRETCH, null)
+            PlayerSharedScale.STRETCH, null)
         assertEquals(-90f, pose.rotation)
         assertEquals(Offset(700f, -20f), pose.translation)
     }

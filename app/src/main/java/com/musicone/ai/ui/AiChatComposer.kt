@@ -1,11 +1,15 @@
 package com.musicone
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Send
+import androidx.compose.material.icons.rounded.AddPhotoAlternate
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -30,9 +34,15 @@ import androidx.compose.ui.layout.boundsInRoot
 /** 输入框放在背景采样层外面，直接复用搜索框和播放条的实时毛玻璃效果。 */
 @Composable
 internal fun AiChatComposer(state: AiAssistantUiState, onAction: (AiUiAction) -> Unit,
-    backdrop: GraphicsLayer, bounds: Rect, modifier: Modifier = Modifier) {
+    backdrop: GraphicsLayer, bounds: Rect, modifier: Modifier = Modifier,
+    onPreviewImage: (String) -> Unit = {}) {
     val occlusion = LocalAiComposerBackdrop.current
     DisposableEffect(occlusion) { onDispose { occlusion?.bounds = Rect.Zero } }
+    val imagePicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickMultipleVisualMedia(AI_MAX_PICK_IMAGES),
+    ) { uris ->
+        if (uris.isNotEmpty()) onAction(AiUiAction.PickImages(uris.map { it.toString() }))
+    }
     var input by rememberSaveable(state.currentConversationId, stateSaver = TextFieldValue.Saver) {
         mutableStateOf(TextFieldValue(state.input, TextRange(state.input.length)))
     }
@@ -65,6 +75,22 @@ internal fun AiChatComposer(state: AiAssistantUiState, onAction: (AiUiAction) ->
         // 把高度动画放在毛玻璃里面，这样外层玻璃和列表底部留白能同步拿到变化中的高度。
         Column(Modifier.animateContentSize(animationSpec = musicMotion(220))
             .padding(start = 20.dp, end = 8.dp, top = 16.dp, bottom = 8.dp)) {
+            state.visionNotice?.let { notice ->
+                AiVisionNoticeBar(
+                    notice = notice,
+                    showSettings = !state.currentVisionEnabled,
+                    onOpenSettings = { onAction(AiUiAction.ShowConfig) },
+                    onDismiss = { onAction(AiUiAction.DismissVisionNotice) },
+                    modifier = Modifier.padding(end = 12.dp),
+                )
+            }
+            AiPendingImageStrip(
+                images = state.pendingImages,
+                uploading = state.uploadingImages,
+                onRemove = { onAction(AiUiAction.RemovePendingImage(it)) },
+                onPreview = onPreviewImage,
+                modifier = Modifier.padding(end = 12.dp),
+            )
             BasicTextField(input, {
                 val textChanged = input.text != it.text
                 input = it
@@ -79,9 +105,35 @@ internal fun AiChatComposer(state: AiAssistantUiState, onAction: (AiUiAction) ->
                     if (input.text.isEmpty()) Text("发消息", color = MaterialTheme.colorScheme.onSurfaceVariant)
                     field()
                 } })
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    val canPick = motion.menu.value == 1f && !state.running && !state.uploadingImages
+                    val visionOn = state.currentVisionEnabled
+                    IconButton(
+                        onClick = {
+                            if (!visionOn) onAction(AiUiAction.VisionDisabledClick)
+                            else if (state.pendingImages.size >= AI_MAX_PICK_IMAGES) onAction(AiUiAction.PickImages(listOf("")))
+                            else imagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                        },
+                        enabled = canPick,
+                        modifier = Modifier.size(44.dp),
+                    ) {
+                        Icon(
+                            Icons.Rounded.AddPhotoAlternate,
+                            contentDescription = "选择图片",
+                            tint = if (visionOn) MaterialTheme.colorScheme.onSurfaceVariant
+                            else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .42f),
+                        )
+                    }
+                    if (state.pendingImages.isNotEmpty()) {
+                        Text("${state.pendingImages.size}/$AI_MAX_PICK_IMAGES",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+                val canSend = state.running || (!state.uploadingImages && (state.input.isNotBlank() || state.pendingImages.isNotEmpty()))
                 FilledIconButton(onClick = { onAction(if (state.running) AiUiAction.Stop else AiUiAction.Send) },
-                    enabled = motion.menu.value == 1f && (state.running || state.input.isNotBlank()), modifier = Modifier.size(48.dp)) {
+                    enabled = motion.menu.value == 1f && canSend, modifier = Modifier.size(48.dp)) {
                     Icon(if (state.running) Icons.Rounded.Stop else Icons.AutoMirrored.Rounded.Send,
                         contentDescription = if (state.running) "停止生成" else "发送消息")
                 }

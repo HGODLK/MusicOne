@@ -45,6 +45,37 @@ class KugouCollectionClientTest {
         assertEquals(7, rows.count { it.writable })
         assertEquals(1, rows.count { it.playlist.isPlatformFavorites })
         assertEquals(46, rows.count { it.savedPlaylist })
+        assertEquals(12, rows.count { it.savedAlbum })
+    }
+
+    @Test fun savedAlbumExtractsAlbumIdAndAuthorsAndCollectAlbumUsesSourceTwo() {
+        val raw = JSONObject().put("listid", 88).put("name", "叶惠美").put("type", 1).put("source", 2)
+            .put("list_create_userid", 123).put("list_create_listid", 98765).put("musiclib_id", 98765)
+            .put("authors", JSONArray().put(JSONObject().put("author_id", 123).put("author_name", "周杰伦")))
+        val item = kugouManagedCollection(raw, 2, "42")!!
+        assertTrue(item.savedAlbum)
+        assertFalse(item.savedPlaylist)
+        assertEquals("98765", item.albumId)
+        assertEquals("周杰伦", item.albumAuthors)
+        assertEquals("周杰伦", item.playlist.subtitle)
+
+        var capturedPath = ""
+        var capturedBody = JSONObject()
+        val client = KugouCollectionClient(object : KugouCollectionTransport {
+            override fun post(session: KugouSession, path: String, body: JSONObject, extra: Map<String, String>,
+                encrypted: Boolean, router: String?): JSONObject {
+                capturedPath = path
+                capturedBody = body
+                return JSONObject().put("status", 1).put("error_code", 0)
+            }
+        })
+        client.collectAlbum(cookie, "叶惠美", "98765", "123")
+        assertEquals("/cloudlist.service/v5/add_list", capturedPath)
+        assertEquals(1, capturedBody.getInt("type"))
+        assertEquals(2, capturedBody.getInt("source"))
+        assertEquals(98765L, capturedBody.getLong("list_create_listid"))
+        assertEquals(123L, capturedBody.getLong("list_create_userid"))
+        assertFalse(capturedBody.has("list_create_gid"))
     }
 
     @Test fun directoryOwnershipUsesCreatorAndSavedPlaylistsExcludeAlbumSubscriptions() {

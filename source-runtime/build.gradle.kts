@@ -1,4 +1,10 @@
 plugins { id("com.android.library"); id("org.jetbrains.kotlin.plugin.compose") }
+kotlin {
+    compilerOptions {
+        // 旧播放页二进制空壳须与 SDK 保持同样的 DefaultImpls 生成方式。
+        jvmDefault.set(org.jetbrains.kotlin.gradle.dsl.JvmDefaultMode.DISABLE)
+    }
+}
 android {
     namespace = "com.musicone.source.runtime"
     compileSdk = 37

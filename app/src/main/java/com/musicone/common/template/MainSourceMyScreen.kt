@@ -64,6 +64,7 @@ internal fun MainSourceMyScreen(
     val section = sections.resolveSection(savedSection)
     val created = section == MY_SECTION_CREATED
     val localSection = section == MY_SECTION_LOCAL
+    val albumSection = section == MY_SECTION_ALBUM
     val scroll = rememberLazyGridState()
     val gridTopPadding = 88.dp
     val headerInset = with(LocalDensity.current) { gridTopPadding.toPx() }
@@ -71,10 +72,12 @@ internal fun MainSourceMyScreen(
         section, scroll, headerInset,
     ) { savedSection = it }
     val playlists = if (localSection) musicLibraryUi.snapshot.localPlaylists else if (created) library.createdPlaylists
+        else if (albumSection) rememberPlaylistReturnCards(library.collectedAlbums, "${source.id}:${account?.userId.orEmpty()}",
+            "${source.id}:my-albums:false:")
         else rememberPlaylistReturnCards(library.collectedPlaylists, "${source.id}:${account?.userId.orEmpty()}",
             "${source.id}:my-library:false:")
-    val loading = if (created) library.loadingCreated else library.loadingCollected
-    val message = if (created) library.createdMessage else library.collectedMessage
+    val loading = when { created -> library.loadingCreated; albumSection -> library.loadingAlbums; else -> library.loadingCollected }
+    val message = when { created -> library.createdMessage; albumSection -> library.albumsMessage; else -> library.collectedMessage }
     val entry = LocalAccountEntry.current ?: onOpenSettings
     val favorite = library.favoritePlaylist ?: MusicPlaylist("${source.id}:favorites", source,
         "我喜欢", "", "", 0, 0xFFE6B8C8, 0xFF98677D, "喜", emptyList())
@@ -176,12 +179,15 @@ internal fun MainSourceMyScreen(
                     segmentMotion.headerTop = top
                     segmentMotion.contentTop = top + it.size.height
                 }, verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    // 行高固定为按钮高度：专辑等分区没有按钮时，下面的内容不会跟着上移。
+                    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text("我的歌单", fontSize = 23.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                         // 平时是多选图标和新建按钮，多选时整组原位淡出，“全选”在同一槽位淡入。
                         // 无需登录的音源没有账号歌单可建，只在本地分区保留新建。
-                        val showCreate = localSection || (!loginFree && MY_SECTION_CREATED in sections)
-                        PlaylistSectionSelectAll(selection, selectableIds, { selection.begin(null) }.takeIf { canBatch && selectableIds.isNotEmpty() },
+                        // 专辑分区只能取消收藏，不提供新建入口。
+                        val showCreate = localSection || (!loginFree && MY_SECTION_CREATED in sections && !albumSection)
+                        PlaylistSectionSelectAll(selection, selectableIds, { selection.begin(null) }.takeIf { canBatch },
+                            beginEnabled = selectableIds.isNotEmpty(),
                             trailing = if (showCreate) { {
                                 IconButton(onClick = { if (localSection) editor.show(null, Rect.Zero, local = true) else if (library.signedIn) editor.show(null, Rect.Zero) else entry() }) {
                                     Icon(Icons.Rounded.Add, "新建歌单")
@@ -189,7 +195,9 @@ internal fun MainSourceMyScreen(
                             } } else null)
                     }
                     if (sections.size > 1) LibrarySectionTabs(sections.indexOf(section),
-                        listOf("创建 ${library.createdPlaylists.size}", "收藏 ${library.collectedPlaylists.size}", "本地 ${musicLibraryUi.snapshot.localPlaylists.size}").let { all -> sections.map(all::get) }) { switchSegment(sections[it]) }
+                        // 标签按分区编号取值，顺序与 MY_SECTION_* 常量一致。
+                        listOf("创建 ${library.createdPlaylists.size}", "收藏 ${library.collectedPlaylists.size}",
+                            "专辑 ${library.collectedAlbums.size}", "本地 ${musicLibraryUi.snapshot.localPlaylists.size}").let { all -> sections.map(all::get) }) { switchSegment(sections[it]) }
                 }
             }
             items(displayedPlaylists, key = { it.id }) { playlist ->
@@ -229,13 +237,19 @@ internal fun MainSourceMyScreen(
                     localSection -> "还没有本地歌单，点击右上角创建"
                     !library.signedIn && !loginFree -> "登录后，你的音乐收藏会出现在这里"
 
-                    else -> message ?: if (created) "还没有创建的歌单" else "还没有收藏的歌单"
+                    else -> message ?: when {
+                        created -> "还没有创建的歌单"
+                        albumSection -> "还没有收藏的专辑"
+                        else -> "还没有收藏的歌单"
+                    }
                 })
             }
             if (showRecentPlay && !recentPlay.unsupported) item("recent-play", span = { GridItemSpan(maxLineSpan) }) {
+                // 扩宽放在 animateContentSize 外，避免左右 gutter 被裁切出白边。
                 Box(Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null, placementSpec = musicSpring())
+                    .mainSourceRecommendationEdgeLayout(gutter)
                     .animateContentSize(musicSpring())) {
-                    MainSourceRecentPlaySection(recentPlay, library.signedIn || loginFree, onOpenPlaylist)
+                    MainSourceRecentPlaySection(recentPlay, library.signedIn || loginFree, onOpenPlaylist, edgeInset = gutter)
                 }
             }
         }
@@ -285,8 +299,11 @@ internal fun MainSourceMyScreen(
                     names + "\n将从你的${source.label}账号中永久删除，无法恢复。", "删除") {
                     runRemote("删除") { progress -> deleteSourceCollections(context, source, targets, progress) }
                 }
-                else -> PlaylistBatchConfirm("取消收藏 ${targets.size} 个歌单？", names + "\n歌单本身不会被删除，可以重新收藏。", "取消收藏") {
-                    runRemote("取消收藏") { progress -> unfavoriteSourceCollections(context, source, account?.userId, targets, progress) }
+                else -> {
+                    val noun = if (albumSection) "专辑" else "歌单"
+                    PlaylistBatchConfirm("取消收藏 ${targets.size} 个$noun？", names + "\n$noun 本身不会被删除，可以重新收藏。", "取消收藏") {
+                        runRemote("取消收藏") { progress -> unfavoriteSourceCollections(context, source, account?.userId, targets, progress) }
+                    }
                 }
             }
         }

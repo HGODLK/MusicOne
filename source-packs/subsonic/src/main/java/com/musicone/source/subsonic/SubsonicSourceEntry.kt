@@ -10,7 +10,7 @@ import com.musicone.source.subsonic.internal.*
  * 实现 [SourceRequestHeaderProvider]，让宿主下载封面时也带上用户为服务器配置的请求头（需宿主 0.4.1 起）。
  */
 class SubsonicSourceEntry : SourceEntry, SourceRequestHeaderProvider {
-    override val descriptor = SourceDescriptor(SUBSONIC_SOURCE_ID, "Subsonic", SourceKind.MAIN, 3, "0.3",
+    override val descriptor = SourceDescriptor(SUBSONIC_SOURCE_ID, "Subsonic", SourceKind.MAIN, 4, "0.4",
         setOf(SourceCapability.HOME, SourceCapability.SEARCH, SourceCapability.ACCOUNT, SourceCapability.PLAYBACK,
             SourceCapability.PLAYLIST, SourceCapability.ARTIST, SourceCapability.ALBUM, SourceCapability.RADIO,
             SourceCapability.LYRICS, SourceCapability.SETTINGS), useCustomPages = false, requiresLogin = true,

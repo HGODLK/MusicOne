@@ -75,8 +75,31 @@ class LyricRubyTest {
 
     @Test fun onlyTooWideGroupShrinksAndStaysInsideLine() {
         val placed = placeLyricRubyLine(listOf(LyricRubySpan(0f, 32f, 80f)), 200f, 11f, 2f)
-        assertEquals(.75f, placed[0].scale, .001f)
+        // 字组宽 32，两侧各可借 11，优先压缩到可用宽度。
+        assertEquals(54f, 80f * placed[0].scale, .001f)
+        val limited = placeLyricRubyLine(listOf(LyricRubySpan(0f, 32f, 80f)), 200f, 11f, 2f, minimumScale = .75f)
+        assertEquals(.75f, limited[0].scale, .001f)
         assertEquals(0f, placed[0].left, .001f)
+    }
+
+    @Test fun crowdedLineHidesRubyInsteadOfOverlapping() {
+        val placed = placeLyricRubyLine(listOf(
+            LyricRubySpan(0f, 20f, 42f),
+            LyricRubySpan(20f, 40f, 42f),
+            LyricRubySpan(40f, 60f, 42f),
+        ), 60f, 1f, 2f, .5f)
+        val visible = placed.indices.filter { placed[it].scale > 0f }
+        assertEquals(2, visible.size)
+        assertTrue(placed.all { it.scale == 0f || it.scale >= .5f })
+        visible.zipWithNext().forEach { (left, right) ->
+            val leftWidth = 42f * placed[left].scale
+            val rightWidth = 42f * placed[right].scale
+            assertTrue(placed[right].left >= placed[left].left + leftWidth + 2f)
+        }
+        visible.forEach { index ->
+            assertTrue(placed[index].left >= 0f)
+            assertTrue(placed[index].left + 42f * placed[index].scale <= 60f)
+        }
     }
 
     @Test fun inkBoundsKeepOverhangingStrokesAroundTheLayout() {

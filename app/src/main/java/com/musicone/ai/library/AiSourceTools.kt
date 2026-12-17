@@ -96,6 +96,7 @@ internal class AiSourceTools(context: Context, private val libraryTools: AiLibra
                 .put("type", when (kind) {
                     SourceLibrarySection.CREATED_COLLECTIONS -> "remote_created"
                     SourceLibrarySection.SAVED_COLLECTIONS -> "remote_saved"
+                    SourceLibrarySection.SAVED_ALBUMS -> "remote_albums"
                     else -> "remote_favorites"
                 }).put("section", section).put("canEditMembers", false).put("canDelete", false)
         })
@@ -129,6 +130,7 @@ internal class AiSourceTools(context: Context, private val libraryTools: AiLibra
             .put("type", when (reference.optString("section")) {
                 "CREATED_COLLECTIONS" -> "remote_created"
                 "SAVED_COLLECTIONS" -> "remote_saved"
+                "SAVED_ALBUMS" -> "remote_albums"
                 "FAVORITE_TRACKS" -> "remote_favorites"
                 else -> "remote_collection"
             }).put("canEditMembers", false).put("canDelete", false)

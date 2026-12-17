@@ -25,7 +25,8 @@ import androidx.compose.ui.unit.dp
 @Composable
 internal fun AiMessageCard(message: AiChatMessageUi, progress: String? = null, onPlayTrack: (MusicTrack) -> Unit = {},
     onOpenPlaylist: (MusicPlaylist) -> Unit = {}, showCards: Boolean = true, streaming: Boolean = false,
-    animateCards: Boolean = false, onCardsEntered: () -> Unit = {}) {
+    animateCards: Boolean = false, onCardsEntered: () -> Unit = {}, onPreviewImage: (String) -> Unit = {},
+    onTrialDraft: (String) -> Unit = {}) {
     val animateThisMount = remember(message.id) { animateCards }
     val preparer = rememberAiMarkdownPreparer()
     val readyAtEntry = remember(message, preparer) { preparer.ready(listOf(message)) }
@@ -43,7 +44,7 @@ internal fun AiMessageCard(message: AiChatMessageUi, progress: String? = null, o
     val user = message.role == "user"
     Column(Modifier.fillMaxWidth(), horizontalAlignment = if (user) Alignment.End else Alignment.Start) {
         if (user) BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
-            AiUserBubble(message.text, aiUserBubbleMaxWidth(maxWidth))
+            AiUserBubble(message.text, aiUserBubbleMaxWidth(maxWidth), images = message.images, onPreviewImage = onPreviewImage)
         } else Column(Modifier.fillMaxWidth()) {
             AiReasoningSection(message.reasoning, message.isThinking, message.id)
             val receiptDetails = message.receipt != null || (message.isNativeReceipt && !message.result.isNullOrBlank())
@@ -57,17 +58,25 @@ internal fun AiMessageCard(message: AiChatMessageUi, progress: String? = null, o
                     })
             val hasDisclosure = message.reasoning.isNotBlank() || message.isThinking ||
                 !progress.isNullOrBlank() || message.progressSteps.isNotEmpty() || receiptDetails
+            val hasCards = message.tracks.isNotEmpty() || message.playlist != null ||
+                message.images.isNotEmpty() || message.draftCard != null
             val hasBody = message.text.isNotBlank() ||
                 message.receipt == null && !message.isNativeReceipt && !message.result.isNullOrBlank() ||
-                showCards && (message.tracks.isNotEmpty() || message.playlist != null)
+                showCards && hasCards
             if (hasBody) Column(Modifier.padding(top = if (hasDisclosure) 12.dp else 0.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            if (message.text.isNotBlank()) AiMarkdown(message.text, streaming = streaming)
+            if (message.text.isNotBlank()) AiMarkdown(message.text, streaming = streaming, onPreviewImage = onPreviewImage)
             if (message.receipt == null && !message.isNativeReceipt)
-                message.result?.takeIf { it.isNotBlank() }?.let { AiMarkdown(it) }
-            if (showCards && (message.tracks.isNotEmpty() || message.playlist != null)) {
+                message.result?.takeIf { it.isNotBlank() }?.let { AiMarkdown(it, onPreviewImage = onPreviewImage) }
+            if (showCards && hasCards) {
                 val cards: @Composable () -> Unit = {
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        if (message.images.isNotEmpty()) {
+                            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                                AiBubbleImageGrid(message.images, maxWidth, onPreviewImage)
+                            }
+                        }
+                        message.draftCard?.let { AiPlayerDraftCard(it, onPreviewImage, onTrialDraft) }
                         message.tracks.forEach { AiTrackCard(it, onPlayTrack) }
                         message.playlist?.let { AiPlaylistCard(it, onOpenPlaylist) }
                     }
@@ -92,8 +101,10 @@ internal fun AiExecutionSection(progress: String?, progressSteps: List<String> =
             AnimatedVisibility(stepsExpanded,
                 enter = expandVertically(musicMotion(280)) + fadeIn(musicMotion(220)),
                 exit = shrinkVertically(musicMotion(240)) + fadeOut(musicMotion(180))) {
+            val scroll = rememberScrollState()
+            val follow = rememberAiScrollAutoFollow(scroll, active = !progress.isNullOrBlank())
             Column(Modifier.fillMaxWidth().heightIn(max = sectionHeight)
-                .verticalScroll(rememberScrollState()).padding(start = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                .then(follow).verticalScroll(scroll).padding(start = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 progressSteps.filter(String::isNotBlank).forEach { step ->
                     Text(step, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }

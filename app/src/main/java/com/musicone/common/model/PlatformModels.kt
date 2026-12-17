@@ -60,5 +60,7 @@ internal enum class SettingsDestination {
     SOURCE_MANAGEMENT,
     AI_ASSISTANT,
     CUSTOM_FONTS,
+    PLAYER_MANAGER,
+    PLAYER_SETTINGS,
     AUDIO_EFFECTS,
 }

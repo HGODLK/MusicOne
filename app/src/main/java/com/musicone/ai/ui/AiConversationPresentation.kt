@@ -6,6 +6,7 @@ internal fun aiVisibleMessages(messages: List<AiChatMessageUi>): List<AiChatMess
     messages.forEach { message ->
         if (message.text.isBlank() && message.reasoning.isBlank() && !message.isThinking &&
             message.tracks.isEmpty() && message.playlist == null && message.receipt == null &&
+            message.images.isEmpty() && message.draftCard == null &&
             message.result.isNullOrBlank() && message.progressSteps.isEmpty()) return@forEach
         val previous = visible.lastOrNull()
         if (message.role == "assistant" && message.turnId.isBlank() && !message.isNativeReceipt &&
@@ -24,6 +25,8 @@ internal fun aiVisibleMessages(messages: List<AiChatMessageUi>): List<AiChatMess
                 isThinking = previous.isThinking || message.isThinking,
                 playlist = message.playlist ?: previous.playlist,
                 receipt = message.receipt ?: previous.receipt,
+                images = (previous.images + message.images).distinct(),
+                draftCard = message.draftCard ?: previous.draftCard,
             )
         } else visible += message
     }

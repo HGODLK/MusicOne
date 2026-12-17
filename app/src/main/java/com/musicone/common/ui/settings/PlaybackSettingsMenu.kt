@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
@@ -31,6 +32,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -67,6 +69,8 @@ internal data class PlaybackSettingsMenuOption(
     val selected: Boolean,
     val enabled: Boolean = true,
     val description: String? = null,
+    // 删除类操作：红色垃圾桶与红色文字。
+    val destructive: Boolean = false,
     val select: () -> Unit,
 )
 
@@ -218,8 +222,10 @@ private fun PlaybackSettingsMenuRow(option: PlaybackSettingsMenuOption, onClick:
             .selectable(option.selected, enabled = option.enabled, role = Role.RadioButton, onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 15.dp),
     ) {
-        Column(Modifier.align(Alignment.CenterStart).padding(end = 36.dp)) {
-            val color = MaterialTheme.colorScheme.onSurface.copy(alpha = if (option.enabled) 1f else .38f)
+        val color = (if (option.destructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
+            .copy(alpha = if (option.enabled) 1f else .38f)
+        if (option.destructive) Icon(Icons.Default.DeleteOutline, null, Modifier.align(Alignment.CenterStart).size(22.dp), tint = color)
+        Column(Modifier.align(Alignment.CenterStart).padding(start = if (option.destructive) 34.dp else 0.dp, end = 36.dp)) {
             // 行高跟随各自字号，避免沿用外层正文行高导致说明换行时行距过大。
             Text(option.label, fontSize = 14.sp, lineHeight = 19.sp, color = color)
             option.description?.let {

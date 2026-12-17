@@ -14,4 +14,6 @@ internal fun KugouLibrary.cacheCollections(section: SourceLibrarySection): List<
         SourceLibrarySection.FAVORITE_TRACKS -> listOfNotNull(favorite)
         SourceLibrarySection.CREATED_COLLECTIONS -> created
         SourceLibrarySection.SAVED_COLLECTIONS -> collected
+        // 缓存目录只收录云歌单，不收录收藏的专辑。
+        SourceLibrarySection.SAVED_ALBUMS -> emptyList()
     }.filter { it.id.startsWith("kugou-cloudlist:") }.distinctBy(MusicPlaylist::id)

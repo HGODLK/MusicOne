@@ -14,7 +14,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 
-internal val LocalPlayerVisible = staticCompositionLocalOf { true }
+/** 每次开合都会变，只让读取它的组件重组。 */
+internal val LocalPlayerVisible = compositionLocalOf { true }
 internal val LocalPlayerPrewarming = staticCompositionLocalOf { false }
 
 /** 隐藏时保留组合和测量结果，但不放置子树，避免绘制、命中和无障碍节点泄漏。 */
@@ -23,11 +24,13 @@ internal fun RetainedPlayerContent(
     visible: Boolean,
     prewarming: Boolean,
     retention: PlayerRetentionState,
+    /** 隐藏时短暂恢复订阅，让留着的页面跟上新歌曲；仍然不放置、不绘制。 */
+    syncing: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     val parent = LocalLifecycleOwner.current.lifecycle
     val owner = remember(parent) { PlayerContentLifecycle() }
-    val collecting = visible || prewarming
+    val collecting = visible || prewarming || syncing
     val latestCollecting by rememberUpdatedState(collecting)
     DisposableEffect(parent, owner) {
         val observer = LifecycleEventObserver { _, _ -> owner.update(parent.currentState, latestCollecting) }

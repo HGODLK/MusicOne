@@ -1,6 +1,5 @@
 package com.musicone
 
-import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
@@ -94,6 +93,7 @@ internal fun PhonePlayerStage(state: MusicOneUiState, track: MusicTrack, visualT
     }
     SideEffect { onLyricsMotion(lyricsMotion) }
     val touchRegion = remember { PhoneLyricsTouchRegion() }
+    val textWindow = remember(lyricsMotion) { PhonePlayerTextWindow { lyricsMotion.headerProgress } }
     val playerTouchRegions = LocalPlayerTouchRegions.current
     DisposableEffect(playerTouchRegions) {
         onDispose { playerTouchRegions?.lyricsGestureBounds = Rect.Zero }
@@ -150,7 +150,8 @@ internal fun PhonePlayerStage(state: MusicOneUiState, track: MusicTrack, visualT
             .onlineLyricOffset(actionTrack, presentation.fullyOpen),
             style = MusicOneTextStyles.playerTitle.copy(fontSize = spec.titleSize),
             color = ink, marquee = true, marqueeRunning = textMarquee,
-            badgeOnDark = ink.luminance() > .5f, showBadges = false, primaryTitleOnly = true)
+            badgeOnDark = ink.luminance() > .5f, showBadges = false, primaryTitleOnly = true, turnKey = "title",
+            handWindow = textWindow.visible)
         }
         PhoneTurnElement("artist", uniformScale = true) {
         val artistText = playerPrimaryArtists(visualTrack.artists)
@@ -161,7 +162,7 @@ internal fun PhonePlayerStage(state: MusicOneUiState, track: MusicTrack, visualT
                 style = MusicOneTextStyles.playerArtist.copy(fontSize = spec.artistSize, textDirection = contentTextDirection(artistText)),
                 color = ink.copy(alpha = .62f), maxLines = 1,
                 modifier = shared("subtitle", text = true).phonePortraitInformationAnchor("artist")
-                    .basicMarquee(iterations = if (textMarquee) Int.MAX_VALUE else 0))
+                    .softMarquee(textMarquee, artistText, "artist", textWindow.visible))
         }
         }
         PhoneTurnElement("favorite") {
@@ -229,8 +230,11 @@ internal fun PhonePlayerStage(state: MusicOneUiState, track: MusicTrack, visualT
         val textX = contentInset + spec.lyricCoverSize.toPx() + 14.dp.toPx()
         val heartSize = 48.dp.roundToPx()
         val textEndGap = 8.dp.roundToPx()
-        // 标题始终按歌词页眉宽度测量，切换首帧不会因重新换行产生跳动。
-        val textWidth = (width - contentInset - textX.roundToInt() - heartSize - textEndGap).coerceAtLeast(1)
+        // 红心图形右缘与封面右缘对齐，按钮自带的留白伸到页边距里。
+        val heartShift = PLAYER_FAVORITE_EDGE_INSET.roundToPx()
+        val headerTextWidth = (width - contentInset - textX.roundToInt() - heartSize - textEndGap).coerceAtLeast(1)
+        val coverTextWidth = maxOf(contentWidth - heartSize + heartShift - textEndGap, headerTextWidth)
+        val textWidth = textWindow.measure(coverTextWidth, headerTextWidth)
         val cover = children[0].measure(Constraints.fixed(coverSide, coverSide))
         val title = children[1].measure(Constraints(maxWidth = textWidth))
         val artist = children[2].measure(Constraints(maxWidth = textWidth))
@@ -267,9 +271,9 @@ internal fun PhonePlayerStage(state: MusicOneUiState, track: MusicTrack, visualT
             }
             anchor("cover", coverX, coverY, side, side, phoneArtworkCorner(p) * side / coverSide,
                 110f * side / coverSide, side / coverSide)
-            anchor("title", titleX, titleY, title.width * textScale, title.height * textScale,
+            anchor("title", titleX, titleY, textWindow.shown(title.width) * textScale, title.height * textScale,
                 contentScale = textScale, textSizeSp = spec.titleSize.value)
-            anchor("subtitle", titleX, artistY, artist.width * textScale, artist.height * textScale,
+            anchor("subtitle", titleX, artistY, textWindow.shown(artist.width) * textScale, artist.height * textScale,
                 contentScale = textScale, textSizeSp = spec.artistSize.value)
             // 如果整页拖动时歌词页眉也在动，实时刷新飞行目标锚点，防止松手回到播放页时瞬移。
             if (headerFollow.changed(motion.moving && phoneTurn?.orientationChanging != true, p))
@@ -287,7 +291,7 @@ internal fun PhonePlayerStage(state: MusicOneUiState, track: MusicTrack, visualT
                 transformOrigin = TransformOrigin(0f, 0f); scaleX = textScale; scaleY = textScale
             }
             if (informationMenuEnabled) information.place(titleX.roundToInt(), titleY.roundToInt())
-            heart.placeWithLayer(width - contentInset - heartSize + PLAYER_FAVORITE_PROGRESS_SHIFT.roundToPx(),
+            heart.placeWithLayer(width - contentInset - heartSize + heartShift,
                 (titleY + informationGeometry.favoriteTop).roundToInt())
         }
     }

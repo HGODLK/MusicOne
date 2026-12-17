@@ -1,0 +1,368 @@
+{
+ "baseColor": "@color.paper",
+ "background": [
+  {
+   "type": "gradient",
+   "color": "@color.top",
+   "endColor": "@color.paper"
+  },
+  {
+   "type": "image",
+   "asset": "assets/paper/grain.png",
+   "opacity": 0.9,
+   "visibleWhen": "!@dark"
+  }
+ ],
+ "contentColor": "@color.ink",
+ "elements": [
+  {
+   "id": "menu",
+   "type": "menu",
+   "anchor": "topRight",
+   "x": 0.92,
+   "y": 0,
+   "dy": 30,
+   "dx": 0,
+   "widthDp": 52,
+   "heightDp": 52,
+   "style": {
+    "icon": "assets/icons/more.png",
+    "tint": "@color.ink/74",
+    "iconSize": 22
+   }
+  },
+  {
+   "id": "queue",
+   "type": "queue",
+   "anchor": "topRight",
+   "x": 0.92,
+   "y": 0,
+   "dy": 30,
+   "dx": -56,
+   "widthDp": 52,
+   "heightDp": 52,
+   "style": {
+    "icon": "assets/icons/list.png",
+    "tint": "@color.ink/74",
+    "iconSize": 22
+   }
+  },
+  {
+   "id": "cover",
+   "type": "artwork",
+   "anchor": "topRight",
+   "x": 0.92,
+   "y": 0.0605,
+   "dy": 40,
+   "widthDp": 168,
+   "heightDp": 168,
+   "style": {
+    "corner": 2,
+    "border": 7,
+    "borderColor": "@color.mat",
+    "shadow": 16,
+    "shadowX": 0,
+    "shadowY": 8,
+    "shadowColor": "@color.shade",
+    "swipe": true,
+    "transition": "slide",
+    "neighborScale": 0.94,
+    "neighborOpacity": 0,
+    "neighborGap": 24
+   },
+   "states": {
+    "paused": {
+     "rotate": -1.5,
+     "scale": 0.962
+    },
+    "favorite": {
+     "style": {
+      "borderColor": "@color.accent"
+     }
+    },
+    "!lyrics": {
+     "anchor": "topCenter",
+     "x": 0.5,
+     "y": 0.075,
+     "dy": 0,
+     "widthDp": 400,
+     "heightDp": 400
+    }
+   },
+   "tap": "toggle:lyrics",
+   "longPress": "menu"
+  },
+  {
+   "id": "title",
+   "type": "title",
+   "anchor": "topLeft",
+   "x": 0.08,
+   "y": 0.0605,
+   "dy": 60,
+   "width": 0.56,
+   "heightDp": 58,
+   "style": {
+    "fontSize": 38,
+    "fontWeight": 500,
+    "color": "@color.ink",
+    "align": "left",
+    "marquee": true
+   },
+   "states": {
+    "!lyrics": {
+     "dy": 314,
+     "width": 0.84,
+     "y": 0.17
+    }
+   }
+  },
+  {
+   "id": "artist",
+   "type": "artist",
+   "anchor": "topLeft",
+   "x": 0.08,
+   "y": 0.0605,
+   "dy": 122,
+   "width": 0.56,
+   "heightDp": 32,
+   "style": {
+    "fontSize": 19,
+    "fontWeight": 500,
+    "color": "@color.ink/70",
+    "align": "left",
+    "marquee": true
+   },
+   "states": {
+    "!lyrics": {
+     "dy": 378,
+     "width": 0.84,
+     "y": 0.17
+    }
+   }
+  },
+  {
+   "id": "lyrics",
+   "type": "lyrics",
+   "anchor": "bottomLeft",
+   "x": 0.08,
+   "y": 1,
+   "dy": -200,
+   "width": 0.84,
+   "height": 0.565,
+   "style": {
+    "fontSize": 32,
+    "fontWeight": 500,
+    "lineHeight": 1.55,
+    "spacing": "$lyricSpacing",
+    "align": "left",
+    "color": "@color.ink",
+    "translation": "$showTranslation",
+    "position": 0.36,
+    "activeScale": 1.06,
+    "translationSize": 17,
+    "translationColor": "@color.ink/64"
+   },
+   "states": {
+    "!lyrics": {
+     "height": 0.275,
+     "style": {
+      "position": 0.3
+     }
+    }
+   }
+  },
+  {
+   "id": "elapsed",
+   "type": "text",
+   "text": "{position}",
+   "anchor": "bottomLeft",
+   "x": 0.08,
+   "y": 1,
+   "dy": -28,
+   "widthDp": 130,
+   "heightDp": 24,
+   "style": {
+    "fontSize": 13,
+    "fontWeight": 500,
+    "color": "@color.ink/70",
+    "align": "left",
+    "marquee": false,
+    "maxLines": 1
+   }
+  },
+  {
+   "id": "remaining",
+   "type": "text",
+   "text": "{remaining}",
+   "anchor": "bottomRight",
+   "x": 0.92,
+   "y": 1,
+   "dy": -28,
+   "widthDp": 130,
+   "heightDp": 24,
+   "style": {
+    "fontSize": 13,
+    "fontWeight": 500,
+    "color": "@color.ink/70",
+    "align": "right",
+    "marquee": false,
+    "maxLines": 1
+   }
+  },
+  {
+   "id": "transport",
+   "type": "group",
+   "anchor": "bottomCenter",
+   "x": 0.5,
+   "y": 1,
+   "dy": -60,
+   "widthDp": 360,
+   "heightDp": 104,
+   "elements": [
+    {
+     "id": "seek",
+     "type": "progress",
+     "anchor": "centerLeft",
+     "x": 0,
+     "y": 0.5,
+     "dx": 128,
+     "widthDp": 104,
+     "heightDp": 104,
+     "style": {
+      "progress": "ring",
+      "thickness": 3.5,
+      "color": "@color.accent",
+      "trackColor": "@color.ink/16",
+      "startAngle": 0,
+      "sweepAngle": 360
+     }
+    },
+    {
+     "id": "knob",
+     "type": "image",
+     "anchor": "centerLeft",
+     "x": 0,
+     "y": 0.5,
+     "dx": 128,
+     "widthDp": 104,
+     "heightDp": 104,
+     "asset": "assets/icons/knob.png",
+     "fit": "contain",
+     "style": {
+      "tint": "@color.accent"
+     },
+     "bind": {
+      "rotate": {
+       "from": "@progress",
+       "range": [
+        0,
+        360
+       ]
+      }
+     }
+    },
+    {
+     "id": "disc",
+     "type": "shape",
+     "shape": "circle",
+     "anchor": "centerLeft",
+     "x": 0,
+     "y": 0.5,
+     "dx": 146,
+     "widthDp": 68,
+     "heightDp": 68,
+     "style": {
+      "color": "@color.disc",
+      "shadow": 8,
+      "shadowX": 0,
+      "shadowY": 3,
+      "shadowColor": "@color.shade"
+     }
+    },
+    {
+     "id": "mode",
+     "type": "playMode",
+     "anchor": "centerLeft",
+     "x": 0,
+     "y": 0.5,
+     "dx": 8,
+     "widthDp": 52,
+     "heightDp": 52,
+     "style": {
+      "icon": "assets/icons/mode-list.png",
+      "shuffleIcon": "assets/icons/mode-shuffle.png",
+      "repeatOneIcon": "assets/icons/mode-one.png",
+      "tint": "@color.ink/74",
+      "iconSize": 22
+     }
+    },
+    {
+     "id": "previous",
+     "type": "previous",
+     "anchor": "centerLeft",
+     "x": 0,
+     "y": 0.5,
+     "dx": 68,
+     "widthDp": 52,
+     "heightDp": 52,
+     "style": {
+      "icon": "assets/icons/prev.png",
+      "tint": "@color.ink/80",
+      "iconSize": 24
+     }
+    },
+    {
+     "id": "next",
+     "type": "next",
+     "anchor": "centerLeft",
+     "x": 0,
+     "y": 0.5,
+     "dx": 240,
+     "widthDp": 52,
+     "heightDp": 52,
+     "style": {
+      "icon": "assets/icons/next.png",
+      "tint": "@color.ink/80",
+      "iconSize": 24
+     }
+    },
+    {
+     "id": "fav",
+     "type": "favorite",
+     "anchor": "centerLeft",
+     "x": 0,
+     "y": 0.5,
+     "dx": 300,
+     "widthDp": 52,
+     "heightDp": 52,
+     "style": {
+      "icon": "assets/icons/heart-outline.png",
+      "tint": "@color.ink/74",
+      "activeColor": "@color.accent",
+      "iconSize": 22,
+      "activeIcon": "assets/icons/heart-filled.png"
+     },
+     "states": {
+      "favorite": {
+       "scale": 1.06
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "play",
+   "type": "playPause",
+   "anchor": "bottomCenter",
+   "x": 0.5,
+   "y": 1,
+   "dx": 0,
+   "dy": -82,
+   "widthDp": 60,
+   "heightDp": 60,
+   "style": {
+    "color": "@color.ink"
+   }
+  }
+ ]
+}

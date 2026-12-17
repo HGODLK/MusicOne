@@ -24,7 +24,7 @@ internal suspend fun retryAiModelResponse(onRetry: (Int) -> Unit, request: suspe
 }
 
 internal fun aiToolHasEffects(name: String): Boolean = name.startsWith("prepare_") ||
-    name in setOf("show_tracks", "show_playlist", "play_tracks", "play_playlist", "save_task")
+    name in setOf("show_tracks", "show_playlist", "show_player_draft", "show_images", "play_tracks", "play_playlist", "save_task")
 
 internal fun aiExhaustedToolFailures(result: JSONObject): List<String> = buildList {
     if (result.optBoolean("retriesExhausted") && result.optional("message") != null) add(result.getString("message"))

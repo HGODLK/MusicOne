@@ -177,12 +177,12 @@ internal fun SelectablePlaylistCard(selection: PlaylistCardSelection, id: String
 }
 
 /**
- * 分区标题旁的入口：平时是“多选”图标（onBegin 为空时不显示）加 trailing（如新建歌单）；
+ * 分区标题旁的入口：平时是“多选”图标（onBegin 为空时不显示，beginEnabled 为 false 时置灰）加 trailing（如新建歌单）；
  * 多选时整组原位淡出，本分区的“全选”在同一槽位右对齐淡入。两者叠放、槽位不拆，标题行和文字都不发生位移。
  */
 @Composable
 internal fun PlaylistSectionSelectAll(selection: PlaylistCardSelection, ids: List<String>, onBegin: (() -> Unit)? = null,
-    trailing: (@Composable () -> Unit)? = null) {
+    beginEnabled: Boolean = true, trailing: (@Composable () -> Unit)? = null) {
     val selecting = selection.active && ids.isNotEmpty()
     val progress by animateFloatAsState(if (selection.active) 1f else 0f, musicMotion(220), label = "分区多选入口")
     Box(contentAlignment = Alignment.CenterEnd) {
@@ -190,7 +190,7 @@ internal fun PlaylistSectionSelectAll(selection: PlaylistCardSelection, ids: Lis
         Row(Modifier.graphicsLayer { alpha = 1f - progress }.blockSectionTouches(selection.active),
             verticalAlignment = Alignment.CenterVertically) {
             if (onBegin != null || selection.active || progress > 0f) IconButton(onClick = { onBegin?.invoke() },
-                enabled = onBegin != null) { Icon(Icons.Rounded.Checklist, "多选歌单") }
+                enabled = onBegin != null && beginEnabled) { Icon(Icons.Rounded.Checklist, "多选歌单") }
             trailing?.invoke()
         }
         // 退出多选时文字随同一进度淡出，不提前消失。

@@ -19,7 +19,7 @@ internal class KugouCollectionService(
     private val changes = kotlinx.coroutines.flow.MutableSharedFlow<SourceLibraryChange>(extraBufferCapacity = 1,
         onBufferOverflow = kotlinx.coroutines.channels.BufferOverflow.DROP_OLDEST)
     override val libraryChanges = changes as kotlinx.coroutines.flow.Flow<SourceLibraryChange>
-    private fun changed(owner: String) { changes.tryEmit(SourceLibraryChange(owner, SourceLibrarySection.entries.toSet())) }
+    private fun changed(owner: String) { changes.tryEmit(SourceLibraryChange(owner, kugouLibrarySections)) }
     override fun canFavorite(collection: SourceCollection) = !collection.isKugouHomeCollection() && !collection.owned && !collection.accountFavorites
     override fun favoriteIdentityKeys(collection: SourceCollection) = kugouCollectionFavoriteKeys(collection)
     private val directory by lazy { KugouCollectionDirectory(java.io.File(state().environment.dataDirectory, "collection-directory-v1"), ::changed) }
@@ -51,7 +51,7 @@ internal class KugouCollectionService(
     }
     private val artwork by lazy { KugouCollectionArtworkStore(java.io.File(state().environment.dataDirectory, "collection-artwork-v1")) }
     override val refreshLibraryAfterAnyReturn = true
-    override val librarySections = SourceLibrarySection.entries.toSet()
+    override val librarySections = kugouLibrarySections
     override val supportedOperations = SourceCollectionOperation.entries.toSet()
     override val supportsCollections = true
     override fun includesInCacheLibrary(collection: SourceCollection) = isKugouAccountCollection(collection)
@@ -70,8 +70,12 @@ internal class KugouCollectionService(
                 SourceLibrarySection.FAVORITE_TRACKS -> library.filter { it.playlist.isPlatformFavorites }
                 SourceLibrarySection.CREATED_COLLECTIONS -> library.filter { it.created }
                 SourceLibrarySection.SAVED_COLLECTIONS -> library.filter { it.savedPlaylist }
+                SourceLibrarySection.SAVED_ALBUMS -> library.filter { it.savedAlbum }
             }
-            SourcePage(lists.map { withArtwork(it, captured) }, null)
+            SourcePage(lists.map { item ->
+                if (section == SourceLibrarySection.SAVED_ALBUMS) mappedSavedAlbum(item, captured)
+                else withArtwork(item, captured)
+            }, null)
         }
 
     override suspend fun detail(collection: SourceCollection): SourceCollection {
@@ -89,9 +93,10 @@ internal class KugouCollectionService(
             } else withArtwork(target, captured)
         }
         val fresh = collection
-        // 歌曲和封面走原解析，再把云歌单管理字段（是否自建、来源 ID 等）补回去
-        return catalog.detail(fresh).copy(owned = fresh.owned, accountFavorites = fresh.accountFavorites,
-            payload = fresh.payload, description = fresh.kugouAlbumDetailDescription())
+        // 歌曲和封面走原解析，再把云歌单管理字段（是否自建、来源 ID 等）补回去；云目录缺简介时保留专辑接口返回的简介
+        val detailed = catalog.detail(fresh)
+        return detailed.copy(owned = fresh.owned, accountFavorites = fresh.accountFavorites,
+            payload = fresh.payload, description = fresh.kugouAlbumDetailDescription().ifBlank { detailed.description })
     }
 
     override suspend fun tracks(collection: SourceCollection, request: SourceCursorRequest): SourcePage<SourceTrackDetails> =
@@ -137,7 +142,7 @@ internal class KugouCollectionService(
                 ?: error("此云歌单已不存在，请刷新资料库")
             trackSnapshot(captured, target)
         }
-        val ids = snapshot.favoriteTrackIds(guard)
+        val ids = snapshot.favoriteTrackIds(guard).mapTo(hashSetOf(), String::lowercase)
         state().check(captured)
         tracks.filter { it.track.identity.sourceId == KUGOU_SOURCE_ID && kugouTrackIdentities(it).any(ids::contains) }
             .mapTo(hashSetOf()) { it.stableId }
@@ -208,7 +213,7 @@ internal class KugouCollectionService(
     override suspend fun isTrackFavorite(track: SourceTrackDetails): Boolean {
         require(track.track.identity.sourceId == KUGOU_SOURCE_ID) { "此操作只接受酷狗歌曲" }
         val hashes = kugouTrackIdentities(track)
-        return favoriteTrackIds().any { it in hashes }
+        return favoriteTrackIds().any { it.lowercase() in hashes }
     }
     override suspend fun setTrackFavorite(track: SourceTrackDetails, favorite: Boolean): Unit =
         setTracksFavorite(listOf(track), favorite)
@@ -225,13 +230,29 @@ internal class KugouCollectionService(
         val metadata = runCatching { JSONObject(collection.payload.encoded) }.getOrElse { JSONObject() }
         val library = freshDirectory(captured)
         val keys = kugouCollectionFavoriteKeys(collection)
-        val gid = keys.firstOrNull { it.startsWith("global:") }?.removePrefix("global:").orEmpty()
-        val creator = metadata.optString("list_create_userid").takeIf { it.toLongOrNull()?.let { id -> id > 0 } == true }.orEmpty()
-        val creatorList = metadata.optString("list_create_listid").takeIf { it.toLongOrNull()?.let { id -> id > 0 } == true }.orEmpty()
         val existing = library.firstOrNull {
             kugouCollectionFavoriteKeys(it.playlist.id, it.raw).any(keys::contains)
         }
         require(!collection.owned && !collection.accountFavorites && existing?.accountOwned != true) { "自己的歌单无需收藏" }
+        val albumId = kugouAlbumId(collection)
+        if (albumId != null) {
+            state().check(captured)
+            if (favorite) {
+                if (existing == null) {
+                    val singerId = kugouAlbumSingerId(metadata)
+                    writing(captured, emptySet()) { beforeWrite ->
+                        client.collectAlbum(captured.cookie, collection.title, albumId, singerId, beforeWrite)
+                    }
+                }
+            } else if (existing != null) {
+                require(existing.savedAlbum) { "此专辑不是收藏记录" }
+                writing(captured, setOf(existing.listId)) { beforeWrite -> client.delete(captured.cookie, existing, beforeWrite) }
+            }
+            return@request
+        }
+        val gid = keys.firstOrNull { it.startsWith("global:") }?.removePrefix("global:").orEmpty()
+        val creator = metadata.optString("list_create_userid").takeIf { it.toLongOrNull()?.let { id -> id > 0 } == true }.orEmpty()
+        val creatorList = metadata.optString("list_create_listid").takeIf { it.toLongOrNull()?.let { id -> id > 0 } == true }.orEmpty()
         state().check(captured)
         if (favorite) {
             if (existing == null) {
@@ -352,6 +373,22 @@ internal class KugouCollectionService(
         return KugouSourceMapping.collection(value.playlist, captured.cookie.requiredKugouSession().userId).copy(
             payload = SourcePayload("kugou.collection", 1, JSONObject(value.raw.toString()).put("id", value.playlist.id).toString()))
     }
+
+    /** 收藏专辑优先映射成标准专辑 ID（kugou-album:<albumId>），点进详情时直接走专辑接口并与搜索／歌手页统一身份。 */
+    private fun mappedSavedAlbum(value: KugouManagedCollection, captured: KugouAccountRequest): SourceCollection {
+        val albumId = value.albumId ?: return mapped(value, captured)
+        val stableId = "kugou-album:$albumId"
+        val playlist = value.playlist.copy(id = stableId, subtitle = value.albumAuthors.ifBlank { value.playlist.subtitle })
+        catalog.remember(playlist, captured)
+        val payload = JSONObject(value.raw.toString()).put("id", stableId).put("album_id", albumId)
+        return KugouSourceMapping.collection(playlist, captured.cookie.requiredKugouSession().userId).copy(
+            payload = SourcePayload("kugou.collection", 1, payload.toString()))
+    }
+
+    private fun kugouAlbumSingerId(metadata: JSONObject): String =
+        kugouPositiveNumericField(metadata, "list_create_userid", "author_id", "singerid", "singer_id")
+            ?: metadata.optJSONArray("authors")?.optJSONObject(0)?.let { kugouPositiveNumericField(it, "author_id", "id") }
+            ?: "0"
 
     private fun validateEdit(edit: SourceCollectionEdit) {
         require(edit.title.isNotBlank()) { "歌单名称不能为空" }

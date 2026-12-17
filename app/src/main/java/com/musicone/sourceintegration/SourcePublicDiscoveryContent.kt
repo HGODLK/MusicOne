@@ -55,7 +55,8 @@ internal fun SourcePublicDiscoveryContent(request: SourcePageRequest, catalog: M
                 ObserveMainSourceRecentPlayVisibility(model, true)
                 LaunchedEffect(source) { model.configure(source); model.ensureLoaded() }
                 val signedIn = !source.requiresAccount || PlatformPreferences(context).readSession(source).account != null
-                MainSourceRecentPlaySection(state, signedIn, onPlaylist)
+                MainSourceRecentPlaySection(state, signedIn, onPlaylist, edgeInset = 20.dp,
+                    modifier = Modifier.mainSourceRecommendationEdgeLayout(20.dp))
                 TextButton(onClick = { model.ensureLoaded(true) }) { Text("刷新") }
             }
             is SourcePageRequest.Similar -> {

@@ -19,7 +19,13 @@ class KugouFavoriteHashTest {
         assertEquals("legacy", JSONObject("""{"hash":"legacy"}""").kugouFavoriteHash())
     }
 
-    @Test fun blanksAreIgnored() {
+    @Test fun blanksAndAllZeroPlaceholdersAreIgnored() {
         assertNull(JSONObject("""{"FileHash":" ","HQFileHash":"null","SQFileHash":""}""").kugouFavoriteHash())
+        assertEquals("ABCDEF", JSONObject("""{"FileHash":"00000000000000000000000000000000","hash":"ABCDEF"}""").kugouFavoriteHash())
+    }
+
+    // 同时存在 hash 与 HQFileHash 时，优先与 toKugouTrack 一致选取主 hash。
+    @Test fun prefersPrimaryHashOverHigherQualityHash() {
+        assertEquals("MAINHASH", JSONObject("""{"hash":"MAINHASH","HQFileHash":"HQHASH"}""").kugouFavoriteHash())
     }
 }

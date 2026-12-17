@@ -19,9 +19,12 @@ internal data class PlayerControlsMetrics(
     val sideButton: Dp,
     val bottomRow: Dp,
     val estimatedHeight: Dp,
+    /** 手机竖屏时间文字只往上贴近进度条，占位不变，下面的按钮不跟着动。 */
+    val phoneTimeLabelsShift: Dp = 0.dp,
 ) {
     companion object {
-        val Normal = PlayerControlsMetrics(64.dp, 0.dp, 100.dp, 80.dp, 70.dp, 54.dp, 56.dp, 38.dp, 48.dp, 58.dp, 238.dp)
+        val Normal = PlayerControlsMetrics(64.dp, 0.dp, 100.dp, 80.dp, 70.dp, 54.dp, 56.dp, 38.dp, 48.dp, 58.dp, 238.dp,
+            phoneTimeLabelsShift = 18.dp)
 
         // 底部行少留的 8dp 只占用控制行下方的空白，音质和播放模式按钮碰不到歌词和播放列表按钮。
         val Compact = PlayerControlsMetrics(44.dp, 8.dp, 64.dp, 56.dp, 56.dp, 42.dp, 44.dp, 30.dp, 44.dp, 50.dp, 166.dp)

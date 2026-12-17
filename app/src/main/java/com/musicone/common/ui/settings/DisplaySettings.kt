@@ -10,6 +10,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.Composable
+import com.musicone.playerstyle.PlayerManagerEntry
 
 /** Android 12（API 31）起系统才支持 RenderEffect / BlurEffect 实时模糊。 */
 internal fun supportsBlurSettings(sdkInt: Int = Build.VERSION.SDK_INT): Boolean =
@@ -17,7 +18,8 @@ internal fun supportsBlurSettings(sdkInt: Int = Build.VERSION.SDK_INT): Boolean 
 
 /** 一级分组“显示”：歌词、播放页、外观与动效、页面与底栏四个二级分组。 */
 @Composable
-internal fun DisplaySettings(onOpenCustomFonts: () -> Unit = {}) {
+internal fun DisplaySettings(onOpenCustomFonts: () -> Unit, mainId: String,
+    managerStyles: List<com.musicone.playerstyle.PlayerStyle>, onOpenPlayerManager: () -> Unit) {
     val options = ExperiencePreferences.options
     val showBlurSettings = supportsBlurSettings()
     SettingsSection("显示") {
@@ -30,6 +32,7 @@ internal fun DisplaySettings(onOpenCustomFonts: () -> Unit = {}) {
             DesktopLyricsSettings()
         }
         SettingsGroup("播放页") {
+            PlayerManagerEntry(mainId, managerStyles, onOpenPlayerManager)
             DisplaySetting("关闭横屏播放页", "手机播放页固定竖屏，不随横屏切换",
                 PhonePlayerPreferences.disableLandscapePlayer) {
                 PhonePlayerPreferences.updateDisableLandscapePlayer(it)

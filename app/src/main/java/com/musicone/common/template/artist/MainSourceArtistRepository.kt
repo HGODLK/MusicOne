@@ -43,7 +43,11 @@ internal class MainSourceArtistRepository(context: Context, private val artist: 
             check(page.items.isNotEmpty() && cursorValue != cursor) { "歌手专辑分页没有前进" }
             (begin + page.items.size).also { cursors[Triple("albums", "", it)] = cursorValue }
         }
-        return MainSourceEntityPage(page.items.map { it.toMusicPlaylist() }, next,
+        // 歌手页下属集合全部为专辑，统一补齐专辑标记，避免进详情后错归歌单收藏列表。
+        return MainSourceEntityPage(page.items.map { item ->
+            val playlist = item.toMusicPlaylist()
+            playlist.copy(providerData = playlist.providerData + ("templateEntityKind" to "album"))
+        }, next,
             entity?.attributes?.get("collectionCount")?.toIntOrNull() ?: (begin + page.items.size))
     }
     suspend fun searchSongs(singer: MainSourceArtist, profile: MainSourceArtistProfile, query: String, offset: Int,

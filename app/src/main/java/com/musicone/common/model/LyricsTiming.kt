@@ -2,6 +2,7 @@ package com.musicone
 
 import com.musicone.source.sdk.SourceLyricTiming
 import com.musicone.source.sdk.SourcePresentation
+import com.musicone.source.sdk.SourceTrackDetails
 import com.musicone.sourceintegration.SourcePackageController
 import com.musicone.sourceintegration.toSourceTrack
 
@@ -17,13 +18,13 @@ internal fun declaredLyricTiming(presentation: SourcePresentation? = null,
     wordLeadMs = presentation?.wordLeadMs ?: 0L,
 )
 
-internal fun sourceLyricTiming(track: MusicTrack): SourceLyricTiming {
+internal fun sourceLyricTiming(track: MusicTrack, sourceTrack: SourceTrackDetails? = null): SourceLyricTiming {
     val entry = SourcePackageController.current()?.running(track.source.id)?.entry
     return runCatching {
         sourceTimingCache.read(track, entry) {
             if (track.lyrics.any { it.libraryTimeline }) declaredLyricTiming(libraryTimeline = true)
             else declaredLyricTiming(entry?.descriptor?.presentation,
-                entry?.lyricProvider?.timing(track.toSourceTrack()))
+                entry?.lyricProvider?.timing(sourceTrack ?: track.toSourceTrack()))
         }
     }.getOrElse { declaredLyricTiming(entry?.descriptor?.presentation) }
 }

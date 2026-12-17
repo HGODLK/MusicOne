@@ -24,11 +24,13 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.layer.GraphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -50,7 +52,7 @@ private val LocalAiGlassOverlay = staticCompositionLocalOf<AiGlassOverlayState?>
 
 /** 只在有弹窗或菜单显示时录制底层页面给毛玻璃采样，弹层自身不录进去。 */
 @Composable
-internal fun AiGlassOverlayHost(content: @Composable () -> Unit) {
+internal fun AiGlassOverlayHost(bottomInset: Dp = 0.dp, content: @Composable () -> Unit) {
     val state = remember { AiGlassOverlayState() }
     val backdrop = rememberGraphicsLayer()
     var bounds by remember { mutableStateOf(Rect.Zero) }
@@ -76,13 +78,16 @@ internal fun AiGlassOverlayHost(content: @Composable () -> Unit) {
             menuTransition.AnimatedVisibility(visible = { it },
                 enter = fadeIn(musicMotion(220)) + scaleIn(musicMotion(280), initialScale = .84f, transformOrigin = menuOrigin),
                 exit = fadeOut(musicMotion(180)) + scaleOut(musicMotion(220), targetScale = .92f, transformOrigin = menuOrigin)) {
-                AiGlassMenuWindow(backdrop, bounds, menuEntry) { state.menu?.dismiss?.invoke() }
+                AiGlassMenuWindow(backdrop, bounds, menuEntry, bottomInset) { state.menu?.dismiss?.invoke() }
             }
             dialogTransition.AnimatedVisibility(visible = { it },
                 enter = fadeIn(musicMotion(220)) + scaleIn(musicMotion(280), initialScale = .92f),
                 exit = fadeOut(musicMotion(180)) + scaleOut(musicMotion(220), targetScale = .96f)) {
                 val entry = retainedDialog
-                Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = .14f))
+                val dark = MaterialTheme.colorScheme.background.luminance() < .5f
+                val dialogContainer = if (dark) Color.Black.copy(alpha = .74f) else Color.White.copy(alpha = .78f)
+                val scrimAlpha = if (dark) .26f else .18f
+                Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = scrimAlpha))
                     .clickable(remember { MutableInteractionSource() }, indication = null) { state.dialog?.dismiss?.invoke() }
                     .safeDrawingPadding().imePadding().padding(24.dp), contentAlignment = Alignment.Center) {
                     CompositionLocalProvider(LocalMiniPlayerGlassSampling provides rememberMiniPlayerGlassSampling(backdrop)) {
@@ -90,7 +95,8 @@ internal fun AiGlassOverlayHost(content: @Composable () -> Unit) {
                             Modifier.widthIn(max = entry?.maximumWidth ?: 560.dp).fillMaxWidth().semantics { paneTitle = "AI 操作" }
                                 .clickable(remember { MutableInteractionSource() }, indication = null) {},
                             RoundedCornerShape(28.dp), blurRadius = 28.dp,
-                            containerColor = Color.Black.copy(alpha = .08f),
+                            containerColor = dialogContainer,
+                            fallbackColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = .12f))) {
                             entry?.content?.invoke()
                         }
@@ -103,17 +109,28 @@ internal fun AiGlassOverlayHost(content: @Composable () -> Unit) {
     if (state.menu != null) BackHandler { state.menu?.dismiss?.invoke() }
 }
 
-/** 菜单沿用歌曲菜单的玻璃、行样式和进出场，按触发按钮实际矩形定位。 */
+/** 菜单沿用歌曲菜单的玻璃、行样式和进出场，按触发按钮实际矩形定位并避让系统栏、返回键与迷你播放器。 */
 @Composable
-private fun AiGlassMenuWindow(backdrop: GraphicsLayer, bounds: Rect, entry: AiGlassMenuEntry?, onDismiss: () -> Unit) {
+private fun AiGlassMenuWindow(backdrop: GraphicsLayer, bounds: Rect, entry: AiGlassMenuEntry?, bottomInset: Dp, onDismiss: () -> Unit) {
     val density = LocalDensity.current
+    val direction = LocalLayoutDirection.current
+    val safe = WindowInsets.safeDrawing.asPaddingValues()
     Box(Modifier.fillMaxSize().clickable(remember { MutableInteractionSource() }, indication = null, onClick = onDismiss)) {
         entry?.let { menu ->
             val anchor = menu.anchor.translate(-bounds.left, -bounds.top)
             val gap = with(density) { 8.dp.toPx() }
             val margin = with(density) { 12.dp.toPx() }
+            val safeLeft = with(density) { safe.calculateStartPadding(direction).toPx() }
+            val safeRight = with(density) { safe.calculateEndPadding(direction).toPx() }
+            val safeTop = with(density) { safe.calculateTopPadding().toPx() }
+            val safeBottom = with(density) { safe.calculateBottomPadding().toPx() }
+            // 返回键位于状态栏下方 12dp、高 48dp，配合 12dp 外边距让开 56dp 即可贴在顶栏下方且不压返回键。
+            val backClearance = with(density) { 56.dp.toPx() }
+            val playerBottom = with(density) { bottomInset.toPx() }
             Layout(content = {
-                MusicOneBackdropGlass(backdrop, bounds, Modifier.fillMaxWidth(), RoundedCornerShape(28.dp),
+                MusicOneBackdropGlass(backdrop, bounds,
+                    Modifier.fillMaxWidth().clickable(remember { MutableInteractionSource() }, indication = null) {},
+                    RoundedCornerShape(28.dp),
                     blurRadius = 24.dp,
                     containerColor = MaterialTheme.colorScheme.surface.copy(alpha = .72f),
                     fallbackColor = MaterialTheme.colorScheme.surfaceContainer,
@@ -126,14 +143,16 @@ private fun AiGlassMenuWindow(backdrop: GraphicsLayer, bounds: Rect, entry: AiGl
                     }
                 }
             }, modifier = Modifier.fillMaxSize()) { measurables, constraints ->
-                val safeWidth = (constraints.maxWidth - margin * 2f).coerceAtLeast(1f).toInt()
+                val safeBounds = aiGlassMenuSafeBounds(
+                    constraints.maxWidth.toFloat(), constraints.maxHeight.toFloat(),
+                    safeLeft, safeTop, safeRight, safeBottom, backClearance, playerBottom,
+                )
+                val safeWidth = (safeBounds.width - margin * 2f).coerceAtLeast(1f).toInt()
                 val menuWidth = 360.dp.roundToPx().coerceAtMost(safeWidth)
-                val maxHeight = (constraints.maxHeight - margin * 2f).coerceAtLeast(1f).toInt()
+                val maxHeight = (safeBounds.height - margin * 2f).coerceAtLeast(1f).toInt()
                 val placeable = measurables.single().measure(
                     constraints.copy(minWidth = menuWidth, maxWidth = menuWidth, minHeight = 0, maxHeight = maxHeight))
-                val offset = aiGlassMenuOffset(anchor,
-                    Rect(0f, 0f, constraints.maxWidth.toFloat(), constraints.maxHeight.toFloat()),
-                    IntSize(placeable.width, placeable.height), gap, margin)
+                val offset = aiGlassMenuOffset(anchor, safeBounds, IntSize(placeable.width, placeable.height), gap, margin)
                 layout(constraints.maxWidth, constraints.maxHeight) {
                     placeable.place(offset.x.toInt(), offset.y.toInt())
                 }

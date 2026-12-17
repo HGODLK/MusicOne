@@ -27,12 +27,13 @@ internal fun aiChangeGroups(data: JSONObject): List<AiChangeGroupUi> {
             change.optJSONArray("remove")?.objects().orEmpty().forEach { add(AiFieldChangeUi(if (data.optString("kind") == "remove") "移除成员关系" else "撤销添加", it.optString("title"), "移出该歌单，保留歌曲和文件")) }
             change.optJSONArray("restoreMembers")?.objects().orEmpty().forEach { add(AiFieldChangeUi("恢复成员关系", "已移出", it.optString("title"))) }
         })
-    } + aiLyricChangeGroups(data)
+    } + aiLyricChangeGroups(data) + aiPlayerPlanChangeGroups(data)
 }
 
 internal fun aiChangeSummary(data: JSONObject, executed: Boolean): String {
-    // 歌词计划单独成批，摘要里带上来源准确性提醒。
+    // 歌词与播放器计划单独成批，直接返回对应摘要。
     aiLyricChangeSummary(data, executed)?.let { return it }
+    aiPlayerPlanChangeSummary(data, executed)?.let { return it }
     val tracks = (data.optJSONArray("trackActual") ?: data.optJSONArray("trackChanges"))?.length() ?: 0
     val changes = data.optJSONArray("changes")?.objects().orEmpty()
     val added = changes.sumOf { it.optInt("addCount", (it.optJSONArray("tracks")?.length() ?: 0) + (it.optJSONArray("restoreMembers")?.length() ?: 0)) }

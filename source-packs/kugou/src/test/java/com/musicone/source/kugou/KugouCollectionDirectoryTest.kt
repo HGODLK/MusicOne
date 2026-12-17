@@ -18,7 +18,8 @@ import org.junit.rules.TemporaryFolder
 
 class KugouCollectionDirectoryTest {
     @get:Rule val temporary = TemporaryFolder()
-    private val sections = SourceLibrarySection.entries
+    private val sections = listOf(SourceLibrarySection.FAVORITE_TRACKS, SourceLibrarySection.CREATED_COLLECTIONS,
+        SourceLibrarySection.SAVED_COLLECTIONS, SourceLibrarySection.SAVED_ALBUMS)
     private fun row(id: Int) = kugouManagedCollection(JSONObject().put("listid", id)
         .put("name", "歌单$id").put("type", 0).put("list_create_userid", 42), 9, "42")!!
 

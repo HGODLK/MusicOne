@@ -1,7 +1,11 @@
 package com.musicone
 
 import androidx.compose.runtime.*
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+
+/** 首次对齐兜底时长：避免异常情况下整片歌词永久停在透明状态。 */
+internal const val LYRIC_FIRST_PLACEMENT_TIMEOUT_MS = 450L
 
 internal data class LyricPlacementGeometry(val width: Int, val height: Int, val anchor: Int) {
     val measured get() = width > 0 && height > 0
@@ -58,6 +62,14 @@ internal fun rememberLyricFirstPlacement(
                         info.visibleItemsInfo.firstOrNull { it.index == target }?.offset,
                         pane.playbackStep.offsetPx(target), pane.listState.isScrollInProgress)) break
             }
+        }
+    }
+    LyricAnimationEffect(placement, enabled, allowed, geometry.value.measured) {
+        if (!enabled || !allowed || !geometry.value.measured || placement.ready(geometry.value)) return@LyricAnimationEffect
+        delay(LYRIC_FIRST_PLACEMENT_TIMEOUT_MS)
+        if (!placement.ready(geometry.value)) {
+            placement.markPresented()
+            LyricDisplayDiagnostics.recovery("首次对齐超时兜底", pane)
         }
     }
     val ready = remember(placement, geometry, enabled, allowed) {

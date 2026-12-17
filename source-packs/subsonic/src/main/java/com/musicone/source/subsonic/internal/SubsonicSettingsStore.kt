@@ -18,8 +18,13 @@ internal data class SubsonicServerSettings(
     val headers: Map<String, String> = emptyMap(),
 )
 
+/** 按服务器读取附加设置；客户端只依赖这个接口，单元测试可以直接给一份设置，不需要 Android 环境。 */
+internal fun interface SubsonicServerSettingsSource {
+    fun server(key: String): SubsonicServerSettings
+}
+
 /** Subsonic 音源自己的设置；全局开关与按服务器的设置分开保存，读取走内存快照。 */
-internal class SubsonicSettingsStore(context: Context) {
+internal class SubsonicSettingsStore(context: Context) : SubsonicServerSettingsSource {
     val preferences: SharedPreferences = context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
     private val servers = ConcurrentHashMap<String, SubsonicServerSettings>()
 
@@ -33,7 +38,7 @@ internal class SubsonicSettingsStore(context: Context) {
         get() = preferences.getBoolean(KEY_SCROBBLE, true)
         set(value) { preferences.edit().putBoolean(KEY_SCROBBLE, value).apply() }
 
-    fun server(key: String): SubsonicServerSettings = servers.getOrPut(key) {
+    override fun server(key: String): SubsonicServerSettings = servers.getOrPut(key) {
         runCatching { decode(preferences.getString(serverKey(key), null)) }.getOrNull() ?: SubsonicServerSettings()
     }
 

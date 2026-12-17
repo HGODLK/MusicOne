@@ -9,13 +9,13 @@ class PhoneCustomPlayerPresentationTest {
         val presentation = PhonePlayerPresentation(this).apply {
             isPhone = true
             customPlayer = true
-            latestRotation = 90
+            nativeOrientation = PhonePlayerNativeOrientation(90, true)
         }
         presentation.updateCustomPresentation(90, mounted = true)
         assertEquals(90, presentation.rotationDegrees)
         presentation.updateCustomPresentation(90, mounted = false)
         assertEquals(0, presentation.rotationDegrees)
-        assertEquals(90, presentation.latestRotation)
+        assertEquals(90, presentation.nativeRotation)
         presentation.prepareOpen()
         assertEquals(90, presentation.rotationDegrees)
     }
@@ -28,6 +28,31 @@ class PhoneCustomPlayerPresentationTest {
             presentation.updateCustomPresentation(rotation, mounted = false)
             assertEquals(0, presentation.rotationDegrees)
         }
+    }
+
+    @Test fun blockedCustomPlayerKeepsItsDirectionUntilTurningIsAllowed() = runBlocking {
+        val presentation = PhonePlayerPresentation(this).apply { isPhone = true; customPlayer = true }
+        presentation.updateCustomPresentation(0, mounted = true)
+        presentation.updateCustomPresentation(90, mounted = true, canTurn = false)
+        assertEquals(0, presentation.customRotation)
+        presentation.updateCustomPresentation(90, mounted = true)
+        assertEquals(90, presentation.customRotation)
+    }
+
+    @Test fun turnAbandonedDuringPreparationCanBeRequestedAgain() = runBlocking {
+        var allow = false
+        val presentation = PhonePlayerPresentation(this).apply {
+            isPhone = true; customPlayer = true
+            canStartRotation = { allow }
+            customTurn = PhoneCustomPlayerTurn { _, allowed, change -> if (allowed()) change() }
+        }
+        presentation.updateCustomPresentation(0, mounted = true)
+        presentation.updateCustomPresentation(90, mounted = true)
+        assertEquals(0, presentation.customRotation)
+        allow = true
+        presentation.updateCustomPresentation(90, mounted = true)
+        assertEquals(90, presentation.customRotation)
+        assertEquals(90, presentation.rotationDegrees)
     }
 
     @Test fun tabletNeverInheritsThePhoneCanvasRotation() = runBlocking {

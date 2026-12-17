@@ -29,13 +29,15 @@ internal class LyricWordLightDrawing(bitmap: ImageBitmap, origin: Offset) {
     fun draw(scope: DrawScope, left: Float, right: Float, progress: Float, strength: Float,
         lightStart: Float, lightEnd: Float, spatial: Boolean, rtl: Boolean = false,
         drawLeft: Float = 0f, drawTop: Float = 0f,
-        drawRight: Float = scope.size.width, drawBottom: Float = scope.size.height) {
+        drawRight: Float = scope.size.width, drawBottom: Float = scope.size.height,
+        sweepWidth: Float = LYRIC_WORD_SWEEP_WIDTH, alpha: Float = 1f,
+        colorFilter: android.graphics.ColorFilter? = null) {
         // 把整词的移动柔边映射到当前视觉行，跨行时不从头开始；RTL 词段从右向左推进。
         val width = (right - left).coerceAtLeast(1f)
         val span = (lightEnd - lightStart).coerceAtLeast(.0001f)
-        val edge = progress * (1f + LYRIC_WORD_SWEEP_WIDTH)
-        val featherWidth = LYRIC_WORD_SWEEP_WIDTH / span * width
-        val travel = (edge - LYRIC_WORD_SWEEP_WIDTH - lightStart) / span * width
+        val edge = progress * (1f + sweepWidth)
+        val featherWidth = sweepWidth / span * width
+        val travel = (edge - sweepWidth - lightStart) / span * width
         val first = alphaColor(if (spatial) 1f else lyricWordSweepAlpha(progress, 0f, strength, false))
         val last = alphaColor(if (spatial) 1f - .3f * strength else lyricWordSweepAlpha(progress, 1f, strength, false))
         // 颜色不变时只移动同一柔边；仍由词段重新录制提交矩阵，避免显示列表停留在旧位置。
@@ -60,6 +62,8 @@ internal class LyricWordLightDrawing(bitmap: ImageBitmap, origin: Offset) {
             maskMatrix.postTranslate(start, 0f)
         }
         gradient.setLocalMatrix(maskMatrix)
+        paint.alpha = (alpha.coerceIn(0f, 1f) * 255f).roundToInt()
+        paint.colorFilter = colorFilter
         scope.drawIntoCanvas { canvas ->
             canvas.nativeCanvas.drawRect(drawLeft, drawTop, drawRight, drawBottom, paint)
         }
