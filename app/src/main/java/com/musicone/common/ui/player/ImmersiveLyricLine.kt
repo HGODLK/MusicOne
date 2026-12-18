@@ -45,10 +45,22 @@ internal fun ImmersiveLyricLine(
     layoutProof: LyricLayoutProof? = null,
     readingAnchor: PhoneLyricsReadingAnchor? = null,
     readingPane: LyricWindowPane? = null,
+    stageCue: StageCue? = null,
 ) {
     if (MusicOneDiagnostics.enabled) SideEffect { MusicOneDiagnostics.lyricRowCompositions.incrementAndGet(); DiagnosticsLyricMotion.composed() }
     val line = remember(sourceLine) { lyricKeepKoreanWords(sourceLine) }
-    val ink = LocalContentColor.current
+    val stageInk = LocalStageInk.current
+    val reduced = ExperiencePreferences.options.reduceMotion
+    val effect = remember(stageCue, stageInk, smoothProgressMs, reduced) {
+        if (stageCue == null || stageInk == null) null
+        else StageRow(stageCue, stageInk, smoothProgressMs ?: { stageCue.start }, reduced)
+    }
+    val align = effect?.let { it.cue.align(align, it.style) } ?: align
+    val ink = effect?.let { fx ->
+        val colors = fx.style.colors
+        val id = fx.cue.voice.index
+        if (colors.isNotEmpty() && id > 0 && !fx.cue.voice.chorus) colors[(id - 1) % colors.size] else null
+    } ?: LocalContentColor.current
     val lyricStyle = LocalLyricStyleOverride.current
     val lyricWeight = lyricStyle?.fontWeight
     val activeWeight = lyricStyle?.activeFontWeight
@@ -57,7 +69,7 @@ internal fun ImmersiveLyricLine(
     val wordEffects = lyricStyle?.words ?: LyricWordEffects.None
     val systemDensity = LocalDensity.current
     val lyricDensity = remember(systemDensity.density) { lyricDisplayDensity(systemDensity) }
-    val activeSize = typography.activeSp
+    val activeSize = typography.activeSp * (effect?.takeIf { it.cue.backing }?.style?.backingScale ?: 1f)
     val activeLineHeight = typography.activeLineSp
     val translationSize = typography.translationSp
     val translationLineHeight = typography.translationLineSp
@@ -89,7 +101,7 @@ internal fun ImmersiveLyricLine(
         if (holdWords && row.words.configured) playbackMotion.holdWords(index)
         else if (!freezeVisual || !row.words.configured) playbackMotion.configureWords(index, highlightRanges, smoothProgressMs,
             canAnimateVerbatim, index == current, animateEmphasis && !ExperiencePreferences.options.reduceMotion,
-            allowTail = playbackStepActive && index == current - 1)
+            allowTail = playbackStepActive && index == current - 1, bridgeMs = wordEffects.bindings.bridgeMs)
     }
     val rubyGroups = remember(line.transliteration, highlightRanges) { lyricRubyGroups(line, highlightRanges) }
     val textAlign = align.text
@@ -174,16 +186,20 @@ internal fun ImmersiveLyricLine(
                         translationY = playbackMotion.offsetPx(index)
                         // 透明度和模糊都是图层属性，切句时只更新属性，不重绘这一行。
                         alpha = lyricRaisedOpacity(row.opacity.value, lyricStyle?.farOpacity) * (.72f + .28f * settle) * (emphasis?.opacity ?: 1f)
+                        effect?.apply(this)
                         renderEffect = blurEffects[lyricRowBlurStep(maxOf(row.blur.value, (1f - settle) * 2f, emphasis?.blurDp ?: 0f))]
                     }.padding(horizontal = 16.dp, vertical = 6.dp),
                     horizontalAlignment = horizontalAlign,
                 ) {
+                    if (effect != null && effect.style.showNames && effect.cue.voice.name.isNotEmpty()) {
+                        Text(effect.cue.voice.name, fontSize = 12.sp, color = ink.copy(alpha = .72f), maxLines = 1)
+                    }
                     Text(
                         baseAnnotated,
                         onTextLayout = updateTextLayout,
                         style = activeStyle,
                         color = ink,
-                        modifier = Modifier.lyricUnplayedTint(unplayed, if (played != null && index < current) played else ink, { row.played.value }, { row.words.drawing })
+                        modifier = (effect?.body(Modifier, ink) ?: Modifier).lyricUnplayedTint(unplayed, if (played != null && index < current) played else ink, { row.played.value }, { row.words.drawing })
                             .phoneLyricsReadingRow(readingAnchor, readingPane, index, readTextLayout)
                             .lyricTextBoundary(boundary, readTextLayout, readRowCoordinates,
                                 prepare = layoutProof != null, transform = boundaryTransform,
@@ -213,7 +229,7 @@ internal fun ImmersiveLyricLine(
                             onTextLayout = updateTranslationLayout,
                             style = translationStyle,
                             color = lyricStyle?.translationColor ?: ink.copy(alpha = .72f),
-                            modifier = Modifier.padding(top = 2.dp)
+                            modifier = (effect?.translation(Modifier) ?: Modifier).padding(top = 2.dp)
                                 .lyricUnplayedTint(unplayed.takeIf { lyricStyle?.translationColor == null }, ink, { row.played.value })
                                 .lyricTextBoundary(boundary, readTranslationLayout, readRowCoordinates,
                                     prepare = layoutProof != null, transform = boundaryTransform,

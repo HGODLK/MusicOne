@@ -87,7 +87,7 @@ internal fun Modifier.sourcePlayerSurfaceReveal(motion: PageMotion, enabled: Boo
     val page = remember { arrayOfNulls<LayoutCoordinates>(1) }
     return onGloballyPositioned { page[0] = it }.graphicsLayer {
         val progress = motion.value.coerceIn(0f, 1f)
-        val source = (motion.sourceSnapshot["surface"] ?: motion.sources["surface"])?.bounds
+        val source = (playerSourceAnchor(motion, "surface") ?: motion.sources["surface"])?.bounds
         val outline = if (motion.moving && progress < 1f) flight.outline(size) else null
         val from = if (outline != null) null else if (motion.moving && progress < 1f && source != null)
             sourcePlayerRootRectToPage(page[0], source, rootOffset) else null
@@ -201,7 +201,7 @@ internal fun SourcePlayerSharedContent(motion: PageMotion, readiness: SourcePlay
         if (motion.moving && pose.value != null) latestFlight.element(key, source, origin, target) else null
     val carried = remember(motion, key, pose) { {
         latestEnabled && motion.moving && pose.value != null && targetOrigin != null &&
-            latestFlight.flight?.handoffActive == true && (motion.sourceSnapshot[key] ?: motion.sources[key]) != null
+            latestFlight.flight?.handoffActive == true && (playerSourceAnchor(motion, key) ?: motion.sources[key]) != null
     } }
     val selfClip = LocalHostElementSelfClip.current
     val latestOpening by rememberUpdatedState(opening)
@@ -209,7 +209,7 @@ internal fun SourcePlayerSharedContent(motion: PageMotion, readiness: SourcePlay
     // 与飞行层同一套姿态；圆形封面由此和播放条的方形互相变过去。
     val flying = remember(motion, key, pose, density) { {
         val progress = pose.value ?: retainedProgress[0]
-        val source = motion.sourceSnapshot[key] ?: motion.sources[key]
+        val source = playerSourceAnchor(motion, key) ?: motion.sources[key]
         val origin = targetOrigin
         if (!latestEnabled || progress >= 1f || source == null || origin == null || !sourcePlayerSharedTargetValid(targetSize)) null
         else with(density) {
@@ -229,7 +229,7 @@ internal fun SourcePlayerSharedContent(motion: PageMotion, readiness: SourcePlay
     }, propagateMinConstraints = true) {
     Box(Modifier.graphicsLayer {
         val progress = pose.value?.also { retainedProgress[0] = it } ?: retainedProgress[0]
-        val source = motion.sourceSnapshot[key] ?: motion.sources[key]
+        val source = playerSourceAnchor(motion, key) ?: motion.sources[key]
         val origin = targetOrigin
         if (enabled && source != null && origin != null && targetSize.width > 0 && targetSize.height > 0) {
             val targetCorner = if (element == PlayerSharedElement.ARTWORK) opening.artworkCornerDp.dp.toPx()
@@ -265,7 +265,7 @@ internal fun SourcePlayerSharedContent(motion: PageMotion, readiness: SourcePlay
             }
             .graphicsLayer {
                 val progress = pose.value ?: retainedProgress[0]
-                val source = motion.sourceSnapshot[key] ?: motion.sources[key]
+                val source = playerSourceAnchor(motion, key) ?: motion.sources[key]
                 val origin = targetOrigin
                 if (source == null || origin == null || targetSize.width <= 0 || targetSize.height <= 0 || progress >= 1f) {
                     alpha = 0f

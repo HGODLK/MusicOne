@@ -69,6 +69,7 @@ private class LyricWordRenderNode(
     private var bindAlpha = 1f
     private var uniformRecording = true
     private var glowShown = 0f
+    val timed = binds.any { it.source == LyricWordSignal.ELAPSED || it.source == LyricWordSignal.REMAINING }
 
     fun update(motion: LyricWordLightMotion) {
         val progress = motion.sweepProgress(rangeIndex)
@@ -82,15 +83,21 @@ private class LyricWordRenderNode(
                 record(if (uniform) 1f else value, if (uniform) 0f else intensity, motion.spatialLight)
             }
             uniformRecording = uniform
-            if (binds.isNotEmpty() && wave == null)
+            if (!timed && binds.isNotEmpty() && wave == null)
                 pose(if (split) (value - lightStart) / (lightEnd - lightStart).coerceAtLeast(.0001f) else value, intensity)
             lightAlpha = if (uniform) first else 1f
             layer.alpha = (lightAlpha * bindAlpha).coerceIn(0f, 1f)
             if (tint != null) layer.colorFilter = tint.invoke(value)
         }?.let(motion::scheduleLightSample)
         // 交叠时还没唱到的字也在动，变换不能只跟着自己这个词的明暗更新。
-        if (wave != null) {
-            val own = if (split) wave.own(rangeIndex, lightStart, lightEnd) else wave.own(rangeIndex, 0f, 1f)
+        if (timed) {
+            val own = wave.pieceProgress(rangeIndex, split, lightStart, lightEnd, progress)
+            val offset = if (split) lightStart * durationMs else 0f
+            val span = if (split) (lightEnd - lightStart) * durationMs else durationMs
+            pose(own, strength, motion.elapsed(rangeIndex) - offset, span)
+            layer.alpha = (lightAlpha * bindAlpha).coerceIn(0f, 1f)
+        } else if (wave != null) {
+            val own = wave.pieceProgress(rangeIndex, split, lightStart, lightEnd, progress)
             poseSampler.update(motion.lightTimeNanos, own, strength, motion.immediateLight) { value, intensity ->
                 pose(value, intensity)
                 layer.alpha = (lightAlpha * bindAlpha).coerceIn(0f, 1f)
@@ -105,8 +112,8 @@ private class LyricWordRenderNode(
         if (glow?.unsettled == true && glowShown > 0f) recordGlow(glowShown * density)
     }
 
-    private fun pose(own: Float, intensity: Float) {
-        val pose = lyricWordPose(binds, own.coerceIn(0f, 1f), durationMs, intensity)
+    private fun pose(own: Float, intensity: Float, elapsed: Float = own * durationMs, span: Float = durationMs) {
+        val pose = lyricWordPose(binds, own.coerceIn(0f, 1f), durationMs, intensity, elapsed, span)
         bindAlpha = pose.alpha
         applyPose(layer, pose)
         glowLayer?.let { glow ->
@@ -135,7 +142,8 @@ internal class LyricWordPose(val xDp: Float, val yDp: Float, val scaleX: Float, 
  * 把作者的绑定换算成一组图层变换；同一属性写了多项时相乘，可以拿一项当另一项的权重。
  * 整句退场时 [strength] 从 1 降到 0，停在高位的词随之落回原处，不会突然跳回。
  */
-internal fun lyricWordPose(binds: List<LyricWordBind>, progress: Float, durationMs: Float, strength: Float): LyricWordPose {
+internal fun lyricWordPose(binds: List<LyricWordBind>, progress: Float, durationMs: Float, strength: Float,
+    elapsed: Float = progress * durationMs, span: Float = durationMs): LyricWordPose {
     // 正弦钟形脉冲：唱到中段达到峰值 1，唱完自然回落到 0。
     val active = sin(progress * PI).toFloat()
     val products = FloatArray(LyricWordProperty.entries.size) { Float.NaN }
@@ -144,6 +152,8 @@ internal fun lyricWordPose(binds: List<LyricWordBind>, progress: Float, duration
             LyricWordSignal.ACTIVE -> active
             LyricWordSignal.PROGRESS -> progress
             LyricWordSignal.DURATION -> durationMs
+            LyricWordSignal.ELAPSED -> elapsed
+            LyricWordSignal.REMAINING -> span - elapsed
         })
         val slot = bind.property.ordinal
         products[slot] = if (products[slot].isNaN()) mapped else products[slot] * mapped
@@ -185,6 +195,7 @@ private class DynamicLyricWordRenderScene(
     private var lastRevision = 0
     private var lastGlowRevision = 0
     private var glowsPrepared = false
+    private val timed = words.any { it.timed }
     private val glows = words.any { it.glowLayer != null }
 
     fun update(motion: LyricWordLightMotion, revision: Int) {
@@ -197,8 +208,8 @@ private class DynamicLyricWordRenderScene(
             lastGlowRevision = LyricGlowStore.revision
             words.forEach { it.refreshGlow() }
         }
-        if (lastMotion === motion && lastRevision == revision) return
-        wave?.update(motion::sweepProgress)
+        if (!timed && lastMotion === motion && lastRevision == revision) return
+        wave?.update(motion::waveProgress)
         words.forEach { it.update(motion) }
         // 标点等没有时间的文字跟随整句平均进度换色。
         if (tint != null && words.isNotEmpty()) base.colorFilter = tint.invoke(

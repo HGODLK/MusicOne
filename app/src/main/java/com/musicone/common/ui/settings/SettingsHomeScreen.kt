@@ -17,8 +17,13 @@ internal fun SettingsHomeScreen(state: PlatformSettingsUiState, onBack: () -> Un
     onOpenPlayerManager: () -> Unit = {}, managerStyles: List<com.musicone.playerstyle.PlayerStyle>) {
     PlaybackSettingsMenuHost { ClassicFontOverlayHost { backdrop ->
         Surface(Modifier.fillMaxSize().then(backdrop), color = MaterialTheme.colorScheme.background) {
-            LazyColumn(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding(),
-                contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 20.dp, bottom = bottomInset + 24.dp), verticalArrangement = Arrangement.spacedBy(32.dp)) {
+            val bars = WindowInsets.statusBars
+            val safeTop = bars.asPaddingValues().calculateTopPadding()
+            LazyColumn(
+                Modifier.fillMaxSize().windowInsetsPadding(bars.only(WindowInsetsSides.Horizontal)).navigationBarsPadding(),
+                contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = safeTop + 20.dp, bottom = bottomInset + 24.dp),
+                verticalArrangement = Arrangement.spacedBy(32.dp),
+            ) {
                 item { SettingsHeader("设置", onBack) }
                 // 顶部两个常用入口单独放，下面按一级、二级标题分组。
                 item {

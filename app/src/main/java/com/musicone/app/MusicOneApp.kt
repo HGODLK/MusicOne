@@ -3,6 +3,9 @@ package com.musicone
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.pager.HorizontalPager
@@ -225,7 +228,6 @@ private fun MusicOneContent(viewModel: MusicPlaybackRuntime) {
             Box(
                 Modifier
                     .fillMaxSize()
-                    .playerStableStatusBarsPadding()
                     .onGloballyPositioned { backdropBounds = it.boundsInRoot() }
                     .drawWithContent {
                         layerRefresh.value
@@ -241,12 +243,15 @@ private fun MusicOneContent(viewModel: MusicPlaybackRuntime) {
                     }.graphicsLayer(),
             ) {
                 run {
+                    Box(Modifier.fillMaxSize()) {
                     SourceBackdropForeground(sourceVisual.takeIf { globalSourceBackground }) {
                     Column(Modifier.fillMaxSize()) {
                         if (platformState.selectedSource == MusicSource.LOCAL) {
-                            LocalMusicScreen(state, barMeasurements.detailInset, recommendationNavigation::open, playSortedPlaylist) {
-                                settingsNavigation.origin = it
-                                settingsNavigation.openLibrary()
+                            Box(Modifier.fillMaxSize().windowInsetsPadding(playerStableStatusBarInsets().only(WindowInsetsSides.Horizontal))) {
+                                LocalMusicScreen(state, barMeasurements.detailInset, recommendationNavigation::open, playSortedPlaylist) {
+                                    settingsNavigation.origin = it
+                                    settingsNavigation.openLibrary()
+                                }
                             }
                         } else HorizontalPager(
                             state = rootNavigation.pagerState,
@@ -261,9 +266,14 @@ private fun MusicOneContent(viewModel: MusicPlaybackRuntime) {
                             val immersivePage = sourceVisual != null &&
                                 (globalSourceBackground || MusicOnePage.entries[page] == MusicOnePage.MY &&
                                     platformState.sessionStatus == SessionStatus.CONNECTED)
+                            // 宿主首页把顶部安全区放在滚动内容内，独立音源页面仍按原来的安全区布局。
+                            val scrollsUnderStatusBar = MusicOnePage.entries[page] == MusicOnePage.HOME &&
+                                !sourcePages.preparing && !sourcePages.isCustom
+                            val bars = playerStableStatusBarInsets()
                             Box(
                                 Modifier.fillMaxSize().clipToBounds()
-                                    .background(if (immersivePage) Color.Transparent else pageBackground),
+                                    .background(if (immersivePage) Color.Transparent else pageBackground)
+                                    .windowInsetsPadding(if (scrollsUnderStatusBar) bars.only(WindowInsetsSides.Horizontal) else bars),
                             ) {
                                 if (sourcePages.preparing) sourcePages.Preparation(platformState.selectedSource,
                                     MusicOnePage.entries[page], barMeasurements.homeInset,
@@ -311,14 +321,17 @@ private fun MusicOneContent(viewModel: MusicPlaybackRuntime) {
                         }
                     }
                     }
-                    if (rootSearchEnabled) MainSourceSearchResults(
-                        mainSearchState, mainSearchViewModel, mainSearchMotion, state, barMeasurements.detailInset,
-                        viewModel::playTrackNext,
-                        { playlist ->
-                            recommendationNavigation.open(playlist)
-                        },
-                        recommendationNavigation.motion.mounted || playerMotion.mounted,
-                    )
+                    if (rootSearchEnabled) Box(Modifier.fillMaxSize().playerStableStatusBarsPadding()) {
+                        MainSourceSearchResults(
+                            mainSearchState, mainSearchViewModel, mainSearchMotion, state, barMeasurements.detailInset,
+                            viewModel::playTrackNext,
+                            { playlist ->
+                                recommendationNavigation.open(playlist)
+                            },
+                            recommendationNavigation.motion.mounted || playerMotion.mounted,
+                        )
+                    }
+                    }
                     RecommendationDestination(
                         recommendationNavigation, state, viewModel, barMeasurements.detailInset,
                         catalogState.loadingPlaylistId, catalogState.actionMessage,
@@ -341,12 +354,12 @@ private fun MusicOneContent(viewModel: MusicPlaybackRuntime) {
 
             if (settingsNavigation.destination == SettingsDestination.CLOSED) {
                 // 详情页毛玻璃依然采样根背景；详情页本身只录给迷你播放器采样。
-                Box(Modifier.fillMaxSize().playerStableStatusBarsPadding()) {
+                Box(Modifier.fillMaxSize()) {
                     EntityPageHost(entityNavigation, state, viewModel, barMeasurements.detailInset,
                         mainLibraryState.createdPlaylists, { mainLibraryViewModel.refresh() })
                 }
             }
-            if (publicPages.mounted) Box(Modifier.fillMaxSize().playerStableStatusBarsPadding()) {
+            if (publicPages.mounted) Box(Modifier.fillMaxSize()) {
                 com.musicone.sourceintegration.SourcePublicPageHost(publicPages, viewModel,
                     barMeasurements.detailInset.value, interactive = !playerMotion.mounted && !settingsMotion.mounted)
             }
@@ -427,6 +440,8 @@ private fun MusicOneContent(viewModel: MusicPlaybackRuntime) {
                     backdropBounds = backdropBounds,
                     modifier = Modifier.playerStableStatusBarsPadding().align(Alignment.TopCenter),
                 )
+                if (publicScene == null && !publicPages.mounted) AlbumToolbarOverlay(
+                    entityNavigation, backdropLayer, backdropBounds, Modifier.align(Alignment.TopCenter))
                 if (publicScene == null && !publicPages.mounted) UnifiedPlaylistFloatingTools(
                     state = playlistFloatingToolsState,
                     motion = recommendationNavigation.motion,
@@ -443,7 +458,8 @@ private fun MusicOneContent(viewModel: MusicPlaybackRuntime) {
                     settingsMotion,
                     rootColor = if (immersiveSourceSurface) Color.Transparent else Color.Unspecified,
                     rootDarkIcons = sourceVisual?.useDarkForeground.takeIf { immersiveSourceSurface },
-                    playerDarkIcons = sourcePlayer?.darkContent == true,
+                    playerDarkIcons = sourcePlayer?.darkStatus == true,
+                    playerDarkNavigation = sourcePlayer?.darkNavigation == true,
                 )
                 PlayerMotionHost(playerMotion, viewModel, playerControlHandoff, playerRetention, homeLaunch.covering,
                     playerTransitionBackdrop(overlaySceneActive, backdropLayer, backdropBounds,

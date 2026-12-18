@@ -146,6 +146,14 @@ internal fun PlaylistFloatingTools(
                             textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
                             singleLine = true,
                             cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                            decorationBox = { field ->
+                                Box {
+                                    if (state.albums && state.query.isEmpty()) androidx.compose.material3.Text(
+                                        searchLabel, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        style = MaterialTheme.typography.bodyMedium, maxLines = 1)
+                                    field()
+                                }
+                            },
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                             keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
                         )

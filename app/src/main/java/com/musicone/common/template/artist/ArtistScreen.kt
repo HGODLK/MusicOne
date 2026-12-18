@@ -40,20 +40,28 @@ internal fun ArtistScreen(singer: MainSourceArtist, player: MusicOneUiState, bot
         Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
         data.consumePlayAllError()
     }
-    val search = rememberPlaylistSearchState("artist:${singer.id}")
+    val songSearch = rememberPlaylistSearchState("artist:${singer.id}")
     val frame = LocalEntityFrame.current
     val pager = rememberPagerState { 2 }
+    val albumSearch = rememberPlaylistSearchState("albums:${singer.id}", albums = true)
+    val onAlbums = pager.currentPage == 1
+    val search = if (onAlbums) albumSearch else songSearch
     val songsScroll = rememberLazyListState()
-    val albumsScroll = rememberLazyListState()
+    val normalAlbums = rememberLazyListState()
+    val filteredAlbums = rememberLazyListState()
+    val albumsScroll = if (albumSearch.query.isBlank()) normalAlbums else filteredAlbums
+    LaunchedEffect(albumSearch.query) {
+        if (albumSearch.query.isNotBlank()) filteredAlbums.scrollToItem(0)
+    }
     val favorites = LocalMusicFavorites.current
     val motion = LocalPlaylistMotion.current
     val activation = motion?.let { rememberPlaylistContentActivation(singer.id, it, EntityContentEarlyProgress) }
     val songsEntrance = rememberEntityDataEntrance(data.songs.isNotEmpty())
-    val tracks = remember(data.songs, data.searchSongs, data.searchResultsQuery, search.query) {
-        artistSearchTracks(data.songs, data.searchSongs, data.searchResultsQuery, search.query)
+    val tracks = remember(data.songs, data.searchSongs, data.searchResultsQuery, songSearch.query) {
+        artistSearchTracks(data.songs, data.searchSongs, data.searchResultsQuery, songSearch.query)
     }
-    LaunchedEffect(search.query, data.songSort, data.supportsSearch) {
-        data.updateSearch(search.query)
+    LaunchedEffect(songSearch.query, data.songSort, data.supportsSearch) {
+        data.updateSearch(songSearch.query)
     }
     val playlist = MusicPlaylist("${singer.source.name.lowercase()}-artist-${singer.id}", singer.source, data.profile.name, "", "",
         data.songTotal, 0xFFCEDCD7, 0xFF779187, singer.name.take(1), tracks, data.profile.artwork)
@@ -77,7 +85,8 @@ internal fun ArtistScreen(singer: MainSourceArtist, player: MusicOneUiState, bot
             val density = LocalDensity.current
             val heroHeight = (maxHeight * .68f).coerceIn(360.dp, 640.dp)
             val heroPx = with(density) { heroHeight.toPx() }
-            val collapseLimit = heroPx - with(density) { 64.dp.toPx() }
+            val safeTop = playerStableStatusBarInsets().asPaddingValues().calculateTopPadding()
+            val collapseLimit = heroPx - with(density) { (64.dp + safeTop).toPx() }
             var collapsed by rememberSaveable(singer.id) { mutableFloatStateOf(0f) }
             val searchMotionActive = rememberPlaylistSearchMotionActive(search.expanded)
             val searchResults = rememberPlaylistSearchResults(tracks, searchMotionActive)
@@ -87,19 +96,20 @@ internal fun ArtistScreen(singer: MainSourceArtist, player: MusicOneUiState, bot
                 musicMotion(240),
                 label = "歌手歌曲搜索安全区",
             ).value
-            val hasSearchQuery = playlistSearchHasQuery(search.query)
+            val hasSearchQuery = playlistSearchHasQuery(songSearch.query)
+            val searching = playlistSearchHasQuery(search.query)
             var searchReturnCollapsed by remember(singer.id) { mutableStateOf<Float?>(null) }
             var searchReturnPosition by remember(singer.id) { mutableStateOf<Pair<Int, Int>?>(null) }
-            LaunchedEffect(hasSearchQuery, search.expanded, wide, collapseLimit) {
+            LaunchedEffect(searching, search.expanded, wide, collapseLimit) {
                 if (wide) return@LaunchedEffect
-                if (hasSearchQuery) {
+                if (searching) {
                     if (searchReturnCollapsed == null) searchReturnCollapsed = collapsed
-                    if (searchReturnPosition == null) {
+                    if (!onAlbums && searchReturnPosition == null) {
                         searchReturnPosition = songsScroll.firstVisibleItemIndex to songsScroll.firstVisibleItemScrollOffset
                     }
                     coroutineScope {
                         launch { animate(collapsed, collapseLimit, animationSpec = musicMotion(300)) { value, _ -> collapsed = value } }
-                        launch { songsScroll.animateScrollToItem(0) }
+                        if (!onAlbums) launch { songsScroll.animateScrollToItem(0) }
                     }
                 } else {
                     val returnCollapsed = searchReturnCollapsed
@@ -124,9 +134,9 @@ internal fun ArtistScreen(singer: MainSourceArtist, player: MusicOneUiState, bot
             SideEffect {
                 frame?.backAction = returnAction
                 frame?.floatingTools?.apply {
-                    visible = pager.targetPage == 0
+                    visible = true
                     update("artist:${singer.id}", search,
-                        data.songs.any { it.id == player.currentTrack?.id }) {
+                        !onAlbums && data.songs.any { it.id == player.currentTrack?.id }) {
                         val index = data.songs.indexOfFirst { it.id == player.currentTrack?.id }
                         if (index >= 0) {
                             search.close(); collapsed = collapseLimit
@@ -135,7 +145,7 @@ internal fun ArtistScreen(singer: MainSourceArtist, player: MusicOneUiState, bot
                     }
                 }
             }
-            LaunchedEffect(pager.targetPage) { if (pager.targetPage != 0) search.close() }
+            LaunchedEffect(onAlbums) { if (onAlbums) songSearch.close() else albumSearch.close() }
             ArtistPagination(data, songsScroll, albumsScroll, pager.currentPage,
                 LocalEntityActive.current && activation?.mounted != false, hasSearchQuery)
             val gesture = Modifier.playlistPullGesture(
@@ -186,7 +196,7 @@ internal fun ArtistScreen(singer: MainSourceArtist, player: MusicOneUiState, bot
                                     else ArtistLoadMore(data.songLoading, data.songError, data.songNext != null, data::loadSongs)
                                 }
                             }
-                        } else ArtistAlbumList(data, albumsScroll, bottomInset, appearance, contentMounted)
+                        } else ArtistAlbumList(data, albumsScroll, contentBottomPadding, appearance, contentMounted, albumSearch.query)
                     }
                 }
             }
@@ -194,7 +204,7 @@ internal fun ArtistScreen(singer: MainSourceArtist, player: MusicOneUiState, bot
                 if (wide) Row(Modifier.fillMaxSize()) {
                     ArtistIntroduction(data.profile, Modifier.weight(.43f).fillMaxHeight().padding(bottom = bottomInset),
                         !data.playAllLoading, { data.playAll(onPlay) }, coverPager, appearance) { ArtistFollowButton(singer) }
-                    Box(Modifier.weight(.57f).padding(top = 72.dp)) { body() }
+                    Box(Modifier.weight(.57f).padding(top = 72.dp + safeTop)) { body() }
                 } else ArtistCollapsingLayout(
                     heroHeight = heroHeight,
                     collapseLimit = collapseLimit,
@@ -215,11 +225,11 @@ internal fun ArtistScreen(singer: MainSourceArtist, player: MusicOneUiState, bot
                     content = body,
                 )
             }
-            if (LocalUnifiedBack.current) PlaylistToolbar(backdrop, bounds, returnAction)
-            else ArtistLiveTheme(appearance) { PlaylistToolbar(backdrop, bounds, returnAction) }
+            if (LocalUnifiedBack.current) PlaylistToolbar(backdrop, bounds, returnAction, modifier = Modifier.playerStableStatusBarsPadding())
+            else ArtistLiveTheme(appearance) { PlaylistToolbar(backdrop, bounds, returnAction, modifier = Modifier.playerStableStatusBarsPadding()) }
             if (!wide) {
                 val toolbarFadeDistance = with(density) { 64.dp.toPx() }
-                Box(Modifier.fillMaxWidth().height(64.dp).drawBehind {
+                Box(Modifier.fillMaxWidth().height(64.dp + safeTop).drawBehind {
                     val alpha = ((collapsed - collapseLimit + toolbarFadeDistance) / toolbarFadeDistance).coerceIn(0f, 1f)
                     drawRect(appearance.value.background.copy(alpha = alpha))
                 })
@@ -227,7 +237,7 @@ internal fun ArtistScreen(singer: MainSourceArtist, player: MusicOneUiState, bot
                     data.profile.name,
                     Modifier
                         .align(Alignment.TopCenter)
-                        .padding(top = 24.dp)
+                        .padding(top = 24.dp + safeTop)
                         .graphicsLayer { alpha = if (collapsed >= collapseLimit - 1f) 1f else 0f }
                         .clearAndSetSemantics { },
                     style = MaterialTheme.typography.titleMedium,

@@ -14,17 +14,18 @@ internal class LyricRubyBinding(val pivot: Offset, val follows: List<LyricRubyFo
 
 /** 与正文用同一套绑定换算；跨几个词的注音按份量取各词的平均，没有时间的词按静止算。 */
 internal fun lyricRubyPose(anchor: LyricRubyBinding, bindings: LyricWordBindings, strength: Float,
-    wave: LyricWordWave? = null, progress: (Int) -> Float): LyricWordPose {
+    wave: LyricWordWave? = null, elapsed: ((Int) -> Float)? = null, progress: (Int) -> Float): LyricWordPose {
     var x = 0f; var y = 0f; var scaleX = 0f; var scaleY = 0f; var rotation = 0f; var alpha = 0f; var total = 0f
     anchor.follows.forEach { follow ->
         val weight = follow.weight
         total += weight
         if (follow.rangeIndex < 0) { scaleX += weight; scaleY += weight; alpha += weight; return@forEach }
         val whole = progress(follow.rangeIndex)
-        val own = if (wave != null) {
-            if (bindings.splitChars) wave.own(follow.rangeIndex, follow.start, follow.end) else wave.own(follow.rangeIndex, 0f, 1f)
-        } else if (bindings.splitChars) (whole - follow.start) / (follow.end - follow.start).coerceAtLeast(.0001f) else whole
-        val pose = lyricWordPose(bindings.binds, own.coerceIn(0f, 1f), follow.durationMs, strength)
+        val own = wave.pieceProgress(follow.rangeIndex, bindings.splitChars, follow.start, follow.end, whole)
+        val offset = if (bindings.splitChars) follow.start * follow.durationMs else 0f
+        val span = if (bindings.splitChars) (follow.end - follow.start) * follow.durationMs else follow.durationMs
+        val pose = lyricWordPose(bindings.binds, own.coerceIn(0f, 1f), follow.durationMs, strength,
+            (elapsed?.invoke(follow.rangeIndex) ?: whole * follow.durationMs) - offset, span)
         x += pose.xDp * weight; y += pose.yDp * weight
         scaleX += pose.scaleX * weight; scaleY += pose.scaleY * weight
         rotation += pose.rotation * weight; alpha += pose.alpha * weight

@@ -35,7 +35,8 @@ internal enum class LyricWordProperty(val field: String) {
 
 /** 逐字动效数据源：active 为唱到中段最强的 0→1→0，progress 为 0→1 进度，duration 为这个词唱多少毫秒。 */
 internal enum class LyricWordSignal(val field: String) {
-    ACTIVE("@word.active"), PROGRESS("@word.progress"), DURATION("@word.duration");
+    ACTIVE("@word.active"), PROGRESS("@word.progress"), DURATION("@word.duration"),
+    ELAPSED("@word.elapsed"), REMAINING("@word.remaining");
     companion object { fun of(name: String?) = entries.firstOrNull { it.field == name } }
 }
 

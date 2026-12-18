@@ -179,10 +179,10 @@ internal class LyricPlaybackStepMotion(
     }
 
     fun configureWords(index: Int, ranges: List<LyricHighlightRange>, progressMs: (() -> Long)?,
-                       enabled: Boolean, focused: Boolean, animate: Boolean, allowTail: Boolean = false) {
+                       enabled: Boolean, focused: Boolean, animate: Boolean, allowTail: Boolean = false, bridgeMs: Long = 0L) {
         if (trackFadeFrozen) return
         val row = row(index)
-        row.words.configure(ranges, progressMs, enabled, focused, animate, allowTail)
+        row.words.configure(ranges, progressMs, enabled, focused, animate, allowTail, bridgeMs)
         val clock = progressMs.takeIf { row.words.observesClock }
         if (clock == null) {
             if (wordObservers.remove(row) != null) wordBindings++

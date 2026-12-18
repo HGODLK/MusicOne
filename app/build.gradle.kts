@@ -100,7 +100,14 @@ android {
     // 与原生模块统一 NDK，确保宿主打包时能找到剥离调试符号的工具。
     ndkVersion = "27.1.12297006"
 
+    externalNativeBuild.cmake {
+        path = file("src/main/cpp/CMakeLists.txt")
+        version = "3.22.1"
+    }
+
     defaultConfig {
+        ndk.abiFilters += setOf("arm64-v8a", "x86_64")
+        externalNativeBuild.cmake.arguments += "-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON"
         applicationId = "io.github.shuyunr.musicone"
         minSdk = 23
         targetSdk = 37
@@ -110,8 +117,8 @@ android {
         buildConfigField("boolean", "MUSICONE_LYRIC_RESOURCE_PREPARE", musiconeLyricResourcePrepare.toString())
         buildConfigField("boolean", "MUSICONE_RESIDENT_LYRIC_REFRESH", musiconeResidentLyricRefresh.toString())
         buildConfigField("boolean", "MUSICONE_DIAGNOSTICS", musiconeDiagnostics.toString())
-        versionCode = 8
-        versionName = "0.4.2-杨枝甘露"
+        versionCode = 9
+        versionName = "0.4.3-可颂"
         // 诊断包在版本名上带标识，避免和公开发版混淆。
         if (musiconeDiagnostics) versionNameSuffix = "-诊断"
         manifestPlaceholders["musiconeTrace"] = musiconeTrace.toString()
@@ -170,6 +177,7 @@ android {
 
     sourceSets {
         getByName("androidTest") {
+            assets.srcDir(rootProject.file("测试播放器/GPT 6.3 Astra Classic iPod/源文件"))
             kotlin.directories += layout.buildDirectory.dir("generated/migrationStorageTest/kotlin").get().asFile.absolutePath
         }
         getByName("sourceDebug") {
@@ -203,7 +211,7 @@ listOf("debug", "sourceDebug", "debugRelease", "release").forEach { variant ->
     val taskSuffix = variant.replaceFirstChar(Char::uppercaseChar)
     val assetsDirectory = layout.buildDirectory.dir("generated/sourcePackAssets/$variant")
     val prepare = tasks.register<Sync>("prepare${taskSuffix}SourcePacks") {
-        listOf("qq", "kugou", "bilibili", "subsonic", "webdav").forEach { source ->
+        listOf("qq", "netease", "kugou", "bilibili", "subsonic", "webdav").forEach { source ->
             dependsOn(":source-packs:$source:$packageTask")
             from(rootProject.layout.projectDirectory.dir("source-packs/$source/build/outputs/source-packs/$packageVariant")) {
                 include("*.mscm", "*.mscp")

@@ -343,7 +343,7 @@ internal fun MscsCover(spec: MscsCoverSpec, look: MscsCoverLook, env: MscsEnviro
     PlayerHighFrameRateWhile { pager.moving }
     // 没指定切歌方式时，能滑动的封面按滑动切换。
     val transition = if (spec.swipe && spec.transition == MscsTrackTransition.FADE) MscsTrackTransition.SLIDE else spec.transition
-    val swipe = if (!spec.swipe) Modifier else Modifier.pointerInput(pager) {
+    val swipe = if (!spec.swipe || !env.runtime.controls.artworkSwipe) Modifier else Modifier.pointerInput(pager) {
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false)
             env.router.onPager = true

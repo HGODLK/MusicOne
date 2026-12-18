@@ -119,7 +119,15 @@ internal fun createMscsRuntime(context: Context, pack: MscsPackage, styleKey: St
     assets.prepareFonts()
     val layouts = MSCS_LAYOUT_FORMS.mapNotNull { form -> mscsLayoutOrNull(pack, form) }
     return MscsRuntime(assets, page,
-        layouts.flatMapTo(HashSet()) { mscsBoundSignals(it) }, mscsMentionedStates(pack))
+        layouts.flatMapTo(HashSet()) { mscsBoundSignals(it) }.apply {
+            if (pack.manifest.optString("capability") == "croissant" &&
+                pack.manifest.optJSONObject("runtime")?.optBoolean("audio") == true) add("@audio.level")
+        }, mscsMentionedStates(pack),
+        mscsProgram(pack)?.let { source ->
+            val api = if (pack.manifest.optJSONObject("runtime")?.opt("settings") == true)
+                ScriptSettings(styleKey, parseMscsSettings(pack.manifest)) else null
+            ScriptProgram(source, styleKey, api, pack.manifest.optJSONObject("runtime")?.optBoolean("lyricStage") == true)
+        })
 }
 
 private fun mscsLayoutOrNull(pack: MscsPackage, form: String): JSONObject? =
@@ -132,7 +140,7 @@ internal class MscsScene(val background: MscsBackgroundSpec?, val elements: List
     val runtime: MscsRuntime? = null, val baseColor: Color = Color.Black, val drag: MscsDragSpec? = null,
     /** 背景图缓存，由选中的播放器持有，提前解好供页面直接用。 */
     val images: MscsRenderImageCache = MscsRenderImageCache(),
-    val automixColor: Boolean = false) {
+    val automixColor: Boolean = false, val retainOnClose: Boolean = false) {
     private val shared = elements.mapNotNullTo(mutableSetOf()) { it.shared }
     /** 飞入途中的圆角与静止时一致；圆形由飞行层按封面实际大小收到半径。 */
     private val artworkCorner = elements.firstOrNull { it.shared == PlayerSharedElement.ARTWORK }?.spec?.style

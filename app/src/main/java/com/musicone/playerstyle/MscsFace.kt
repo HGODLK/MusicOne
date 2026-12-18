@@ -146,19 +146,20 @@ internal fun MscsFace(type: String, extras: MscsElementExtras, rest: MscsRest, m
     val layer = if (still) slot else slot.graphicsLayer {
         if (shadow != null) compositingStrategy = CompositingStrategy.ModulateAlpha
         val amount = presence()
+        val transformAmount = mscsFaceTransformAmount(amount)
         // 旁边的封面静止摆正；刚切走的那张只剩自己没转完的角度。
         val own = card?.own?.value ?: 1f
         val mine = card?.current != false
         val angle = (if (mine) rest.rotate.value + motion.of(MscsProperty.ROTATE) else 0f) + (card?.turn?.invoke() ?: 0f)
         // 转了很多圈的封面收起时只转回最近的一圈；途中仍在转也不会突然换方向。
         if (amount >= 1f) turns[0] = Float.NaN else if (turns[0].isNaN()) turns[0] = round(angle / 360f) * 360f
-        rotationZ = if (amount >= 1f) angle else (angle - turns[0]) * amount
+        rotationZ = if (amount >= 1f) angle else (angle - turns[0]) * transformAmount
         transformOrigin = TransformOrigin(extras.pivot.x, extras.pivot.y)
         val scale = motion.of(MscsProperty.SCALE)
-        scaleX = motionLerp(1f, rest.scaleX.value * scale * motion.of(MscsProperty.SCALE_X), amount * own)
-        scaleY = motionLerp(1f, rest.scaleY.value * scale * motion.of(MscsProperty.SCALE_Y), amount * own)
-        translationX = motion.of(MscsProperty.X).dp.toPx() * amount * own
-        translationY = motion.of(MscsProperty.Y).dp.toPx() * amount * own
+        scaleX = motionLerp(1f, rest.scaleX.value * scale * motion.of(MscsProperty.SCALE_X), transformAmount * own)
+        scaleY = motionLerp(1f, rest.scaleY.value * scale * motion.of(MscsProperty.SCALE_Y), transformAmount * own)
+        translationX = motion.of(MscsProperty.X).dp.toPx() * transformAmount * own
+        translationY = motion.of(MscsProperty.Y).dp.toPx() * transformAmount * own
         alpha = motionLerp(1f, rest.opacity.value * motionLerp(1f, motion.of(MscsProperty.OPACITY), own), amount).coerceIn(0f, 1f)
         val blur = rest.blurDp.value.dp.toPx() * amount
         if (blur > 0f && Build.VERSION.SDK_INT >= 31 && !ExperiencePreferences.options.disableBlur)
@@ -290,6 +291,12 @@ private fun mscsEdgeModifier(fade: MscsFade?, shape: String?, env: MscsEnvironme
             if (fade != null) drawFade(fade, Color.Black.copy(alpha = 1f - strength))
             if (image != null) drawMask(image, 1f - strength)
         }
+}
+
+/** 元素自身旋转、缩放与偏移在落入迷你条的最后 12% 减速段前平滑收平，避免与外层共享缩放叠出末段漂移。 */
+internal fun mscsFaceTransformAmount(presence: Float): Float {
+    val t = ((presence.coerceIn(0f, 1f) - .12f) / .88f).coerceIn(0f, 1f)
+    return t * t * (3f - 2f * t)
 }
 
 private fun ContentDrawScope.drawFade(fade: MscsFade, edge: Color) {

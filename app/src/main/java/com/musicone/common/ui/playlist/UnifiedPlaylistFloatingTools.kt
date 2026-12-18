@@ -39,5 +39,6 @@ internal fun UnifiedPlaylistFloatingTools(
     if (!visible && progress.value == 0f) return
     val pageBackdrop = entities.currentPageBackdrop(backdropLayer, backdropBounds)
     PlaylistFloatingTools(search, current.canLocate, current::locate, pageBackdrop.layer, pageBackdrop.bounds,
-        bottomInset, { progress.value }, modifier)
+        bottomInset, { progress.value }, modifier,
+        showLocate = !search.albums, searchLabel = if (search.albums) "搜索专辑" else "搜索歌单歌曲")
 }

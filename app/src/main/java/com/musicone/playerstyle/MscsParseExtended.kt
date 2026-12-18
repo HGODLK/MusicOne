@@ -116,12 +116,17 @@ internal fun parseMscsExtras(stated: MscsStatedElement, type: String, scope: Msc
             MscsVerticalProgressSpec(flag("touch") != false, flag("inverted") == true) else null,
         touch = flag("touch") != false,
         clip = flag("clip") != false,
+        lyricStage = element.optJSONObject("lyricStage")?.let { readStage(it, values) },
+        textGlow = readGlows(element.optJSONArray("textGlow"), values),
         wordBinds = if (type == "lyrics") parseMscsWordBinds(element) else LyricWordBindings.None,
         lineMotion = if (type == "lyrics") parseMscsLineBinds(element) else null,
         thumb = image(style, "thumb"),
         thumbDp = styled("thumbSize") ?: 16f,
         cover = if (type == "artwork") parseMscsCover(style, values) else null,
         queue = if (type == "queueList") parseMscsQueue(element, values) else null,
+        viewport = if (type == "viewport") parseViewport(element, values) else null,
+        interaction = element.optJSONObject("gestures")?.let { parseInteraction(it, values) },
+        drawing = parseMscsDrawing(element, values),
         gestures = parseMscsGestures(element),
         drag = parseMscsDrag(element),
         entrance = style.optString("entrance", "auto"),
@@ -195,7 +200,9 @@ private fun parseMscsQueue(element: JSONObject, values: Map<String, Any>): MscsQ
     return MscsQueueSpec((number(element, "count") ?: MSCS_MAX_QUEUE_ITEMS.toFloat()).toInt().coerceIn(1, MSCS_MAX_QUEUE_ITEMS),
         element.optionalTrimmedString("start") == "current", element.optionalTrimmedString("direction") == "horizontal",
         number(item, "widthDp")?.coerceIn(16f, MSCS_MAX_SIZE_DP.toFloat()),
-        (number(item, "heightDp") ?: 64f).coerceIn(16f, MSCS_MAX_SIZE_DP.toFloat()), (number(item, "gap") ?: 0f).coerceIn(0f, 200f))
+        (number(item, "heightDp") ?: 64f).coerceIn(16f, MSCS_MAX_SIZE_DP.toFloat()), (number(item, "gap") ?: 0f).coerceIn(0f, 200f),
+        element.optBoolean("selectable") || element.optString("direction") in setOf("ring", "stack"), parseMscsColor(element.optionalValue("highlight"), values),
+        element.optString("direction", "vertical"), element.optString("start") == "all", element.optString("start") == "previous", columns = element.optInt("columns", 2).coerceIn(1, 12))
 }
 
 private fun parseMscsGestures(element: JSONObject): Map<MscsGesture, List<MscsAction>> = buildMap {
@@ -240,7 +247,8 @@ internal fun parseMscsBinds(element: JSONObject): List<MscsBindSpec> {
         val bind = raw.optJSONObject(name) ?: return@mapNotNull null
         val range = bind.optJSONArray("range") ?: return@mapNotNull null
         MscsBindSpec(MscsProperty.of(name) ?: return@mapNotNull null, bind.optString("from"),
-            range.optDouble(0).toFloat(), range.optDouble(1).toFloat())
+            range.optDouble(0).toFloat(), range.optDouble(1).toFloat(),
+            bind.optJSONArray("from")?.let { MscsExpression.parse(it) }, if (bind.has("in") && bind.optJSONArray("in")?.length() == range.length()) parseCurve(bind) else null)
     }
 }
 
@@ -249,11 +257,13 @@ internal fun mscsBoundSignals(node: Any?): Set<String> {
     val found = HashSet<String>()
     fun visit(value: Any?) {
         when (value) {
+            is String -> if (value.startsWith("@")) found.add(value)
             is JSONObject -> value.keys().forEach { key ->
                 val child = value.opt(key)
-                if (key == "bind" && child is JSONObject) child.keys().forEach { property ->
-                    child.optJSONObject(property)?.optString("from")?.takeIf { it.startsWith("@") }?.let(found::add) }
-                else visit(child)
+                if (key == "draw" && child is JSONArray && (0 until child.length()).any {
+                        child.optJSONObject(it)?.optString("kind") in setOf("wave", "spectrum") }) found.add("@audio.level")
+                if (child is String && child.startsWith("@")) found.add(child)
+                visit(child)
             }
             is JSONArray -> for (index in 0 until value.length()) visit(value.opt(index))
         }

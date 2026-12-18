@@ -28,6 +28,24 @@ class MscsStageSwitchTest {
 
     private fun epoch(layout: JSONObject, active: Set<String>) = MscsStageEpoch(layout, active)
 
+    @Test fun snapCoverKeepsFlightKeyAndSkipsMorphEvenOnPlaybackChange() = runBlocking {
+        val layout = layout(element("cover", "artwork"), element("toggle", "playPause"))
+        val base = scene(layout, setOf("playing"))
+        val docked = base.reversed().map { if (it.spec.id == "cover") it.copy(spec = it.spec.copy(x = .785f)) else it }
+        val stage = MscsTurnStage(this, null)
+        val left = androidx.compose.ui.geometry.Rect(0f, 0f, 100f, 100f)
+        val right = androidx.compose.ui.geometry.Rect(180f, 10f, 240f, 70f)
+        repeat(32) { index ->
+            val menu = index % 2 == 1
+            val active = if (menu) setOf("paused") else setOf("playing")
+            stage.sync(if (menu) docked else base, 0, MscsStageEpoch(layout, active, snapMenuArtwork = menu))
+            assertEquals("cover", stage.nodes.single { it.element.shared == PlayerSharedElement.ARTWORK }.key)
+            assertEquals("toggle", stage.nodes.single { it.element.shared == PlayerSharedElement.PLAY_PAUSE }.key)
+            val target = if (menu) right else left
+            assertEquals(target, stage.morph("cover").place(target, stage.generation) { error("不应发起封面形变") })
+        }
+    }
+
     @Test fun appearanceOnlySwitchKeepsNodesAndGeneration() = runBlocking {
         val scope = CoroutineScope(coroutineContext)
         val layout = layout(

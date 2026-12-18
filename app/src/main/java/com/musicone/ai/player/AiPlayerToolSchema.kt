@@ -20,7 +20,8 @@ internal fun aiPlayerToolSchema(): List<JSONObject> {
         JSONObject().put("type", "function").put("function", JSONObject().put("name", name).put("description", description)
             .put("parameters", JSONObject().put("type", "object").put("properties", JSONObject(properties)).put("required", JSONArray(required))))
     val operation = JSONObject().put("type", "object").put("properties", JSONObject()
-        .put("op", string("put_element新增或整个替换/update_element改部分字段/remove_element/move_element/set_layout改背景等整页字段/put_form写整张布局/copy_form/remove_form/set_manifest改名称、设置、状态等清单字段/put_asset把用户图片编号存入草稿素材/remove_asset移除草稿素材"))
+        .put("op", string("put_element新增或整个替换/update_element改部分字段/remove_element/move_element/set_layout改背景等整页字段/put_form写整张布局/copy_form/remove_form/set_manifest改名称、设置、状态等清单字段/put_asset把用户图片编号存入草稿素材/remove_asset移除草稿素材/put_luau写入进阶脚本并启用可颂"))
+        .put("source", string("put_luau的完整Luau源码，先查可颂脚本规范"))
         .put("form", JSONObject().put("description", "$FORMS；写数组可同时改几个").put("anyOf", JSONArray()
             .put(JSONObject().put("type", "string")).put(JSONObject().put("type", "array").put("items", JSONObject().put("type", "string")))))
         .put("id", string("元素id；不同分组里重名时写“分组id/元素id”")).put("element", anyObject("put_element的完整元素"))
@@ -33,7 +34,7 @@ internal fun aiPlayerToolSchema(): List<JSONObject> {
         tool("player_list", "列出可用的自定义播放页、各设备当前所选，以及已有草稿（可跨会话继续）。"),
         tool("player_read", "读草稿或现有播放器：不写form给清单和元素目录，写form给该形态布局，再写element只给一个元素。", mapOf(
             "target" to string("draftId，或player_list返回的播放器key"), "form" to string(FORMS), "element" to string("元素id")), listOf("target")),
-        tool("player_guide", "读播放器接入规范的一节。不写section返回目录；不确定字段怎么写时先查再写。", mapOf(
+        tool("player_guide", "默认使用杨枝甘露能力。复杂交互再查可颂进阶章节。读播放器接入规范的一节。不写section返回目录；不确定字段怎么写时先查再写。", mapOf(
             "section" to string("目录里的标题"), "cursor" to string("上一页nextCursor"))),
         tool("player_draft_create", "新建播放器草稿。写from则复制现有播放器，原件不变；不写则从一张基础布局开始。", mapOf(
             "from" to string("播放器key"), "name" to string("播放器名称"), "form" to string("空白草稿的第一个形态，默认phonePortrait"))),

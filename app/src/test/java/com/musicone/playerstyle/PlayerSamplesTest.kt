@@ -20,7 +20,7 @@ class PlayerSamplesTest {
 
     @Test fun addressIsEncodedAndGoesThroughProxy() {
         assertEquals("https://gh-proxy.com/https://raw.githubusercontent.com/HGODLK/MusicOne/main/" +
-            "%E6%B5%8B%E8%AF%95%E6%92%AD%E6%94%BE%E5%99%A8/%E6%92%AD%E6%94%BE%E5%99%A8/GPT%206.3%20Astra.mscs",
+            "%E6%B5%8B%E8%AF%95%E6%92%AD%E6%94%BE%E5%99%A8/%E6%92%AD%E6%94%BE%E5%99%A8/GPT%206.3%20Astra%EF%BC%88%E7%96%91%E4%BC%BCAM%EF%BC%89.mscs",
             resolveCustomFontDownloadUrl(PLAYER_SAMPLES[2].url, CustomFontDownloadChannel.GHPROXY, "https://gh-proxy.com/"))
     }
 }

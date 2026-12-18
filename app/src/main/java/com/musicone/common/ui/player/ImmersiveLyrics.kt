@@ -101,10 +101,12 @@ internal fun ImmersiveLyrics(
     }
     val lyricContent = ExperiencePreferences.options.lyricDisplayContent
     val styledTranslation = LocalLyricStyleOverride.current?.translation
-    val lines = remember(track.id, onlineLines, track.retryable, lyricContent, styledTranslation) {
-        lyricStyledLines(onlineLines, lyricContent, styledTranslation).ifEmpty { listOf(TimedLyric(0L, if (track.retryable) "歌词加载失败，点击重试" else "暂无歌词")) }
+    val stage = LocalStageInk.current?.style
+    val lines = remember(track.id, onlineLines, track.retryable, lyricContent, styledTranslation, stage) {
+        val original = lyricStyledLines(onlineLines, lyricContent, styledTranslation)
+        (if (stage == null) original else stageLyrics(original, stage).ifEmpty { original }).ifEmpty { listOf(TimedLyric(0L, if (track.retryable) "歌词加载失败，点击重试" else "暂无歌词")) }
     }
-    AutoMixLyricYieldRegistration(track.id, lines, track.timing.lineLeadMs, followPlayback, ready = true)
+    AutoMixLyricYieldRegistration(track.id, if (stage == null) lines else onlineLines, track.timing.lineLeadMs, followPlayback, ready = true)
     val tapFocus = remember(track.id, lines) { LyricTapFocus() }
     val current by remember(lines, progressMs, tapFocus, track.timing) {
         derivedStateOf { tapFocus.line ?: activeLyric(lines, lyricDisplayPosition(progressMs(), track.timing)) }
@@ -737,6 +739,7 @@ internal fun LyricListView(
             }
             ImmersiveLyricLine(
                 sourceLine = line,
+                stageCue = (lines as? StagedLyrics)?.cues?.getOrNull(index),
                 index = index,
                 currentLine = currentLine,
                 typography = typography,

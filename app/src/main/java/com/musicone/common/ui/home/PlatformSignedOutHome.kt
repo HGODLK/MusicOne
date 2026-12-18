@@ -3,6 +3,7 @@ package com.musicone
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -30,10 +31,11 @@ internal fun PlatformSignedOutScreen(
 ) {
     val listState = rememberLazyListState()
     ReportPrimaryHeaderScroll(page, listState)
+    val safeTop = if (page == MusicOnePage.HOME) playerStableStatusBarInsets().asPaddingValues().calculateTopPadding() else 0.dp
     LazyColumn(
         state = listState,
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(top = 82.dp, bottom = bottomInset + 18.dp),
+        contentPadding = PaddingValues(top = safeTop + 82.dp, bottom = bottomInset + 18.dp),
     ) {
         item {
             Column(

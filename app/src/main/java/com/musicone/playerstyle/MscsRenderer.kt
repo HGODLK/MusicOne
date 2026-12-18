@@ -94,6 +94,7 @@ internal fun rememberMscsScene(
     dark: Boolean = false,
 ): MscsScene? {
     val chosen = rememberMscsValues(styleKey, preset.pack.manifest)
+    preset.runtime.program?.settings?.let { api -> androidx.compose.runtime.SideEffect { api.refresh(chosen) } }
     val screen = LocalMscsFixedHost.current?.screenCornerDp ?: MiniPlayerSurfaceCorner.screenDp
     val settings = remember(chosen, screen) { chosen + (MSCS_SCREEN to screen) }
     val layoutJson = preset.layout(form) ?: return null
@@ -152,7 +153,8 @@ internal fun rememberMscsScene(
         MscsScene(parsed.background, elements, parsed.contentColor, layers,
             (layoutJson.optJSONArray("background")?.length() ?: 1), layoutJson, active, runtime,
             mscsBaseColor(parsed.baseColor),
-            mscsPageDrag(layoutJson), preset.images, parsed.automixColor)
+            mscsPageDrag(layoutJson), preset.images, parsed.automixColor,
+            resolveMscsFloat(layoutJson.opt("retainOnClose"), values) == 1f)
     }
 }
 
@@ -174,9 +176,19 @@ internal fun MscsRenderer(pack: MscsPackage, scene: MscsScene, context: PlayerPa
     val scope = rememberCoroutineScope()
     val stage = remember(pack, phone) { MscsTurnStage(scope, if (phone) PhonePlayerTurn(scope) else null) }
     val hidden by remember(context) { derivedStateOf { context.transition.progress <= 0f } }
-    stage.sync(scene.elements, rotation, if (scene.runtime == null) null else MscsStageEpoch(scene.layout, scene.active,
-        scene.runtime.page.travel != null), instant = hidden)
+    val menuId = scene.runtime?.navigation?.top?.id
+    val pageCover = remember(MscsIdentity(scene.elements)) { mscsPageCover(scene.elements) }
+    val interactive by remember(context) { derivedStateOf { context.transition.interactive } }
+    val elements = remember(MscsIdentity(scene.elements), menuId, pageCover != null && interactive) {
+        mscsMenuElements(scene.elements, menuId, interactive)
+    }
+    stage.sync(elements, rotation, if (scene.runtime == null) null else MscsStageEpoch(scene.layout, scene.active,
+        scene.runtime.page.travel != null, menuArtwork = pageCover == null && elements !== scene.elements,
+        snapMenuArtwork = pageCover != null && elements !== scene.elements), instant = hidden)
     val env = rememberMscsEnvironment(scene, context, playback)
+    val layout = scene.layout as? org.json.JSONObject
+    val dismissEnabled = layout.hostGesture("dismiss")
+    if (env != null) MscsInteractionHost(env, layout, scene.retainOnClose)
     val plain = remember(pack) { MscsDragRouter() }
     val router = env?.router ?: plain
     if (env != null) MscsPageBehavior(env, overlayOpen, scene)
@@ -192,7 +204,7 @@ internal fun MscsRenderer(pack: MscsPackage, scene: MscsScene, context: PlayerPa
     CompositionLocalProvider(LocalMscsAutoMixColor provides scene.automixColor) {
     Box(Modifier.fillMaxSize().then(if (env == null) Modifier else Modifier.mscsIdleTouches(env))
         // 整页手势在外层先判断，接管后下拉收起自然让开。
-        .then(if (env == null) Modifier else Modifier.mscsRoute(env)).mscsDismissDrag(context, router, resets = env == null)) {
+        .then(if (env == null) Modifier else Modifier.mscsRoute(env)).then(if (dismissEnabled) Modifier.mscsDismissDrag(context, router, resets = env == null) else Modifier)) {
         // 底板与各层背景先合成为最终画面，再一次淡入；分别淡入会先露出底板颜色，看着先暗后亮。
         val base = rememberMscsColor(scene.baseColor)
         Box(Modifier.fillMaxSize().graphicsLayer { alpha = playerSurfaceReveal(context.transition.progress) }
@@ -211,7 +223,7 @@ internal fun MscsRenderer(pack: MscsPackage, scene: MscsScene, context: PlayerPa
         // 按钮不画系统水波纹，只留按下缩放。
         val canvasInput = remember(context, components, ink, env) { MscsCanvasInput(context, components, ink, env) }
         CompositionLocalProvider(LocalPhonePlayerTurn provides stage.turn, LocalHostElementMotion provides motion,
-            LocalRippleConfiguration provides null, LocalMscsRouter provides router) {
+            LocalMenuCover provides pageCover, LocalRippleConfiguration provides null, LocalMscsRouter provides router) {
             MscsElementCanvas(stage, rotation, canvasInput)
         }
     }
@@ -230,7 +242,7 @@ private fun MscsPageBehavior(env: MscsEnvironment, overlayOpen: Boolean, scene: 
     env.router.root = scene.drag
     env.router.panels = panels
     val lyricsPage = remember(scene.layout) { mscsFollowsLyrics(scene.layout) }
-    env.router.lyricsPage = lyricsPage
+    env.router.lyricsPage = lyricsPage && (scene.layout as? org.json.JSONObject).hostGesture("lyrics")
     env.router.blocked = covered
     val panel = page.topPanel(panels, lyricsPage)
     BackHandler(enabled = interactive && !covered && panel != null) { panel?.let { page.set(it, false) } }
@@ -242,10 +254,21 @@ private fun MscsPageBehavior(env: MscsEnvironment, overlayOpen: Boolean, scene: 
     }
     LaunchedEffect(covered, interactive, travel) { if (covered || !interactive) travel?.finish(0f, true) }
     page.DriveIdle(interactive && !covered && travel == null)
-    LaunchedEffect(env) {
-        snapshotFlow { env.visible }.drop(1).collect { visible -> if (!visible) page.reset() }
+    val retain = rememberUpdatedState(scene.retainOnClose)
+    val currentLayout = rememberUpdatedState(scene.layout as? org.json.JSONObject)
+    fun onClosed() {
+        env.runtime.navigation.close(retain.value)
+        if (!retain.value) {
+            env.runtime.program?.memory = ""
+            page.reset()
+            env.runtime.controls.configure(currentLayout.value)
+        }
+        else page.touched()
     }
-    DisposableEffect(env) { onDispose { if (!env.visible) page.reset() } }
+    LaunchedEffect(env) {
+        snapshotFlow { env.visible }.drop(1).collect { visible -> if (!visible) onClosed() }
+    }
+    DisposableEffect(env) { onDispose { if (!env.visible) onClosed() } }
 }
 
 /** 碰一下页面就重新计时；从闲置里唤醒的那一下要不要生效，由手指下的元素自己决定。 */
@@ -255,6 +278,7 @@ private fun Modifier.mscsIdleTouches(env: MscsEnvironment): Modifier = pointerIn
         val page = env.runtime.page
         env.router.waking = page.idling
         page.touched()
+        env.runtime.navigation.touch()
         do { val event = awaitPointerEvent(PointerEventPass.Final) } while (event.changes.any { it.pressed })
         page.touched()
     }

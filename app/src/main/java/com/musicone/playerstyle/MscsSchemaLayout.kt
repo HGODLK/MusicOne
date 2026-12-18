@@ -57,12 +57,12 @@ internal fun validateMscsLayouts(
         // 每个布局各算各的元素数量。
         val scope = mscsExtendedScope(manifest, settings, assets)
         mscsGuard { when {
-            value is JSONObject -> validateMscsLayout(value, "布局 $form", settings, assets, scope)
+            value is JSONObject -> validateMscsLayout(expandMscsLayout(manifest, value, form), "布局 $form", settings, assets, scope)
             value is String -> {
                 val path = validateMscsLayoutPath(value)
                 val bytes = assets[path] ?: throw IllegalArgumentException("布局文件不存在：$path")
                 val parsed = parseMscsJsonObject(bytes, "布局文件 $path")
-                validateMscsLayout(parsed, "布局文件 $path", settings, assets, scope)
+                validateMscsLayout(expandMscsLayout(manifest, parsed, form), "布局文件 $path", settings, assets, scope)
             }
             else -> throw IllegalArgumentException("布局 $form 必须是对象或包内 layouts/xxx.json 路径")
         } }
@@ -78,6 +78,7 @@ internal fun validateMscsLayout(
     assets: Map<String, ByteArray>,
     scope: MscsExtendedScope,
 ) {
+    if (scope.defaultOnly) requireDefaultLayout(layout, label)
     val backgrounds = mscsGuard(emptyList()) {
         if (hasMscsValue(layout, "background")) mscsBackgroundLayers(layout, label) else emptyList() }
     backgrounds.forEachIndexed { index, background ->
@@ -87,6 +88,15 @@ internal fun validateMscsLayout(
     if (hasMscsValue(layout, "contentColor")) validateMscsColorField(layout, "contentColor", label, settings)
     if (hasMscsValue(layout, "baseColor")) validateMscsColorField(layout, "baseColor", label, settings)
     validateMscsFlag(layout, "automixColor", label, settings)
+    validateMscsFlag(layout, "retainOnClose", label, settings)
+    layout.optJSONObject("systemBars")?.let { bars ->
+        for (bar in listOf("status", "navigation")) {
+            require(!bars.has(bar) || bars.optString(bar) in setOf("light", "dark", "auto", "inherit")) {
+                "$label.systemBars.$bar 图标明暗设置无效"
+            }
+        }
+    }
+    validateMscsControls(layout)
     validateMscsDrag(layout, label, scope)
     require(hasMscsValue(layout, "elements")) { "$label 缺少 elements" }
     val elements = layout.get("elements")
@@ -94,6 +104,9 @@ internal fun validateMscsLayout(
     // 要求非空：空布局会让自定义播放页只剩背景，用户无法操作，等同于手势锁死。
     require(elements.length() in 1..MSCS_MAX_ELEMENT_COUNT) {
         "$label.elements 数量必须在 1..$MSCS_MAX_ELEMENT_COUNT"
+    }
+    require((0 until elements.length()).count { elements.optJSONObject(it)?.optString("type") == "viewport" } <= 1) {
+        "$label 只能有一个菜单视口"
     }
     val ids = HashSet<String>()
     var blurLayers = backgrounds.count { it.usesBlurLayer() }

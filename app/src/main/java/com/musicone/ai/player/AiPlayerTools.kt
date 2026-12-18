@@ -136,6 +136,14 @@ internal class AiPlayerTools(context: Context, private val conversation: () -> S
         val assetRemovals = ArrayList<String>()
         operations.forEachIndexed { index, operation ->
             when (operation.optString("op")) {
+                "put_luau" -> {
+                    val code = operation.getString("source").encodeToByteArray()
+                    require(code.size in 1..com.musicone.playerstyle.SCRIPT_LIMIT && code.none { it == 0.toByte() })
+                    assetWrites += "scripts/main.luau" to code
+                    val runtime = JSONObject().put("language", "luau").put("apiVersion", 1).put("entry", "scripts/main.luau")
+                    manifestOps += JSONObject().put("op", "set_manifest").put("changes",
+                        JSONObject().put("capability", "croissant").put("runtime", runtime))
+                }
                 "put_asset" -> {
                     val path = operation.optString("path").trim()
                     val imageId = operation.optString("imageId").trim()
@@ -154,6 +162,8 @@ internal class AiPlayerTools(context: Context, private val conversation: () -> S
             }
         }
         val nextManifest = if (manifestOps.isEmpty()) JSONObject(draft.manifest.toString()) else editDraft(draft.manifest, manifestOps)
+        if (nextManifest.optString("capability") == "croissant")
+            nextManifest.put("schemaVersion", com.musicone.playerstyle.MSCS_SCHEMA_VERSION)
         var current = draft
         for ((path, bytes) in assetWrites) {
             val nextAssets = workspace.putAsset(current, path, bytes)

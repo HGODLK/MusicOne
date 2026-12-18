@@ -59,7 +59,8 @@ internal fun RecommendationScreen(
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val wide = usesTabletLandscape(maxWidth, maxHeight)
         val tablet = maxWidth >= 600.dp
-        val collectionTopInset = playlistCollectionTopInset(tablet, showCollection)
+        val collectionTopInset = playlistCollectionTopInset(tablet, showCollection) +
+            if (tablet) playerStableStatusBarInsets().asPaddingValues().calculateTopPadding() else 0.dp
         val density = LocalDensity.current
         val coverHeight = if (usePageBackground) 112.dp else maxWidth
         val coverModifier = Modifier.fillMaxWidth().then(
@@ -77,6 +78,12 @@ internal fun RecommendationScreen(
             }
             val informationScroll = rememberLazyListState()
             val tracksScroll = rememberLazyListState()
+            LaunchedEffect(toolbarState, informationScroll, wide, tablet, usePageBackground) {
+                snapshotFlow {
+                    !usePageBackground && (tablet || wide || informationScroll.firstVisibleItemIndex > 0 ||
+                        informationScroll.layoutInfo.visibleItemsInfo.firstOrNull()?.let { -it.offset > it.size * .75f } == true)
+                }.collect { toolbarState.pastCover = it }
+            }
             ObservePlaylistPagination(if (wide) tracksScroll else informationScroll,
                 enabled = contentMounted && LocalEntityActive.current && (motion == null || motion.phase == MotionPhase.SHOWN),
                 complete = search.query.isNotBlank() || sort != PlaylistSort.ADDED_DESC)

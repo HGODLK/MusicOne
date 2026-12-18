@@ -180,6 +180,7 @@ private fun SourcePublicPageScene(request: SourcePageRequest, player: MusicPlayb
             Box(Modifier.fillMaxSize().onGloballyPositioned { bounds = it.boundsInRoot() }.drawWithContent {
                 backdrop.record { this@drawWithContent.drawContent() }; drawLayer(backdrop)
             }) {
+                Box(Modifier.fillMaxSize().playerStableStatusBarsPadding()) {
                 when (request) {
                     is SourcePageRequest.Home -> PlatformHomeScreen(source, playback.copy(page = MusicOnePage.HOME),
                         catalogState, player, platformState.homeSessionRevision, platformState.sessionStatus, inset,
@@ -208,6 +209,7 @@ private fun SourcePublicPageScene(request: SourcePageRequest, player: MusicPlayb
                 }
                 MainSourceSearchResults(searchState, search, searchMotion, playback, detailInset, player::playTrackNext,
                     playlists::open, playlists.motion.mounted || entities.pages.isNotEmpty())
+                }
                 RecommendationDestination(playlists, playback, player, detailInset, catalogState.loadingPlaylistId,
                     catalogState.actionMessage, libraryState, platformState.account?.userId, library::toggleCollected,
                     { playlist, changed -> library.refreshAfterPlaylistReturn(playlist.id, changed) }, toolbar, tools,
@@ -223,14 +225,15 @@ private fun SourcePublicPageScene(request: SourcePageRequest, player: MusicPlayb
             if (!rootPage && isSourceRootPageRequest(request) && entities.pages.isEmpty()) {
                 if (!playlists.motion.mounted && !searchState.opened && settings.destination == SettingsDestination.CLOSED) {
                     IconButton(onClick = latestClose,
-                        modifier = Modifier.align(Alignment.TopStart).padding(start = 8.dp, top = 10.dp)) {
+                        modifier = Modifier.align(Alignment.TopStart).playerStableStatusBarsPadding().padding(start = 8.dp, top = 10.dp)) {
                         Icon(Icons.AutoMirrored.Rounded.ArrowBack, "返回音源页面")
                     }
                 }
             }
             MainSourceSearchMenu(searchState, search, searchMotion, backdrop, bounds,
                 playlists.motion.mounted || entities.pages.isNotEmpty())
-            PlaylistToolbarOverlay(toolbar, playlists.motion, backdrop, bounds, Modifier.align(Alignment.TopCenter))
+            AlbumToolbarOverlay(entities, backdrop, bounds, Modifier.align(Alignment.TopCenter))
+            if (entities.pages.isEmpty()) PlaylistToolbarOverlay(toolbar, playlists.motion, backdrop, bounds, Modifier.playerStableStatusBarsPadding().align(Alignment.TopCenter))
             UnifiedPlaylistFloatingTools(tools, playlists.motion, entities, backdrop, bounds, detailInset,
                 Modifier.align(Alignment.BottomEnd))
             sourceBackdrop.dialogContent()

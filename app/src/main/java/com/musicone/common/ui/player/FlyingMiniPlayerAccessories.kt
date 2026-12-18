@@ -74,7 +74,6 @@ private fun FlyingMiniPlayerAccessory(
     )
     Box(
         Modifier
-            .offset { IntOffset(localBounds.left.roundToInt(), localBounds.top.roundToInt()) }
             .size(with(density) { localBounds.width.toDp() }, with(density) { localBounds.height.toDp() })
             .graphicsLayer {
                 val source = playerSourceAnchor(motion, key)
@@ -83,15 +82,16 @@ private fun FlyingMiniPlayerAccessory(
                     if (flight != null && (rotation != 0 || flight.handoffActive)) {
                         val pose = phonePlayerFlightSource(motion, flight, rotation, key, source.bounds)
                         transformOrigin = androidx.compose.ui.graphics.TransformOrigin.Center
-                        translationX = pose.bounds.center.x - bounds.bounds.center.x
-                        translationY = pose.bounds.center.y - bounds.bounds.center.y
+                        // 直接以宿主原点为基准使用浮点平移，消除原 IntOffset 底座取整带来的半像素误差。
+                        translationX = pose.bounds.center.x - motion.hostBounds.left - localBounds.width / 2f
+                        translationY = pose.bounds.center.y - motion.hostBounds.top - localBounds.height / 2f
                         scaleX = pose.bounds.width / bounds.bounds.width
                         scaleY = pose.bounds.height / bounds.bounds.height
                         rotationZ = pose.rotation
                     } else {
                     transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 0f)
-                    translationX = source.bounds.left - bounds.bounds.left
-                    translationY = source.bounds.top - bounds.bounds.top
+                    translationX = source.bounds.left - motion.hostBounds.left
+                    translationY = source.bounds.top - motion.hostBounds.top
                     scaleX = source.bounds.width / bounds.bounds.width
                     scaleY = source.bounds.height / bounds.bounds.height
                     }

@@ -155,7 +155,8 @@ internal class MscsMotionTrack(val spec: MscsMotionSpec) {
 /** 动画与实时数据合起来的取值；在图层阶段读取，不触发重组。 */
 @Stable
 internal class MscsMotionValues(private val tracks: List<MscsMotionTrack>, private val specs: List<MscsMotionSpec>,
-    private val binds: List<MscsBindSpec>, private val signals: MscsSignals, private val env: MscsEnvironment? = null) {
+    private val binds: List<MscsBindSpec>, private val signals: MscsSignals, private val env: MscsEnvironment? = null,
+    private val itemSignal: ((String) -> Float?)? = null) {
     val empty = specs.isEmpty() && binds.isEmpty()
 
     /** 一直在转的唱片此刻转到的角度；换歌时交给离开的那张慢慢转正。 */
@@ -174,11 +175,12 @@ internal class MscsMotionValues(private val tracks: List<MscsMotionTrack>, priva
         fun add(value: Float) { result = if (multiply) result * value else result + value }
         specs.forEachIndexed { index, spec -> if (spec.property == property) add(tracks[index].value) }
         binds.forEach { if (it.property == property) {
-            val value = if (it.source.startsWith("@state.") && env != null) {
-                val name = it.source.substringAfter("@state.")
+            fun signal(source: String): Float = if (source.startsWith("@state.") && env != null) {
+                val name = source.substringAfter("@state.")
                 env.runtime.page.travel?.takeIf { t -> t.spec.state == name }?.progress ?: if (name in env.active) 1f else 0f
-            } else signals.value(it.source)
-            add(it.from + (it.to - it.from) * value)
+            } else itemSignal?.invoke(source) ?: env?.runtime?.navigation?.signal(source) ?: env?.runtime?.controls?.read(source) ?: signals.value(source)
+            val value = it.expression?.number(::signal) ?: signal(it.source)
+            add(it.curve?.at(value) ?: (it.from + (it.to - it.from) * value))
         } }
         return result
     }
@@ -189,7 +191,8 @@ internal fun rememberMscsMotion(extras: MscsElementExtras, env: MscsEnvironment,
     val tracks = extras.motions.mapIndexed { index, spec ->
         androidx.compose.runtime.key(index, spec) { rememberMscsTrack(spec, env, taps) }
     }
-    return remember(extras.motions, extras.binds, env, tracks) { MscsMotionValues(tracks, extras.motions, extras.binds, env.signals, env) }
+    val itemSignal = LocalMscsItemSignals.current
+    return remember(extras.motions, extras.binds, env, tracks, itemSignal) { MscsMotionValues(tracks, extras.motions, extras.binds, env.signals, env, itemSignal) }
 }
 
 @Composable

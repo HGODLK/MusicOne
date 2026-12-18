@@ -22,7 +22,12 @@ internal const val AUDIO_LEVEL_BANDS = 32
 
 /** 每帧结果的排列：整体、低频、中频、高频，后面是各频段。 */
 internal object AudioLevelIndex { const val LEVEL = 0; const val BASS = 1; const val MID = 2; const val TREBLE = 3; const val BANDS = 4 }
-internal const val AUDIO_LEVEL_VALUES = AudioLevelIndex.BANDS + AUDIO_LEVEL_BANDS
+internal const val AUDIO_LEFT = AudioLevelIndex.BANDS + AUDIO_LEVEL_BANDS
+internal const val AUDIO_RIGHT = AUDIO_LEFT + 1
+internal const val AUDIO_PEAK = AUDIO_RIGHT + 1
+internal const val AUDIO_BEAT = AUDIO_PEAK + 1
+internal const val AUDIO_WAVE = AUDIO_BEAT + 1
+internal const val AUDIO_LEVEL_VALUES = AUDIO_WAVE + 64
 
 /**
  * 正在播放的声音强弱，供播放页律动读取。数据来自播放链路上的 PCM 副本，按输出位置对齐，不需要录音权限。
@@ -147,6 +152,10 @@ internal class AudioLevelsAnalyzer(private val publish: (Long, FloatArray) -> Un
     private val peaks = FloatArray(AUDIO_LEVEL_VALUES)
     private var merge = 1
     private var rate = 48_000f
+    private var leftEnergy = 0.0
+    private var rightEnergy = 0.0
+    private var peak = 0f
+    private var bassMean = 0f
     private var pending = 0f
     private var merged = 0
     private var filled = 0
@@ -157,12 +166,17 @@ internal class AudioLevelsAnalyzer(private val publish: (Long, FloatArray) -> Un
         reset()
     }
 
-    fun reset() { pending = 0f; merged = 0; filled = 0; history.fill(0f); peaks.fill(0f) }
+    fun reset() { leftEnergy = 0.0; rightEnergy = 0.0; peak = 0f; bassMean = 0f; pending = 0f; merged = 0; filled = 0; history.fill(0f); peaks.fill(0f) }
 
     fun accept(samples: DoubleArray, frames: Int, channels: Int, timeUs: Long) {
         for (frame in 0 until frames) {
             var sum = 0.0
             for (channel in 0 until channels) sum += samples[frame * channels + channel]
+            val left = samples[frame * channels]
+            val right = if (channels > 1) samples[frame * channels + 1] else left
+            leftEnergy += left * left
+            rightEnergy += right * right
+            peak = max(peak, max(kotlin.math.abs(left), kotlin.math.abs(right)).toFloat())
             pending += (sum / channels).toFloat()
             if (++merged < merge) continue
             history[SIZE - HOP + filled] = pending / merge
@@ -193,6 +207,17 @@ internal class AudioLevelsAnalyzer(private val publish: (Long, FloatArray) -> Un
         store(AudioLevelIndex.BASS, range(30f, 160f), .06f, quiet)
         store(AudioLevelIndex.MID, range(160f, 2_500f), .03f, quiet)
         store(AudioLevelIndex.TREBLE, range(2_500f, 14_000f), .012f, quiet)
+        values[AUDIO_LEFT] = sqrt(leftEnergy / (HOP * merge)).toFloat().coerceIn(0f, 1f)
+        values[AUDIO_RIGHT] = sqrt(rightEnergy / (HOP * merge)).toFloat().coerceIn(0f, 1f)
+        values[AUDIO_PEAK] = peak.coerceIn(0f, 1f)
+        leftEnergy = 0.0
+        rightEnergy = 0.0
+        peak = 0f
+        // 短时低频相对滑动均值的突增，供节拍闪光使用。
+        val bass = values[AudioLevelIndex.BASS]
+        values[AUDIO_BEAT] = ((bass - bassMean) * 2f).coerceIn(0f, 1f)
+        bassMean += (bass - bassMean) * .08f
+        for (i in 0 until 64) values[AUDIO_WAVE + i] = history[i * SIZE / 64].coerceIn(-1f, 1f)
         for (band in 0 until AUDIO_LEVEL_BANDS)
             store(AudioLevelIndex.BANDS + band, range(audioBandEdge(band), audioBandEdge(band + 1)), .02f * .9f.pow(band / 2f), quiet)
     }

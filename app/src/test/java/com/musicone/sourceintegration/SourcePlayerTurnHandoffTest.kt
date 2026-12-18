@@ -112,6 +112,35 @@ class SourcePlayerTurnHandoffTest {
         assertFalse(sourcePlayerAcceptsInput(interactive = true, expanded = true, failed = true))
     }
 
+    @Test fun nonSquareArtworkSlotCropsToLiveScreenAspectWhenLandingOnSquareBar() {
+        // 宽幅与竖幅自定义封面槽位落地到 48x48 迷你条时，实时屏幕宽高比均收敛为 1:1，裁切区域与迷你条完全一致。
+        val barSide = 48f
+        for (slot in listOf(Size(972f, 500f), Size(500f, 972f), Size(972f, 1005.6f))) {
+            val landingStretch = Offset(barSide / slot.width, barSide / slot.height)
+            val aspect = requireNotNull(hostFlightAspectRatio(slot, landingStretch))
+            assertEquals(1f, aspect, 1e-4f)
+            val (squareOffset, squareSize) = com.musicone.coverBitmapSourceRect(1000, 1000, aspect)
+            assertEquals(0, squareOffset.x)
+            assertEquals(0, squareOffset.y)
+            assertEquals(1000, squareSize.width)
+            assertEquals(1000, squareSize.height)
+            // 非正方形原图（16:9）落地到正方形迷你条时，也严格居中裁为正方形。
+            val (wideOffset, wideSize) = com.musicone.coverBitmapSourceRect(1600, 900, aspect)
+            assertEquals(350, wideOffset.x)
+            assertEquals(0, wideOffset.y)
+            assertEquals(900, wideSize.width)
+            assertEquals(900, wideSize.height)
+        }
+    }
+
+    @Test fun faceTransformSettlesSmoothlyBeforeLandingTail() {
+        assertEquals(0f, com.musicone.playerstyle.mscsFaceTransformAmount(0f), 1e-5f)
+        assertEquals(0f, com.musicone.playerstyle.mscsFaceTransformAmount(.12f), 1e-5f)
+        val mid = com.musicone.playerstyle.mscsFaceTransformAmount(.56f)
+        assertEquals(.5f, mid, 1e-4f)
+        assertEquals(1f, com.musicone.playerstyle.mscsFaceTransformAmount(1f), 1e-5f)
+    }
+
     private fun corners(pose: PhoneTurnPose): List<Offset> {
         val start = pose.pivot - Offset(pose.size.width * pose.pivotFraction.x, pose.size.height * pose.pivotFraction.y)
         return listOf(start, start + Offset(pose.size.width, 0f), start + Offset(pose.size.width, pose.size.height),

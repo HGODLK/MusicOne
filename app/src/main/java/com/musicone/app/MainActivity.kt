@@ -40,6 +40,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         if (android.os.Build.VERSION.SDK_INT >= 29) {
             // 三键导航透出应用背景；此开关不改变手势导航的透明效果。
+            window.isStatusBarContrastEnforced = false
             window.isNavigationBarContrastEnforced = false
         }
         WindowCompat.getInsetsController(window, window.decorView).apply {

@@ -6,10 +6,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.graphics.rememberGraphicsLayer
-import androidx.compose.ui.layout.boundsInRoot
-import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.*
 import kotlinx.coroutines.*
@@ -43,11 +39,9 @@ internal fun EntityAlbumScreen(initial: MusicPlaylist, state: MusicOneUiState, b
     }
     val sort = rememberPlaylistSortSelection(initialAlbum, initialAlbum.sourceAccountId, created)
     val displayed = remember(album, sort.value) { album.copy(tracks = sortedPlaylistTracks(album.tracks, sort.value)) }
-    val toolbar = rememberPlaylistToolbarOverlayState()
+    val toolbar = LocalEntityFrame.current?.albumToolbar ?: rememberPlaylistToolbarOverlayState()
     val localTools = rememberPlaylistFloatingToolsOverlayState()
     val tools = LocalEntityFrame.current?.floatingTools ?: localTools
-    val backdrop = rememberGraphicsLayer()
-    var bounds by remember { mutableStateOf(Rect.Zero) }
     val favorites = LocalMusicFavorites.current
     // 专辑页收藏按钮与歌单页共用：音源需同时支持收藏歌单，并声明收藏专辑分区。
     val collectionControls = LocalAlbumCollectionControls.current
@@ -70,26 +64,14 @@ internal fun EntityAlbumScreen(initial: MusicPlaylist, state: MusicOneUiState, b
                 else -> toolbar.back()
             }
         } }
-        Box(Modifier.fillMaxSize().onGloballyPositioned { bounds = it.boundsInRoot() }) {
-            Box(Modifier.fillMaxSize().playerQualityBackdropSnapshot(backdrop, LocalMainSourcePlaylistSongMenu.current?.expanded == true)) {
-                CompositionLocalProvider(LocalPlaylistContentEntrance provides { activation?.entrance?.value ?: 1f }) {
+        Box(Modifier.fillMaxSize()) {
+            CompositionLocalProvider(LocalPlaylistContentEntrance provides { activation?.entrance?.value ?: 1f }) {
                 RecommendationScreen(displayed, state, bottomInset, loading, error, saved, updating,
                     collectionControls?.library?.collectionMessage, collectable,
                     sort.value, sort.select, onBack, { collectionControls?.toggle(album) }, { onPlay(displayed.tracks, null) },
                     { onShuffle(album) }, { onPlay(displayed.tracks, it) }, favorites.toggle, toolbar, tools,
                     contentMounted = activation?.mounted != false, dataEntrance = { tracksEntrance.value })
-                }
             }
-            PlaylistToolbar(
-                layer = backdrop,
-                bounds = bounds,
-                onBack = toolbar::back,
-                showCollection = toolbar.showCollection,
-                saved = toolbar.saved,
-                updating = toolbar.updating,
-                onToggleSaved = toolbar::toggleSaved,
-                modifier = Modifier.playerStableStatusBarsPadding().align(Alignment.TopCenter),
-            )
             if (error != null) TextButton(onClick = { attempt++ }, Modifier.align(Alignment.Center)) { Text("重新加载专辑") }
         }
     }

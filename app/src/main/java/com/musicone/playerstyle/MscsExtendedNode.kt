@@ -2,6 +2,10 @@ package com.musicone.playerstyle
 import com.musicone.playerpage.*
 
 import com.musicone.motionLerp
+import com.musicone.stageGlow
+import com.musicone.LocalStageInk
+import com.musicone.StageInk
+import com.musicone.StageStyle
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.sizeIn
@@ -144,12 +148,17 @@ internal fun MscsExtendedNode(node: MscsStageNode, stage: MscsTurnStage, ink: Co
         if (flies) ({ context.transition.progress.coerceIn(0f, 1f) }) else ({ 1f }) }
     val selfClip = artwork || flies && (extras.moving || extras.shadow != null)
     val side = (spec.style.align ?: HostElementAlign.LEFT).fraction
+    val stageInk = if (lyrics && (extras.lyricStage != null || extras.textGlow.isNotEmpty()))
+        remember(extras.lyricStage, extras.textGlow, env.signals) {
+            StageInk(extras.lyricStage ?: StageStyle(), extras.textGlow, env.signals::value)
+        } else null
     val menu = LocalMainSourcePlaylistSongMenu.current.takeIf { MscsGesture.LONG_PRESS !in extras.gestures }
     CompositionLocalProvider(
         LocalContentColor provides (if (lyrics || only != null || spec.type in MSCS_INKLESS) ink else requireNotNull(animatedMscsColor(ink))),
         LocalHostElementStyle provides style,
         LocalHostElementTurnKey provides (if (nested) null else node.turnKey),
         LocalHostElementSelfClip provides selfClip,
+        LocalStageInk provides stageInk,
         LocalMscsEnvironment provides env,
         LocalMainSourcePlaylistSongMenu provides menu,
     ) {
@@ -223,7 +232,7 @@ internal fun MscsExtendedNode(node: MscsStageNode, stage: MscsTurnStage, ink: Co
         val band = if (ring == null) Modifier else Modifier.graphicsLayer { shape = MscsRingTouchShape(density); clip = true }
         val touched = Modifier.mscsTouchZone(spec.type, env.router).mscsIdleGate(env, mscsWakesOnly(spec.type, spec.opacity, extras.activeStates))
         val stillTouch = ring?.touch == false || verticalBar?.touch == false || spec.type == "volume" && !extras.touch
-        val gated = if (stillTouch) Modifier else band.then(touched).then(if (spec.type in MSCS_INTERACTIVE || extras.gestures.isNotEmpty() || extras.drag != null || extras.cover?.swipe == true)
+        val gated = if (stillTouch) Modifier else band.then(touched).then(mscsContinuous(extras.interaction.takeIf { live }, env)).then(if (extras.interaction != null || spec.type in MSCS_INTERACTIVE || extras.gestures.isNotEmpty() || extras.drag != null || extras.cover?.swipe == true)
             Modifier.hostInputGate(live) else Modifier)
         val shared = element.shared
         if (shared != null && node.departure == null && !nested)
@@ -317,13 +326,18 @@ private fun Modifier.mscsPreviewTint(color: State<Color?>?): Modifier =
 @Composable
 private fun MscsElementContent(type: String, spec: MscsElementSpec, extras: MscsElementExtras, env: MscsEnvironment,
     components: PlayerPageComponents, ink: Color, stage: MscsTurnStage, modifier: Modifier) {
-    val filled = modifier.then(mscsElementContentModifier(spec))
+    val filled = modifier.then(mscsElementContentModifier(spec)).let {
+        if (type in MSCS_TEXT_TYPES && extras.textGlow.isNotEmpty()) it.stageGlow(extras.textGlow, env.signals::value)
+        else it
+    }
     when {
         type == "image" -> MscsImage(extras.asset, extras.fit, extras.tint, env, filled)
+        type == "shape" && extras.drawing.isNotEmpty() -> MscsDrawing(extras.drawing, env, filled)
         type == "shape" -> MscsShape(extras, filled)
         type == "text" -> MscsText(extras, env, filled)
         type == "group" -> CompositionLocalProvider(LocalPhonePlayerTurn provides null) {
             MscsGroup(extras.children, ink, env, components, stage.epochNow, filled, clipContent = extras.clip) }
+        type == "viewport" && extras.viewport != null -> MscsViewport(extras.viewport, env, filled)
         type == "queueList" && extras.queue != null -> MscsQueueList(extras.queue, extras.children, ink, env, components, filled)
         type == "clock" -> MscsClock(filled)
         type == "progress" && extras.ring != null -> MscsRingProgress(extras.ring, env, filled)

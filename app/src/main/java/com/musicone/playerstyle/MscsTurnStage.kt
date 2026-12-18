@@ -132,7 +132,8 @@ internal class MscsHandSize(
 }
 
 /** 判断一次布局变化是不是同一份布局内的状态切换。 */
-internal data class MscsStageEpoch(val layout: Any?, val active: Set<String>, val preview: Boolean = false)
+internal data class MscsStageEpoch(val layout: Any?, val active: Set<String>, val preview: Boolean = false,
+    val menuArtwork: Boolean = false, val snapMenuArtwork: Boolean = false)
 
 /** 离场元素插回原来的上下层位置，淡出时不会突然钻到别的元素底下。 */
 internal fun mscsLayeredNodes(previous: List<MscsStageNode>, arriving: List<MscsStageNode>,
@@ -287,9 +288,16 @@ internal class MscsTurnStage(private val scope: CoroutineScope, val turn: PhoneP
         val before = epoch
         epoch = nextEpoch
         if (!first && next === elements && nextRotation == rotation) return
+        // 开合交接与其他状态变化恰好同帧时，也不能从另一页的旧封面框发起弹簧。
+        if (before?.snapMenuArtwork != nextEpoch?.snapMenuArtwork &&
+            (before?.snapMenuArtwork == true || nextEpoch?.snapMenuArtwork == true)) {
+            nodes.firstOrNull { it.element.spec.type == "artwork" && it.element.shared != null }
+                ?.let { morphs[it.key]?.settle() }
+        }
         val turning = !first && turn != null && nextRotation != rotation
         val switching = !first && !turning && nextEpoch != null && before != null &&
-            !before.preview && !nextEpoch.preview && before.layout == nextEpoch.layout && before.active != nextEpoch.active
+            !before.preview && !nextEpoch.preview && before.layout == nextEpoch.layout &&
+            (before.active != nextEpoch.active || before.menuArtwork != nextEpoch.menuArtwork)
         // 仅在“进入拖动预览”且伴随其他状态变化（如 idle 退出）或已有动画残差时开启接管，绝不递增 generation 干扰普通手势。
         val enteringPreview = !first && !turning && nextEpoch != null && before != null &&
             before.layout == nextEpoch.layout && !before.preview && nextEpoch.preview

@@ -2,7 +2,7 @@ package com.musicone
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
-import androidx.compose.foundation.Image
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
@@ -18,22 +18,23 @@ import androidx.compose.material3.Surface
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
 import kotlinx.coroutines.launch
-import kotlin.math.roundToInt
 
 /**
  * 全屏查看大图浮层：从点击缩略图的实际位置平滑展开到全屏居中，关闭时动画缩回原位；
@@ -156,29 +157,27 @@ internal fun AiImageLightbox(request: AiImagePreviewRequest?, onDismiss: () -> U
                     bottom = endRect.center.y + h / 2f,
                 )
             }
-            val currentCorner = lerp(active.cornerRadiusDp, 0f, fraction).coerceAtLeast(0f).dp
-            val widthDp = with(density) { currentRect.width.coerceAtLeast(1f).toDp() }
-            val heightDp = with(density) { currentRect.height.coerceAtLeast(1f).toDp() }
+            val currentCornerPx = with(density) { lerp(active.cornerRadiusDp, 0f, fraction).coerceAtLeast(0f).dp.toPx() }
             // 收起时若用户放大过，跟随收起进度平滑回正缩放和平移，避免收回到缩略图时位置错偏。
             val effectiveScale = lerp(1f, scale, fraction)
             val effectiveOffsetX = lerp(0f, offset.x, fraction)
             val effectiveOffsetY = lerp(0f, offset.y, fraction)
-            Image(
-                bitmap = displayBitmap,
-                contentDescription = "查看原图",
-                contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .offset { IntOffset(currentRect.left.roundToInt(), currentRect.top.roundToInt()) }
-                    .size(widthDp, heightDp)
-                    .graphicsLayer {
-                        scaleX = effectiveScale
-                        scaleY = effectiveScale
-                        translationX = effectiveOffsetX
-                        translationY = effectiveOffsetY
-                        alpha = if (localSource != null) 1f else fraction
+            val clipPath = remember { Path() }
+            val imageAlpha = if (localSource != null) 1f else fraction
+            // 改用全屏 Canvas 浮点裁剪与绘制，消除每帧重测布局与 IntOffset 取整造成的末段 1px 阶梯跳动。
+            Canvas(Modifier.fillMaxSize()) {
+                if (imageAlpha <= 0f || currentRect.width <= 0f || currentRect.height <= 0f) return@Canvas
+                clipPath.reset()
+                clipPath.addRoundRect(RoundRect(currentRect, CornerRadius(currentCornerPx)))
+                withTransform({
+                    translate(effectiveOffsetX, effectiveOffsetY)
+                    if (effectiveScale != 1f) scale(effectiveScale, effectiveScale, currentRect.center)
+                }) {
+                    clipPath(clipPath) {
+                        drawCoverBitmap(displayBitmap, currentRect, alpha = imageAlpha)
                     }
-                    .clip(RoundedCornerShape(currentCorner)),
-            )
+                }
+            }
         } else if (displayBitmap == null) {
             Icon(
                 Icons.Rounded.BrokenImage,

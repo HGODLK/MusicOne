@@ -47,7 +47,7 @@ internal fun blankPlayerManifest(id: String, name: String, form: String): JSONOb
         element("progress", .72, .6, "width" to .46, "heightDp" to 24),
         element("controls", .72, .8, "width" to .4, "heightDp" to 64),
     )
-    return JSONObject().put("format", MSCS_FORMAT).put("schemaVersion", MSCS_SCHEMA_VERSION).put("id", id).put("name", name)
+    return JSONObject().put("format", MSCS_FORMAT).put("schemaVersion", MSCS_SCHEMA_VERSION).put("capability", "default").put("id", id).put("name", name)
         .put("version", "1.0").put("layouts", JSONObject().put(form, JSONObject().put("contentColor", "@cover.onDark")
             .put("background", JSONObject().put("type", "solid").put("color", "@cover.dark")).put("elements", JSONArray(elements))))
 }

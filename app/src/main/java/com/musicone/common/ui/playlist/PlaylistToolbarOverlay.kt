@@ -1,6 +1,7 @@
 package com.musicone
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -13,6 +14,7 @@ import androidx.compose.ui.graphics.layer.GraphicsLayer
 /** 将歌单工具栏状态桥接到根叠加层，避免按钮被录入自己的模糊采样源。 */
 @Stable
 internal class PlaylistToolbarOverlayState {
+    var pastCover by mutableStateOf(false)
     var playlistId by mutableStateOf<String?>(null)
         private set
     var showCollection by mutableStateOf(false)
@@ -44,6 +46,7 @@ internal class PlaylistToolbarOverlayState {
     fun clear(playlistId: String) {
         if (this.playlistId != playlistId) return
         this.playlistId = null
+        pastCover = false
         backAction = {}
         toggleSavedAction = {}
     }
@@ -76,4 +79,16 @@ internal fun PlaylistToolbarOverlay(
         onToggleSaved = state::toggleSaved,
         modifier = modifier,
     )
+}
+
+/** 放在实体页面裁剪和录制范围之外，转场时使用下层页面，展开后使用专辑本身。 */
+@Composable
+internal fun AlbumToolbarOverlay(entities: EntityNavigation, layer: GraphicsLayer, bounds: Rect, modifier: Modifier) {
+    val frame = entities.pages.lastOrNull() ?: return
+    if (frame.target !is EntityTarget.Album) return
+    val source = entities.currentPageBackdrop(layer, bounds)
+    CompositionLocalProvider(LocalPlaylistMotion provides frame.motion) {
+        PlaylistToolbarOverlay(frame.albumToolbar, frame.motion, source.layer, source.bounds,
+            modifier.playerStableStatusBarsPadding())
+    }
 }

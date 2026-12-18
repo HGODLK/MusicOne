@@ -36,8 +36,9 @@ class PlayerGuideTest {
 
     @Test
     fun guideFullExampleImports() {
-        val json = guide.split("```json").drop(2).map { it.substringBefore("```").trim() }.single { "schemaVersion" in it }
-        assertNotNull(mscsLayout(MscsArchive.read(json.byteInputStream()), "phonePortrait"))
+        val examples = guide.split("```json").drop(2).map { it.substringBefore("```").trim() }.filter { "schemaVersion" in it }
+        assertEquals(2, examples.size)
+        examples.forEach { json -> assertNotNull(mscsLayout(MscsArchive.read(json.byteInputStream()), "phonePortrait")) }
     }
 
     /** 零散示例是元素数组，逐个套进清单校验并解析。 */

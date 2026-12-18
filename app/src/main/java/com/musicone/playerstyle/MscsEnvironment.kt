@@ -25,12 +25,14 @@ import com.musicone.sourceintegration.collectPlaybackState
 /** 播放器的运行状态：跟随当前播放器，不随转屏、切歌重建。 */
 @Stable
 internal class MscsRuntime(val assets: MscsAssets, val page: MscsPageState, val signals: Set<String>,
-    val mentioned: Set<String> = (MSCS_HOST_STATES + MSCS_HOST_FLAGS).toSet()) {
+    val mentioned: Set<String> = (MSCS_HOST_STATES + MSCS_HOST_FLAGS).toSet(), val program: ScriptProgram? = null) {
     /** 手指正在拖进度；直条与环形共用。 */
     var seeking by mutableStateOf(false)
     /** 手指按住或拖动音量条。 */
     var volumeChanging by mutableStateOf(false)
     /** 当前自然过渡宿主状态（仅清单提及 automix* 时更新）。 */
+    val navigation = MscsNavigation()
+    val controls = MscsControls()
     var autoMixFlags by mutableStateOf<Set<String>>(emptySet())
 
     fun active(playing: Boolean, favorite: Boolean, dark: Boolean, synced: Boolean,
@@ -82,6 +84,7 @@ internal class MscsEnvironment(val context: PlayerPageContext, val playback: Pla
     private fun perform(action: MscsAction, anchor: LayoutCoordinates?) {
         val actions = context.actions
         when (action.name) {
+            in MSCS_CUSTOM_ACTIONS -> runtime.controls.dispatch(action.name, this)
             "toggle" -> action.state?.let(runtime.page::toggle)
             "on" -> action.state?.let { runtime.page.set(it, true) }
             "off" -> action.state?.let { runtime.page.set(it, false) }
@@ -99,6 +102,8 @@ internal class MscsEnvironment(val context: PlayerPageContext, val playback: Pla
             "seek" -> context.timeline.let { now ->
                 if (now.durationMs > 0) actions.seekTo(now.trackId, now.generation,
                     (now.positionMs + action.seekMs).coerceIn(0L, now.durationMs)) }
+            else -> if (action.name.startsWith("run:")) runtime.controls.runCommand(action.name.substringAfter(':'), this)
+                else runtime.navigation.dispatch(action.name)
         }
     }
 
@@ -118,7 +123,8 @@ internal fun rememberMscsEnvironment(scene: MscsScene, context: PlayerPageContex
     val toPage = ((context as PlayerPageComponentsAccess).components as HostPlayerComponents).rememberPageRectMapper()
     val menu = LocalSourcePlayerQualityMenu.current
     val pageVisible by remember(context) { derivedStateOf { context.transition.progress > 0f } }
-    val signals = rememberMscsSignals(runtime.signals, context, playback, pageVisible)
+    val stageStyle = scene.elements.firstNotNullOfOrNull { it.spec.extras?.lyricStage }
+    val signals = rememberMscsSignals(runtime.signals, context, playback, pageVisible, stageStyle)
     val env = remember(runtime, context, playback, signals) {
         MscsEnvironment(context, playback, runtime, signals).also { it.active = scene.active; it.trackKey = playback.rapidTrackSwitch.presentation.value?.track?.id ?: playback.state.value.currentTrack?.id }
     }

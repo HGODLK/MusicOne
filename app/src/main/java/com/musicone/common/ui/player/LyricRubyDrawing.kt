@@ -107,7 +107,7 @@ internal fun Modifier.lyricRubyDrawing(
                 val spatial = motion.spatialLight
                 val readable = motion.rangeCount
                 val waving = if (animated && scene.anchors != null) wave else null
-                waving?.update { range -> if (range < readable) motion.sweepProgress(range) else 1f }
+                waving?.update { range -> if (range < readable) motion.waveProgress(range) else 1f }
                 var groupIndex = -1
                 var groupProgress = 1f
                 var extent: LyricRubyExtent? = null
@@ -124,7 +124,7 @@ internal fun Modifier.lyricRubyDrawing(
                         val anchor = if (animated) scene.anchors?.get(groupIndex) else null
                         pivot = anchor?.pivot ?: Offset.Zero
                         pose = anchor?.let {
-                            lyricRubyPose(it, effects.bindings, strength, waving) { range ->
+                            lyricRubyPose(it, effects.bindings, strength, waving, motion::elapsed) { range ->
                                 if (range < readable) motion.sweepProgress(range) else 1f
                             }
                         }

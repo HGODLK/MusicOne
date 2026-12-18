@@ -85,6 +85,7 @@ internal fun parseMscsDrag(owner: JSONObject): MscsDragSpec? {
 internal fun mscsPageDrag(layout: JSONObject): MscsDragSpec? {
     if (layout.opt("drag") == false) return null
     parseMscsDrag(layout)?.let { return it }
+    if (!layout.hostGesture("lyrics")) return null
     if (MSCS_LYRICS_STATE in mscsDragStates(layout) || !mscsFollowsLyrics(layout)) return null
     return MscsDragSpec(MSCS_LYRICS_STATE, "up", fraction = .42f, hostDefault = true)
 }

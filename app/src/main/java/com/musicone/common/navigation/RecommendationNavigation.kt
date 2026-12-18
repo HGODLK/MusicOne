@@ -10,6 +10,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 internal class RecommendationNavigation(private val selectedPlaylist: MutableState<MusicPlaylist?>, val motion: PageMotion, val cards: PlaylistCardTransition) {
+    val detailToolbar = mutableStateOf<PlaylistToolbarOverlayState?>(null)
+    val backdropDarkIcons = mutableStateOf<Boolean?>(null)
     val playlist: MusicPlaylist?
         get() = selectedPlaylist.value
 
@@ -19,6 +21,8 @@ internal class RecommendationNavigation(private val selectedPlaylist: MutableSta
         motion.beforeShownHandoff = ::settlePlaylistCoverHandoff
         motion.onHidden = {
             selectedPlaylist.value = null
+            detailToolbar.value = null
+            backdropDarkIcons.value = null
             cards.restore()
             afterClosed?.also { callback ->
                 afterClosed = null
@@ -101,6 +105,10 @@ internal fun RecommendationDestination(
             customBackgroundRevision = sourcePlaylistBackgroundRevision + (visualState?.revision ?: 0).toInt(),
             foregroundArgb = visualState?.foregroundArgb,
         )
+        androidx.compose.runtime.SideEffect {
+            navigation.detailToolbar.value = toolbarState
+            navigation.backdropDarkIcons.value = playlistVisual?.useDarkForeground
+        }
         val sort = rememberPlaylistSortSelection(playlist, accountId, mainLibrary.createdPlaylists)
         val pageActions = rememberPlaylistPageActions(catalog.playlists, paging, playlist, sort.value, viewModel) {
             navigation.cards.preparePlayback(navigation.motion.coverKey)

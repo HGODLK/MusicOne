@@ -65,6 +65,12 @@ internal class LyricWordWave(private val ranges: List<LyricHighlightRange>, cell
     }
 }
 
+/** 正文与注音共用字位。相对毫秒只决定时间绑定，不能改变进度绑定的交叠范围。 */
+internal fun LyricWordWave?.pieceProgress(index: Int, split: Boolean, start: Float, end: Float, whole: Float): Float {
+    if (!split) return this?.own(index, 0f, 1f) ?: whole
+    return this?.own(index, start, end) ?: ((whole - start) / (end - start).coerceAtLeast(.0001f)).coerceIn(0f, 1f)
+}
+
 /** 没写交叠时返回空，沿用原来逐段首尾相接的算法。 */
 internal fun lyricWordWave(ranges: List<LyricHighlightRange>, bindings: LyricWordBindings,
     parts: List<Pair<LyricWordRenderPart, List<LyricWordPiece>>>): LyricWordWave? {

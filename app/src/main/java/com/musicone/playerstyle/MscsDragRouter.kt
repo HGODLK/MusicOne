@@ -1,6 +1,8 @@
 package com.musicone.playerstyle
 
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import com.musicone.gestureReleaseTimeNanos
 import com.musicone.GestureReleaseVelocity
 import com.musicone.verticalSlopIntent
@@ -42,7 +44,7 @@ internal fun mscsLockedSwipe(delta: Offset, slop: Float): MscsGesture? = when {
 /** 子元素在主事件阶段先登记，页面最后选中一个方向。后续只读页面坐标，不跟着移动的元素跑。 */
 internal class MscsDragRouter {
     val hits = ArrayList<MscsHit>()
-    var blocked = false
+    var blocked by androidx.compose.runtime.mutableStateOf(false)
     var root: MscsDragSpec? = null
     var panels = emptySet<String>()
     /** 眼前的布局有没有歌词页。 */
@@ -107,7 +109,7 @@ internal fun Modifier.mscsRoute(env: MscsEnvironment) = pointerInput(env) {
         router.pressed()
         val down = awaitFirstDown(false, PointerEventPass.Initial)
         awaitPointerEvent(PointerEventPass.Main)
-        if (router.blocked || !env.shown) return@awaitEachGesture
+        if (router.blocked || router.held || !env.shown) return@awaitEachGesture
         val root = router.root?.takeIf { !it.hostDefault || !router.onControls }
         root?.let { router.hits += MscsHit(it, size) }
         val panel = page.topPanel(router.panels, router.lyricsPage).takeIf { root != null || !router.onControls }

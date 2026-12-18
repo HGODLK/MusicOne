@@ -47,7 +47,9 @@ internal fun LocalMusicScreen(state: MusicOneUiState, bottomInset: Dp, onOpen: (
             selection.slots = playlistGridSlots(listOf(displayedPlaylists.map { it.id }) +
                 autoGroups.map { (_, group) -> group.map { it.id } }, columns)
         }
-        LazyVerticalGrid(GridCells.Fixed(columns), state = scroll, contentPadding = PaddingValues(start = gutter, end = gutter, top = 88.dp, bottom = bottomInset + 28.dp + trailingSpace),
+        val safeTop = playerStableStatusBarInsets().asPaddingValues().calculateTopPadding()
+        LazyVerticalGrid(GridCells.Fixed(columns), state = scroll,
+            contentPadding = PaddingValues(start = gutter, end = gutter, top = safeTop + 88.dp, bottom = bottomInset + 28.dp + trailingSpace),
             userScrollEnabled = !reorder.dragging && !editor.state.open,
             horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
             item("imports", span = { GridItemSpan(maxLineSpan) }) {

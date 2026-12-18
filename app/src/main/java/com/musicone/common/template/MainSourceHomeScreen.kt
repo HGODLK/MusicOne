@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -108,22 +109,24 @@ internal fun MainSourceHomeScreen(
     }
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
+        val safeTop = playerStableStatusBarInsets().asPaddingValues().calculateTopPadding()
+        val contentHeight = (maxHeight - safeTop).coerceAtLeast(0.dp)
         val density = androidx.compose.ui.platform.LocalDensity.current.density
-        val artworkSizes = remember(maxWidth, maxHeight, density) { mainSourceFeedArtworkSizes(maxWidth, maxHeight, density) }
-        val textPreparer = rememberMainSourceFeedTextPreparer(maxWidth, maxHeight, constraints.maxWidth)
-        LaunchedEffect(maxWidth, maxHeight, bottomInset, artworkSizes, textPreparer) {
-            feedViewModel.updateViewport(maxWidth, maxHeight - bottomInset, artworkSizes, textPreparer)
+        val artworkSizes = remember(maxWidth, contentHeight, density) { mainSourceFeedArtworkSizes(maxWidth, contentHeight, density) }
+        val textPreparer = rememberMainSourceFeedTextPreparer(maxWidth, contentHeight, constraints.maxWidth)
+        LaunchedEffect(maxWidth, contentHeight, bottomInset, artworkSizes, textPreparer) {
+            feedViewModel.updateViewport(maxWidth, contentHeight - bottomInset, artworkSizes, textPreparer)
         }
         ObserveMainSourceHome(feedViewModel, listState, sessionRevision, state.page, source)
-        val contentMax = mainSourceHomeContentMaxWidth(maxWidth, maxHeight)
+        val contentMax = mainSourceHomeContentMaxWidth(maxWidth, contentHeight)
         val gutter = if (maxWidth >= 600.dp) maxOf(32.dp, (maxWidth - contentMax) / 2) else 20.dp
         // 旧推荐区域的卡宽计算一并保留，当前由瀑布流列宽决定。
         // val cardWidth = if (maxWidth >= 600.dp) ((maxWidth - gutter * 2 - 48.dp) / 4).coerceIn(172.dp, 240.dp) else 152.dp
         LazyVerticalStaggeredGrid(
-            columns = StaggeredGridCells.Fixed(mainSourceHomeColumns(maxWidth, maxHeight)),
+            columns = StaggeredGridCells.Fixed(mainSourceHomeColumns(maxWidth, contentHeight)),
             state = listState,
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = gutter, end = gutter, top = 82.dp, bottom = bottomInset + 24.dp),
+            contentPadding = PaddingValues(start = gutter, end = gutter, top = safeTop + 82.dp, bottom = bottomInset + 24.dp),
             verticalItemSpacing = 20.dp,
             horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
@@ -209,7 +212,7 @@ internal fun MainSourceHomeScreen(
                     )
                 }
                 else -> item(key = "recommendations") {
-                    if (maxWidth >= 700.dp && maxWidth > maxHeight) {
+                    if (maxWidth >= 700.dp && maxWidth > contentHeight) {
                         val columns = (maxWidth.value / 230f).toInt().coerceIn(3, 5)
                         Column(Modifier.fillMaxWidth().padding(horizontal = gutter),
                             verticalArrangement = Arrangement.spacedBy(18.dp)) {

@@ -12,6 +12,7 @@ import com.musicone.LyricWordSignal
 import com.musicone.PlayerOverscrollStyle
 import org.json.JSONArray
 import org.json.JSONObject
+import com.musicone.LYRIC_WAVE_PAUSE_MS
 
 private const val MSCS_MAX_BIND_POINTS = 16
 private const val MSCS_MAX_WORD_FACTORS = 4
@@ -20,7 +21,7 @@ private val MSCS_OVERSCROLL_NUMBERS = linkedMapOf(
     "stretch" to 0.0..1.0, "follow" to 0.1..50.0, "stiffness" to 10.0..3000.0, "damping" to 0.1..2.0)
 
 /** 歌词元素的 wordBind（逐字）与 lineBind（自动换句时逐行）。 */
-internal fun validateMscsLyricBinds(element: JSONObject, label: String) {
+internal fun validateMscsLyricBinds(element: JSONObject, label: String, timed: Boolean = false) {
     if (hasMscsValue(element, "wordBind")) mscsGuard {
         val name = "$label.wordBind"
         val raw = element.get("wordBind")
@@ -29,6 +30,12 @@ internal fun validateMscsLyricBinds(element: JSONObject, label: String) {
             mscsGuard { when (key) {
                 "pivot" -> require(numbers(raw.opt(key))?.size == 2) { "$name.pivot 必须是两个数字" }
                 "split" -> require(raw.opt(key) in listOf("range", "char")) { "$name.split 只能是 range 或 char" }
+                "bridgeMs" -> {
+                    val ms = (raw.opt(key) as? Number)?.toDouble()
+                    require(timed && ms != null && ms in 0.0..LYRIC_WAVE_PAUSE_MS.toDouble() && ms % 1.0 == 0.0) {
+                        "$name.bridgeMs 需要可颂 V2，取值为 0～$LYRIC_WAVE_PAUSE_MS 的整数" }
+                    require(ms == 0.0 || raw.optDouble("overlap", 0.0) > 0.0) { "$name.bridgeMs 需要启用 overlap" }
+                }
                 "overlap" -> require((raw.opt(key) as? Number)?.toDouble()?.let { it in 0.0..MSCS_MAX_WORD_OVERLAP } == true) {
                     "$name.overlap 需要在 0～${MSCS_MAX_WORD_OVERLAP.toInt()} 之间" }
                 else -> {
@@ -40,7 +47,9 @@ internal fun validateMscsLyricBinds(element: JSONObject, label: String) {
                         val source = bindSource(bind, "$name.$key")
                         val signal = LyricWordSignal.of(source)
                         require(signal != null) { "$name.$key 不支持的逐字数据：$source" }
-                        validateCurve(bind as JSONObject, "$name.$key", needsInput = signal == LyricWordSignal.DURATION)
+                        val relative = signal == LyricWordSignal.ELAPSED || signal == LyricWordSignal.REMAINING
+                        require(!relative || timed) { "相对时间绑定需要可颂 V2" }
+                        validateCurve(bind as JSONObject, "$name.$key", needsInput = relative || signal == LyricWordSignal.DURATION)
                     }
                 }
             } }
@@ -75,7 +84,7 @@ internal fun parseMscsWordBinds(element: JSONObject): LyricWordBindings {
                 parseCurve(bind) ?: return@mapNotNull null)
         }
     }, pivot?.get(0), pivot?.get(1), raw.optString("split") == "char",
-        (raw.opt("overlap") as? Number)?.toFloat() ?: 0f)
+        (raw.opt("overlap") as? Number)?.toFloat() ?: 0f, raw.optLong("bridgeMs", 0L))
 }
 
 internal fun parseMscsLineBinds(element: JSONObject): LyricLineMotionStyle? {
@@ -118,7 +127,7 @@ private fun numbers(raw: Any?): List<Float>? {
     return values.takeIf { list -> list.all(Float::isFinite) }
 }
 
-private fun validateCurve(bind: JSONObject, label: String, needsInput: Boolean) {
+internal fun validateCurve(bind: JSONObject, label: String, needsInput: Boolean) {
     val range = numbers(bind.opt("range"))
     require(range != null && range.size in 2..MSCS_MAX_BIND_POINTS) { "$label.range 必须是 2～$MSCS_MAX_BIND_POINTS 个数字" }
     if (!hasMscsValue(bind, "in")) {
@@ -131,7 +140,7 @@ private fun validateCurve(bind: JSONObject, label: String, needsInput: Boolean) 
 }
 
 /** 没写 in 时按 0～1 平均分布。 */
-private fun parseCurve(bind: JSONObject): LyricBindCurve? {
+internal fun parseCurve(bind: JSONObject): LyricBindCurve? {
     val range = numbers(bind.opt("range"))?.takeIf { it.size >= 2 } ?: return null
     val input = numbers(bind.opt("in")) ?: range.indices.map { it.toFloat() / (range.size - 1) }
     return if (input.size == range.size) LyricBindCurve(input, range) else null

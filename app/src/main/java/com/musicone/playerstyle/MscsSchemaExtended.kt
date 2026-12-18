@@ -18,7 +18,7 @@ internal val MSCS_FITS = listOf("cover", "contain", "fill")
 internal val MSCS_SHAPES = listOf("rect", "circle", "line", "ring")
 internal val MSCS_GRADIENTS = listOf("linear", "radial", "sweep")
 internal val MSCS_TRACK_TRANSITIONS = listOf("fade", "slide", "flip", "scale", "none")
-internal val MSCS_AUDIO_SOURCES = listOf("level", "bass", "mid", "treble")
+internal val MSCS_AUDIO_SOURCES = listOf("level", "bass", "mid", "treble", "left", "right", "beat", "peak")
 internal const val MSCS_AUDIO_BANDS = 32
 /** 引用当前封面的图片写法。 */
 internal const val MSCS_COVER_ASSET = "@cover"
@@ -40,7 +40,8 @@ internal val MSCS_EXTENDED_STYLE_IMAGES = listOf("mask", "icon", "activeIcon", "
 
 /** 校验一个布局时共用的上下文；元素数量跨分组累计。 */
 internal class MscsExtendedScope(val settings: Map<String, JSONObject>, val states: Set<String>,
-    val assets: Map<String, ByteArray>, val switches: Set<String> = emptySet()) {
+    val assets: Map<String, ByteArray>, val switches: Set<String> = emptySet(), val version: Int = 1,
+    val defaultOnly: Boolean = false, val scripted: Boolean = false, val croissant: Boolean = false) {
     var elements = 0
     private val checkedImages = HashSet<String>()
 
@@ -100,7 +101,10 @@ internal fun mscsExtendedScope(manifest: JSONObject, settings: Map<String, JSONO
             }
         }
     }
-    return MscsExtendedScope(settings, keys + MSCS_HOST_STATES + MSCS_HOST_FLAGS, assets, keys + "lyrics")
+    return MscsExtendedScope(settings, keys + MSCS_HOST_STATES + MSCS_HOST_FLAGS, assets, keys + "lyrics", manifest.optInt("schemaVersion", 1),
+        manifest.optString("capability") == "default",
+        manifest.optString("capability") == "croissant" && manifest.has("runtime"),
+        manifest.optString("capability") == "croissant")
 }
 
 /** 新增设置类型：颜色存 #RRGGBB，图片存用户选中的文件，默认值可以是包内图片。 */
@@ -119,6 +123,7 @@ internal fun validateMscsExtendedElement(element: JSONObject, label: String, sco
     stackType: String? = null) {
     val settings = scope.settings
     val type = element.optString("type")
+    mscsGuard { validateStageFields(element, scope, if (partial) stackType ?: type else type) }
     MSCS_EXTENDED_NUMBERS.forEach { (key, range) ->
         clampMscsLayoutNumber(element, key, range.start, range.endInclusive, label, null, settings)
     }
@@ -139,7 +144,7 @@ internal fun validateMscsExtendedElement(element: JSONObject, label: String, sco
     choice(element, "shape", MSCS_SHAPES, label)
     if (hasMscsValue(element, "style")) (element.get("style") as? JSONObject)?.let { validateExtendedStyle(it, "$label.style", scope) }
     if (partial) {
-        for (key in listOf("id", "type", "states", "animate", "bind", "wordBind", "elements", "item", "relativeTo", "drag", "fixedOrientation") + MscsGesture.entries.map { it.field })
+        for (key in listOf("id", "type", "states", "animate", "bind", "wordBind", "elements", "item", "relativeTo", "drag", "gestures", "draw", "pages", "fixedOrientation") + MscsGesture.entries.map { it.field })
             mscsGuard { require(!hasMscsValue(element, key)) { "$label 不能覆盖 $key" } }
         validateMscsTiming(element, label)
         val exclusive = listOf("duration", "delay", "curve")
@@ -152,6 +157,7 @@ internal fun validateMscsExtendedElement(element: JSONObject, label: String, sco
         return
     }
     mscsGuard { if (hasMscsValue(element, "visible")) require(element.get("visible") is Boolean) { "$label.visible 必须是布尔值" } }
+    mscsGuard { validateMscsInteraction(element, type, scope, label) }
     scope.elements++
     mscsGuard { validateMscsDrag(element, label, scope) }
     mscsGuard { require(scope.elements <= MSCS_MAX_ELEMENT_COUNT) { "$label 元素总数超过上限 $MSCS_MAX_ELEMENT_COUNT" } }
@@ -189,6 +195,10 @@ internal fun validateMscsExtendedElement(element: JSONObject, label: String, sco
     }
     validateMscsMotions(element, label, scope)
     mscsGuard { when (type) {
+        "viewport" -> {
+            require(scope.version >= 2) { "$label.viewport 需要 schemaVersion 2" }
+            validateViewport(element, scope)
+        }
         "group" -> validateChildren(element, label, scope)
         MSCS_STACK -> validateMscsStackChildren(element, label, scope)
         "queueList" -> {
@@ -198,8 +208,9 @@ internal fun validateMscsExtendedElement(element: JSONObject, label: String, sco
             clampMscsLayoutNumber(item, "widthDp", 16.0, MSCS_MAX_SIZE_DP, "$label.item", null, settings)
             clampMscsLayoutNumber(item, "gap", 0.0, 200.0, "$label.item", 0.0, settings)
             clampMscsLayoutNumber(element, "count", 1.0, MSCS_MAX_QUEUE_ITEMS.toDouble(), label, MSCS_MAX_QUEUE_ITEMS.toDouble(), settings)
-            choice(element, "direction", listOf("vertical", "horizontal"), label)
-            choice(element, "start", listOf("next", "current"), label)
+            choice(element, "direction", if (scope.croissant && scope.version == 2) listOf("vertical", "horizontal", "ring", "stack", "grid") else listOf("vertical", "horizontal", "ring", "stack"), label)
+            if (element.optString("direction") == "grid") require(element.optInt("columns", 2) in 1..12) { "$label.columns 需要 1～12 列" }
+            choice(element, "start", listOf("next", "current", "previous", "all"), label)
             validateChildren(item, "$label.item", scope, allowed = setOf("artwork", "title", "artist", "text", "image", "shape", MSCS_STACK))
         }
     } }
@@ -219,9 +230,9 @@ private fun validateChildren(owner: JSONObject, label: String, scope: MscsExtend
     }
     for ((child, _) in mscsFlattenStacks(children)) {
         val type = child.getString("type")
-        // 分组只嵌一层：再套分组会让尺寸参照和动画叠加难以预期。
+        // 可颂分组按父容器测量；列表仍使用受限的条目模板。
         mscsGuard {
-            require(type != "group" && type != "queueList") { "$label 的 ${child.getString("id")}：分组里不能再放 $type" }
+            require(type != "queueList" && (type != "group" || scope.croissant && scope.version == 2 && allowed == null && label.split(".elements[").size <= 5)) { "$label 的 ${child.getString("id")}：分组里不能再放 $type" }
             if (allowed != null) require(type in allowed) { "$label 的 ${child.getString("id")}：队列模板里不能放 $type" }
             require(ids.add(child.getString("id"))) { "$label 元素 id 重复：${child.getString("id")}" }
         }
@@ -253,7 +264,7 @@ private fun validateExtendedStyle(style: JSONObject, label: String, scope: MscsE
     mscsGuard { validateGradient(style, label, scope) }
 }
 
-private fun validateGradient(owner: JSONObject, label: String, scope: MscsExtendedScope) {
+internal fun validateGradient(owner: JSONObject, label: String, scope: MscsExtendedScope) {
     choice(owner, "gradient", MSCS_GRADIENTS, label)
     if (!hasMscsValue(owner, "colors")) return
     val colors = owner.get("colors")
@@ -315,22 +326,35 @@ private fun validateMscsMotions(element: JSONObject, label: String, scope: MscsE
                 require(MscsProperty.of(property) != null) { "$label.bind 不支持的属性：$property，可用：$MSCS_PROPERTY_NAMES" }
                 val bind = binds.opt(property)
                 require(bind is JSONObject) { "$label.bind.$property 必须是对象" }
-                val source = requireMscsString(bind, "from", "$label.bind.$property")
-                require(mscsSignalSupported(source) || source.startsWith("@state.") && source.substringAfter("@state.") in scope.states) {
-                    "$label.bind.$property 不支持的数据：$source" }
+                fun checkSignal(source: String) {
+                    require(scope.croissant && scope.version == 2 && (source in stageSources || source in setOf("@item.index", "@item.count", "@item.selected", "@item.offset", "@item.distance", "@item.visibility", "@scroll.dragging", "@scroll.offset")) || mscsSignalSupported(source) ||
+                        source.startsWith("@state.") && source.substringAfter("@state.") in scope.states) {
+                        "$label.bind.$property 不支持的数据：$source" }
+                }
+                if (bind.opt("from") is JSONArray) {
+                    require(scope.croissant && scope.version == 2) { "组合绑定需要可颂 V2" }
+                    val expr = bind.getJSONArray("from")
+                    MscsExpression.parse(expr)
+                    mscsBoundSignals(expr).forEach(::checkSignal)
+                } else checkSignal(requireMscsString(bind, "from", "$label.bind.$property"))
                 val range = bind.opt("range")
-                require(range is JSONArray && range.length() == 2 && (0..1).all { range.opt(it) is Number }) {
+                if (scope.croissant && scope.version == 2 && bind.has("in")) {
+                    validateCurve(bind, "$label.bind.$property", needsInput = true)
+                } else require(range is JSONArray && range.length() == 2 && (0..1).all { range.opt(it) is Number }) {
                     "$label.bind.$property.range 必须是两个数字" }
             }
         }
     }
-    mscsGuard { validateMscsLyricBinds(element, label) }
+    mscsGuard { validateMscsLyricBinds(element, label, scope.croissant && scope.version == 2) }
 }
 
 private val MSCS_PROPERTY_NAMES = MscsProperty.entries.joinToString("、") { it.field }
 internal val MSCS_TIME_SOURCES = setOf("@time.hour", "@time.minute", "@time.second")
 
 internal fun mscsSignalSupported(source: String): Boolean = when {
+    source.startsWith("@var.") -> source.substringAfter('.').matches(MscsName)
+    source.startsWith("@gesture.") -> source.substringAfter('.') in MSCS_GESTURE_SIGNALS
+    source == "@selection" || source in setOf("@nav.index", "@nav.depth", "@nav.count") -> true
     source in MSCS_TIME_SOURCES || source in MSCS_AUTOMIX_SOURCES || source == "@progress" ||
         source == "@lyric.progress" || source == "@volume" || source == "@tilt.x" || source == "@tilt.y" -> true
     source.startsWith("@audio.band.") -> source.removePrefix("@audio.band.").toIntOrNull()?.let { it in 0 until MSCS_AUDIO_BANDS } == true

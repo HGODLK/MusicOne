@@ -11,6 +11,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.*
 import androidx.compose.ui.graphics.*
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.unit.*
@@ -55,10 +56,17 @@ internal fun ExpandingPageSurface(origin: Rect, progress: () -> Float, snapshot:
         }
         if (snapshot != null) Canvas(Modifier.fillMaxSize()) {
             val p = progress()
+            val alpha = (1f - p / .45f).coerceIn(0f, 1f)
             val source = origin.translate(-bounds.left, -bounds.top)
-            drawImage(snapshot, dstOffset = IntOffset(source.left.toInt(), (source.top - sourceDrift.toPx() * p).toInt()),
-                dstSize = IntSize(source.width.toInt().coerceAtLeast(1), source.height.toInt().coerceAtLeast(1)),
-                alpha = (1f - p / .45f).coerceIn(0f, 1f))
+            if (alpha <= 0f || snapshot.width <= 0 || snapshot.height <= 0 || source.width <= 0f || source.height <= 0f) return@Canvas
+            val driftPx = sourceDrift.toPx() * p
+            // 使用浮点平移与缩放绘制来源快照，与上方浮点 sourceContent 保持亚像素对齐。
+            withTransform({
+                translate(source.left, source.top - driftPx)
+                scale(source.width / snapshot.width.toFloat(), source.height / snapshot.height.toFloat(), Offset.Zero)
+            }) {
+                drawImage(snapshot, alpha = alpha)
+            }
         }
     }
 }

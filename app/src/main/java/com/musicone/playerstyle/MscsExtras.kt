@@ -6,7 +6,7 @@ import com.musicone.LyricLineMotionStyle
 import com.musicone.LyricWordBindings
 
 /** 基础元素之外的元素类型。 */
-internal val MSCS_EXTENDED_TYPES = setOf("image", "shape", "text", "group", "queueList",
+internal val MSCS_EXTENDED_TYPES = setOf("image", "shape", "text", "group", "queueList", "viewport",
     "quality", "audioInfo", "previous", "next", "playMode", "clock", "volume", MSCS_STACK)
 internal val MSCS_EXTENDED_BACKGROUNDS = setOf("cover")
 internal val MSCS_EXTENDED_SETTINGS = setOf("color", "image")
@@ -25,7 +25,9 @@ internal enum class MscsGesture(val field: String) {
 
 /** 不带参数的操作。 */
 internal val MSCS_PLAIN_ACTIONS = setOf("none", "menu", "lyricOffset", "playPause", "previous", "next", "favorite",
-    "queue", "playMode", "quality", "settings", "dismiss")
+    "queue", "playMode", "quality", "settings", "dismiss", "selection:next", "selection:previous",
+    "selection:play", "volume:up", "volume:down", "haptic:tick", "haptic:light", "haptic:select",
+    "haptic:confirm", "haptic:edge")
 /** 冒号后面跟状态名的操作。 */
 internal val MSCS_STATE_ACTIONS = setOf("toggle", "on", "off")
 
@@ -85,7 +87,8 @@ internal data class MscsMotionSpec(val trigger: String, val property: MscsProper
 }
 
 /** 把宿主实时数据接到属性上。 */
-internal data class MscsBindSpec(val property: MscsProperty, val source: String, val from: Float, val to: Float)
+internal data class MscsBindSpec(val property: MscsProperty, val source: String, val from: Float, val to: Float,
+    val expression: MscsExpression? = null, val curve: com.musicone.LyricBindCurve? = null)
 
 internal enum class MscsFit { COVER, CONTAIN, FILL }
 internal enum class MscsShapeKind { RECT, CIRCLE, LINE, RING }
@@ -120,7 +123,9 @@ internal data class MscsRingSpec(val startAngle: Float, val sweepAngle: Float,
 internal data class MscsVerticalProgressSpec(val touch: Boolean = true, val inverted: Boolean = false)
 
 internal data class MscsQueueSpec(val count: Int, val fromCurrent: Boolean, val horizontal: Boolean,
-    val itemWidthDp: Float?, val itemHeightDp: Float, val gapDp: Float)
+    val itemWidthDp: Float?, val itemHeightDp: Float, val gapDp: Float,
+    val selectable: Boolean = false, val highlight: Color? = null, val arrangement: String = "vertical",
+    val all: Boolean = false, val previous: Boolean = false, val columns: Int = 2)
 
 internal data class MscsElementExtras(
     val rotate: Float = 0f,
@@ -149,6 +154,8 @@ internal data class MscsElementExtras(
     /** 分组是否按外形裁剪子元素；默认为 true，设为 false 时允许子元素溢出边界。 */
     val clip: Boolean = true,
     /** 歌词元素的通用逐字属性绑定列表。 */
+    val lyricStage: com.musicone.StageStyle? = null,
+    val textGlow: List<com.musicone.InkGlow> = emptyList(),
     val wordBinds: LyricWordBindings = LyricWordBindings.None,
     /** 歌词自动换句时逐行的延迟与弹簧；为空沿用经典滚动。 */
     val lineMotion: LyricLineMotionStyle? = null,
@@ -156,6 +163,9 @@ internal data class MscsElementExtras(
     val thumbDp: Float = 16f,
     val cover: MscsCoverSpec? = null,
     val queue: MscsQueueSpec? = null,
+    val viewport: MscsViewportSpec? = null,
+    val interaction: MscsInteraction? = null,
+    val drawing: List<MscsPaint> = emptyList(),
     val gestures: Map<MscsGesture, List<MscsAction>> = emptyMap(),
     val drag: MscsDragSpec? = null,
     val entrance: String = "auto",
@@ -191,6 +201,9 @@ internal data class MscsStateDefinition(val key: String, val default: Boolean, v
 /** 解析操作写法；不认识的返回 null。 */
 internal fun parseMscsAction(raw: String): MscsAction? {
     val text = raw.trim()
+    if (text in MSCS_NAV_ACTIONS || (text.startsWith("push:") || text.startsWith("event:")) && text.substringAfter(':').matches(MscsName))
+        return MscsAction(text)
+    if (text.startsWith("run:") && text.substringAfter(':').matches(MscsName)) return MscsAction(text)
     if (text in MSCS_PLAIN_ACTIONS) return MscsAction(text)
     val name = text.substringBefore(':', "")
     val argument = text.substringAfter(':', "").trim()

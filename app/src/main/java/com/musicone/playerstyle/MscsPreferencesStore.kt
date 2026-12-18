@@ -147,12 +147,16 @@ internal class MscsValueStore(
         definitions: List<MscsSettingDefinition>,
         key: String,
         rawValue: Any,
-    ): Map<String, Any> {
+    ): Map<String, Any> = updateAll(styleKey, definitions, mapOf(key to rawValue))
+
+    fun updateAll(styleKey: String, definitions: List<MscsSettingDefinition>, changes: Map<String, Any>): Map<String, Any> {
         val current = read(styleKey, definitions)
-        val definition = definitions.firstOrNull { it.key == key } ?: return current
         val next = LinkedHashMap(current)
-        next[key] = normalizeMscsValue(definition, rawValue)
-        writeRaw(mscsStorageKey(styleKey), encodeMscsValues(next))
+        for (definition in definitions) {
+            val value = changes[definition.key] ?: continue
+            next[definition.key] = normalizeMscsValue(definition, value)
+        }
+        if (next != current) writeRaw(mscsStorageKey(styleKey), encodeMscsValues(next))
         return next
     }
 }

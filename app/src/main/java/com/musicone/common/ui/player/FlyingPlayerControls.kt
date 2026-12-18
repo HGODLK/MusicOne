@@ -158,10 +158,7 @@ private fun FlyingControl(motion: PageMotion, key: String, target: Boolean,
     val contentScale = endpoint.contentScale.coerceAtLeast(.01f)
     val width = endpoint.bounds.width.coerceAtLeast(1f) / contentScale
     val height = endpoint.bounds.height.coerceAtLeast(1f) / contentScale
-    Box(Modifier.offset {
-        IntOffset((endpoint.bounds.left - motion.hostBounds.left).roundToInt(),
-            (endpoint.bounds.top - motion.hostBounds.top).roundToInt())
-    }.size(with(density) { width.toDp() }, with(density) { height.toDp() }).graphicsLayer {
+    Box(Modifier.size(with(density) { width.toDp() }, with(density) { height.toDp() }).graphicsLayer {
         val pose = trajectory.value
         if (pose == null) {
             alpha = 0f
@@ -170,16 +167,17 @@ private fun FlyingControl(motion: PageMotion, key: String, target: Boolean,
             if (rotation != 0 || flight?.handoffActive == true) {
                 val start = phonePlayerFlightRotate(pose.bounds.topLeft, pose.bounds.center, pose.rotation)
                 transformOrigin = TransformOrigin(0f, 0f)
-                translationX = start.x - endpoint.bounds.left
-                translationY = start.y - endpoint.bounds.top
+                // 直接以宿主原点为基准使用浮点平移，消除原 IntOffset 底座取整带来的半像素误差。
+                translationX = start.x - motion.hostBounds.left
+                translationY = start.y - motion.hostBounds.top
                 scaleX = pose.bounds.height / height
                 scaleY = scaleX
                 rotationZ = pose.rotation
             } else {
             val bounds = pose.bounds
             transformOrigin = TransformOrigin(0f, 0f)
-            translationX = bounds.left - endpoint.bounds.left
-            translationY = bounds.top - endpoint.bounds.top
+            translationX = bounds.left - motion.hostBounds.left
+            translationY = bounds.top - motion.hostBounds.top
             scaleX = bounds.height / height
             scaleY = scaleX
             }

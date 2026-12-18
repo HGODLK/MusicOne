@@ -72,6 +72,8 @@ internal data class LyricWordBindings(
     val splitChars: Boolean = false,
     /** 每段活动范围向前后各拓宽几个字位（不拆字时为几个词）；0 为首尾相接。 */
     val overlap: Float = 0f,
+    /** 交叠变换可接续的短停顿上限，零表示使用原始时间。 */
+    val bridgeMs: Long = 0L,
 ) {
     /** 辉光可能达到的最大半径（dp）；没有绑定辉光时为 0。 */
     val glowPeakDp: Float get() = binds.filter { it.property == LyricWordProperty.GLOW }

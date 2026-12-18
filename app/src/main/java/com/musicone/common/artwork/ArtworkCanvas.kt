@@ -1,33 +1,57 @@
 package com.musicone
 
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import kotlin.math.roundToInt
 
-internal fun DrawScope.drawCoverBitmap(bitmap: ImageBitmap, bounds: Rect, alpha: Float = 1f) {
-    if (bounds.width <= 0f || bounds.height <= 0f || bitmap.width <= 0 || bitmap.height <= 0) return
-    val sourceRatio = bitmap.width.toFloat() / bitmap.height
-    val destinationRatio = bounds.width / bounds.height
+/** 计算按 Crop 铺满目标宽高比时，从原图中居中裁切的像素区域。 */
+internal fun coverBitmapSourceRect(
+    bitmapWidth: Int,
+    bitmapHeight: Int,
+    destinationRatio: Float,
+): Pair<IntOffset, IntSize> {
+    val sourceRatio = bitmapWidth.toFloat() / bitmapHeight
     val sourceWidth: Int
     val sourceHeight: Int
     if (sourceRatio > destinationRatio) {
-        sourceHeight = bitmap.height
-        sourceWidth = (sourceHeight * destinationRatio).roundToInt().coerceAtMost(bitmap.width)
+        sourceHeight = bitmapHeight
+        sourceWidth = (sourceHeight * destinationRatio).roundToInt().coerceIn(1, bitmapWidth)
     } else {
-        sourceWidth = bitmap.width
-        sourceHeight = (sourceWidth / destinationRatio).roundToInt().coerceAtMost(bitmap.height)
+        sourceWidth = bitmapWidth
+        sourceHeight = (sourceWidth / destinationRatio).roundToInt().coerceIn(1, bitmapHeight)
     }
-    drawImage(
-        image = bitmap,
-        srcOffset = IntOffset((bitmap.width - sourceWidth) / 2, (bitmap.height - sourceHeight) / 2),
-        srcSize = IntSize(sourceWidth, sourceHeight),
-        dstOffset = IntOffset(bounds.left.roundToInt(), bounds.top.roundToInt()),
-        dstSize = IntSize(bounds.width.roundToInt().coerceAtLeast(1), bounds.height.roundToInt().coerceAtLeast(1)),
-        filterQuality = FilterQuality.High,
-        alpha = alpha,
-    )
+    val offset = IntOffset((bitmapWidth - sourceWidth) / 2, (bitmapHeight - sourceHeight) / 2)
+    return offset to IntSize(sourceWidth, sourceHeight)
+}
+
+internal fun DrawScope.drawCoverBitmap(
+    bitmap: ImageBitmap,
+    bounds: Rect,
+    alpha: Float = 1f,
+    destinationAspectRatio: Float? = null,
+) {
+    if (bounds.width <= 0f || bounds.height <= 0f || bitmap.width <= 0 || bitmap.height <= 0) return
+    val destinationRatio = destinationAspectRatio?.takeIf { it > 0f } ?: (bounds.width / bounds.height)
+    val (srcOffset, srcSize) = coverBitmapSourceRect(bitmap.width, bitmap.height, destinationRatio)
+    // 使用浮点平移与缩放代替整数取整目标矩形，消除返回末段亚像素移动时的 1px 跳动。
+    withTransform({
+        translate(bounds.left, bounds.top)
+        scale(bounds.width / srcSize.width.toFloat(), bounds.height / srcSize.height.toFloat(), Offset.Zero)
+    }) {
+        drawImage(
+            image = bitmap,
+            srcOffset = srcOffset,
+            srcSize = srcSize,
+            dstOffset = IntOffset.Zero,
+            dstSize = srcSize,
+            filterQuality = FilterQuality.High,
+            alpha = alpha,
+        )
+    }
 }

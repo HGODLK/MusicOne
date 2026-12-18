@@ -56,6 +56,19 @@ internal class SourcePlayerUiBridge(
     /** 方案声明了深色文字时，系统栏图标也要用深色。 */
     private val dark = derivedStateOf { scene.value?.contentColor?.let { it.luminance() < .5f } == true }
     val darkContent get() = dark.value
+    private fun barDark(which: String): Boolean {
+        val layout = scene.value?.layout as? org.json.JSONObject
+        return when (layout?.optJSONObject("systemBars")?.optString(which)) {
+            "dark" -> true
+            "light" -> false
+            "auto" -> (scene.value?.baseColor?.luminance() ?: 0f) > .4f
+            else -> darkContent
+        }
+    }
+    private val status = derivedStateOf { barDark("status") }
+    private val navigation = derivedStateOf { barDark("navigation") }
+    val darkStatus get() = status.value
+    val darkNavigation get() = navigation.value
     val motionReadiness = SourcePlayerLayoutReadiness()
     private var failure by mutableStateOf<String?>(null)
     fun reportMotionFailure(message: String) {

@@ -1,0 +1,41 @@
+{
+  "id": "com.musicone.source.netease",
+  "name": "网易云音乐",
+  "kind": "MAIN",
+  "versionCode": 3,
+  "versionName": "1.0",
+  "entryClass": "com.musicone.source.netease.NeteaseSourceEntry",
+  "apiVersion": 1,
+  "minHostVersionCode": 8,
+  "minHostVersionName": "0.4.2-杨枝甘露",
+  "minAndroid": 23,
+  "kotlinVersion": "2.3.21",
+  "composeVersion": "1.11.4",
+  "capabilities": [
+    "HOME",
+    "SEARCH",
+    "ACCOUNT",
+    "PLAYBACK",
+    "PLAYLIST",
+    "ARTIST",
+    "ALBUM",
+    "RADIO",
+    "LYRICS"
+  ],
+  "useCustomPages": false,
+  "requiresLogin": true,
+  "permissions": {
+    "editTrackMetadata": false,
+    "replaceManualLyrics": false,
+    "adjustLineOffset": true
+  },
+  "presentation": {
+    "pageColorArgb": 4293414736,
+    "radioColorArgb": 4289931307,
+    "radioLabel": "猜你喜欢",
+    "lineLeadMs": 745,
+    "wordLeadMs": -100,
+    "radioPaletteLight": [4289931307, 4294964724, 4294948274, 4294965495, 4284355093],
+    "radioPaletteDark": [4291376698, 4294964980, 4294951100, 4294962667, 4285341988]
+  }
+}

@@ -31,7 +31,7 @@ internal class AudioLevelsState : PlayerAudioLevels {
     private val target = FloatArray(AUDIO_LEVEL_VALUES)
     private var revision by mutableIntStateOf(0)
 
-    private fun at(index: Int): Float { revision; return shown[index] }
+    internal fun at(index: Int): Float { revision; return shown[index] }
     override val level get() = at(AudioLevelIndex.LEVEL)
     override val bass get() = at(AudioLevelIndex.BASS)
     override val mid get() = at(AudioLevelIndex.MID)
@@ -46,7 +46,7 @@ internal class AudioLevelsState : PlayerAudioLevels {
         val fall = 1f - exp(-elapsedMs / 150f)
         var moving = false
         for (index in shown.indices) {
-            val next = shown[index] + (target[index] - shown[index]) * if (target[index] > shown[index]) rise else fall
+            val next = if (index >= AUDIO_WAVE) target[index] else shown[index] + (target[index] - shown[index]) * if (target[index] > shown[index]) rise else fall
             val settled = if (next < .002f && target[index] == 0f) 0f else next
             if (settled != shown[index]) moving = true
             shown[index] = settled

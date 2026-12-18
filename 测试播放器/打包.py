@@ -10,6 +10,8 @@ def pack(folder: pathlib.Path) -> pathlib.Path:
     manifest = json.loads((source / "manifest.json").read_text("utf-8"))
     used = json.dumps(manifest, ensure_ascii=False)
     for path in manifest["layouts"].values():
+        if isinstance(path, dict):
+            continue
         used += json.dumps(json.loads((source / path).read_text("utf-8")), ensure_ascii=False)
     target = ROOT / "播放器" / f"{manifest['name']}.mscs"
     with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as archive:

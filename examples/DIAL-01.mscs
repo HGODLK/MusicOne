@@ -1,0 +1,758 @@
+{
+  "format": "musicone-player",
+  "schemaVersion": 2,
+  "id": "musicone.dial01",
+  "name": "DIAL 01 · 银砂",
+  "author": "Codex",
+  "description": "MENU 打开选曲，转动滚轮浏览，按中心确认。播放时按中心切换音量和进度，点封面看歌词，左上角收起。",
+  "states": [
+    {
+      "key": "browse",
+      "default": false
+    },
+    {
+      "key": "seekMode",
+      "default": false
+    }
+  ],
+  "settings": [
+    {
+      "key": "step",
+      "type": "slider",
+      "label": "滚轮每格角度",
+      "min": 10,
+      "max": 40,
+      "default": 22
+    },
+    {
+      "key": "meter",
+      "type": "switch",
+      "label": "显示频谱",
+      "default": true
+    }
+  ],
+  "layouts": {
+    "phonePortrait": {
+      "hostGestures": {
+        "dismiss": false,
+        "lyrics": false,
+        "artworkSwipe": false
+      },
+      "background": {
+        "type": "gradient",
+        "colors": [
+          "#F5F6F3",
+          "#BBC6C9"
+        ],
+        "gradient": "linear",
+        "angle": 160
+      },
+      "contentColor": "#20282A",
+      "baseColor": "#DCE2E1",
+      "elements": [
+        {
+          "id": "close",
+          "type": "text",
+          "x": 0.105,
+          "y": 0.048,
+          "widthDp": 56,
+          "heightDp": 48,
+          "style": {
+            "color": "#20282A",
+            "fontSize": 26,
+            "align": "center"
+          },
+          "text": "⌄",
+          "tap": "dismiss"
+        },
+        {
+          "id": "brand",
+          "type": "text",
+          "x": 0.5,
+          "y": 0.05,
+          "width": 0.55,
+          "heightDp": 28,
+          "style": {
+            "fontSize": 13,
+            "fontWeight": 800,
+            "color": "#20282A",
+            "align": "center"
+          },
+          "text": "D I A L   /   0 1",
+          "marquee": false
+        },
+        {
+          "id": "options",
+          "type": "settings",
+          "x": 0.898,
+          "y": 0.048,
+          "widthDp": 48,
+          "heightDp": 48,
+          "style": {
+            "iconSize": 21,
+            "color": "#20282A"
+          }
+        },
+        {
+          "id": "bezel",
+          "type": "shape",
+          "x": 0.5,
+          "y": 0.293,
+          "width": 0.915,
+          "height": 0.393,
+          "style": {
+            "color": "#20282A",
+            "corner": 25
+          }
+        },
+        {
+          "id": "glass",
+          "type": "shape",
+          "x": 0.5,
+          "y": 0.293,
+          "width": 0.89,
+          "height": 0.38,
+          "style": {
+            "color": "#102A2B",
+            "corner": 21,
+            "gradient": "linear",
+            "colors": [
+              "#102324",
+              "#183D39"
+            ],
+            "gradientAngle": 165
+          }
+        },
+        {
+          "id": "artwork",
+          "type": "artwork",
+          "x": 0.238,
+          "y": 0.225,
+          "width": 0.292,
+          "height": 0.165,
+          "style": {
+            "corner": 9
+          },
+          "aspectRatio": 1,
+          "tap": "toggle:lyrics",
+          "states": {
+            "browse": {
+              "x": 0.183,
+              "y": 0.154,
+              "width": 0.149,
+              "height": 0.073
+            }
+          }
+        },
+        {
+          "id": "mode",
+          "type": "text",
+          "x": 0.595,
+          "y": 0.158,
+          "width": 0.37,
+          "heightDp": 24,
+          "style": {
+            "fontSize": 11,
+            "fontWeight": 700,
+            "color": "#9FC8B8",
+            "align": "center"
+          },
+          "text": "NOW  PLAYING",
+          "marquee": false,
+          "states": {
+            "browse": {
+              "x": 0.5
+            }
+          },
+          "visibleWhen": "!@browse"
+        },
+        {
+          "id": "favorite",
+          "type": "favorite",
+          "x": 0.839,
+          "y": 0.158,
+          "widthDp": 48,
+          "heightDp": 48,
+          "style": {
+            "color": "#FF682E",
+            "iconSize": 19
+          }
+        },
+        {
+          "id": "track",
+          "type": "title",
+          "x": 0.646,
+          "y": 0.219,
+          "width": 0.455,
+          "height": 0.056,
+          "style": {
+            "color": "#E2F8E9",
+            "fontSize": 20,
+            "fontWeight": 800
+          },
+          "visibleWhen": "!@browse"
+        },
+        {
+          "id": "singer",
+          "type": "artist",
+          "x": 0.646,
+          "y": 0.263,
+          "width": 0.455,
+          "height": 0.042,
+          "style": {
+            "color": "#9FC8B8",
+            "fontSize": 14
+          },
+          "visibleWhen": "!@browse"
+        },
+        {
+          "id": "signal",
+          "type": "shape",
+          "x": 0.644,
+          "y": 0.305,
+          "width": 0.44,
+          "height": 0.026,
+          "draw": [
+            {
+              "kind": "spectrum",
+              "colors": [
+                "#FF682E",
+                "#FFBC6B"
+              ],
+              "stroke": 2.6
+            }
+          ],
+          "visibleWhen": [
+            "meter",
+            "!@browse"
+          ]
+        },
+        {
+          "id": "seek",
+          "type": "progress",
+          "x": 0.5,
+          "y": 0.349,
+          "width": 0.78,
+          "heightDp": 31,
+          "style": {
+            "color": "#FF682E",
+            "trackColor": "#45615C",
+            "thickness": 4,
+            "thumbSize": 11
+          },
+          "visibleWhen": "!@browse"
+        },
+        {
+          "id": "time",
+          "type": "time",
+          "x": 0.5,
+          "y": 0.377,
+          "width": 0.78,
+          "heightDp": 20,
+          "style": {
+            "fontSize": 11,
+            "color": "#9FC8B8"
+          },
+          "visibleWhen": "!@browse"
+        },
+        {
+          "id": "wave",
+          "type": "shape",
+          "x": 0.5,
+          "y": 0.432,
+          "width": 0.76,
+          "height": 0.053,
+          "draw": [
+            {
+              "kind": "wave",
+              "stroke": 1.5,
+              "color": "#9DD8BC"
+            }
+          ],
+          "visibleWhen": [
+            "!@browse",
+            "!@lyrics",
+            "!@seekMode"
+          ]
+        },
+        {
+          "id": "lyric",
+          "type": "lyrics",
+          "x": 0.5,
+          "y": 0.425,
+          "width": 0.78,
+          "height": 0.102,
+          "style": {
+            "color": "#E2F8E9",
+            "fontSize": 14,
+            "align": "center"
+          },
+          "visibleWhen": [
+            "@lyrics",
+            "!@browse"
+          ]
+        },
+        {
+          "id": "level",
+          "type": "volume",
+          "x": 0.5,
+          "y": 0.434,
+          "width": 0.74,
+          "heightDp": 32,
+          "style": {
+            "color": "#E2F8E9",
+            "trackColor": "#45615C",
+            "thickness": 4
+          },
+          "visibleWhen": [
+            "@seekMode",
+            "!@browse",
+            "!@lyrics"
+          ]
+        },
+        {
+          "id": "listPlate",
+          "type": "shape",
+          "x": 0.5,
+          "y": 0.334,
+          "width": 0.855,
+          "height": 0.276,
+          "style": {
+            "color": "#102A2B",
+            "corner": 13
+          },
+          "visibleWhen": "@browse"
+        },
+        {
+          "id": "list",
+          "type": "queueList",
+          "x": 0.5,
+          "y": 0.334,
+          "width": 0.825,
+          "height": 0.266,
+          "selectable": true,
+          "highlight": "#39635C",
+          "start": "all",
+          "visibleWhen": "@browse",
+          "item": {
+            "heightDp": 48,
+            "gap": 1,
+            "elements": [
+              {
+                "id": "mini",
+                "type": "artwork",
+                "x": 0.095,
+                "y": 0.5,
+                "widthDp": 36,
+                "heightDp": 36,
+                "style": {
+                  "corner": 4
+                }
+              },
+              {
+                "id": "label",
+                "type": "title",
+                "x": 0.575,
+                "y": 0.5,
+                "width": 0.78,
+                "heightDp": 28,
+                "style": {
+                  "color": "#E2F8E9",
+                  "fontSize": 15,
+                  "fontWeight": 600
+                }
+              }
+            ]
+          }
+        },
+        {
+          "id": "browseLabel",
+          "type": "text",
+          "x": 0.5,
+          "y": 0.529,
+          "width": 0.77,
+          "heightDp": 37,
+          "style": {
+            "fontSize": 13,
+            "fontWeight": 700,
+            "color": "#20282A",
+            "align": "center"
+          },
+          "text": "QUEUE    /    转动选曲",
+          "marquee": false,
+          "visibleWhen": "@browse"
+        },
+        {
+          "id": "seekLabel",
+          "type": "text",
+          "x": 0.5,
+          "y": 0.529,
+          "width": 0.77,
+          "heightDp": 37,
+          "style": {
+            "fontSize": 13,
+            "fontWeight": 700,
+            "color": "#20282A",
+            "align": "center"
+          },
+          "text": "SEEK    /    转动调进度",
+          "marquee": false,
+          "visibleWhen": [
+            "!@browse",
+            "@seekMode"
+          ]
+        },
+        {
+          "id": "volLabel",
+          "type": "text",
+          "x": 0.5,
+          "y": 0.529,
+          "width": 0.77,
+          "heightDp": 37,
+          "style": {
+            "fontSize": 13,
+            "fontWeight": 700,
+            "color": "#20282A",
+            "align": "center"
+          },
+          "text": "VOL    /    转动调音量",
+          "marquee": false,
+          "visibleWhen": [
+            "!@browse",
+            "!@seekMode"
+          ]
+        },
+        {
+          "id": "rim",
+          "type": "shape",
+          "x": 0.5,
+          "y": 0.761,
+          "width": 0.815,
+          "height": 0.397,
+          "style": {
+            "gradient": "linear",
+            "colors": [
+              "#808B8D",
+              "#F8FFFF"
+            ],
+            "gradientAngle": 155
+          },
+          "shape": "circle",
+          "aspectRatio": 1
+        },
+        {
+          "id": "wheel",
+          "type": "shape",
+          "x": 0.5,
+          "y": 0.5,
+          "width": 0.981,
+          "height": 0.981,
+          "style": {
+            "color": "#273134",
+            "gradient": "linear",
+            "colors": [
+              "#394346",
+              "#161D1E"
+            ],
+            "gradientAngle": 160
+          },
+          "relativeTo": "rim",
+          "shape": "circle"
+        },
+        {
+          "id": "ticks",
+          "type": "shape",
+          "x": 0.5,
+          "y": 0.5,
+          "width": 0.947,
+          "height": 0.947,
+          "relativeTo": "rim",
+          "draw": [
+            {
+              "kind": "ticks",
+              "repeat": 60,
+              "stroke": 0.9,
+              "color": "#6B7779"
+            }
+          ]
+        },
+        {
+          "id": "mark",
+          "type": "shape",
+          "x": 0.5,
+          "y": 0.5,
+          "width": 0.948,
+          "height": 0.948,
+          "relativeTo": "rim",
+          "draw": [
+            {
+              "kind": "arc",
+              "stroke": 3,
+              "start": -94,
+              "sweep": 8,
+              "color": "#FF682E"
+            }
+          ],
+          "bind": {
+            "rotate": {
+              "from": "@gesture.rotation",
+              "range": [
+                0,
+                1
+              ]
+            }
+          }
+        },
+        {
+          "id": "menu",
+          "type": "text",
+          "x": 0.5,
+          "y": 0.155,
+          "width": 0.29,
+          "heightDp": 36,
+          "style": {
+            "fontSize": 14,
+            "fontWeight": 800,
+            "color": "#EFF6F5",
+            "align": "center"
+          },
+          "text": "MENU",
+          "marquee": false,
+          "relativeTo": "rim"
+        },
+        {
+          "id": "prev",
+          "type": "text",
+          "x": 0.161,
+          "y": 0.5,
+          "width": 0.29,
+          "heightDp": 36,
+          "style": {
+            "fontSize": 16,
+            "fontWeight": 800,
+            "color": "#EFF6F5",
+            "align": "center"
+          },
+          "text": "◀◀",
+          "marquee": false,
+          "relativeTo": "rim"
+        },
+        {
+          "id": "next",
+          "type": "text",
+          "x": 0.839,
+          "y": 0.5,
+          "width": 0.29,
+          "heightDp": 36,
+          "style": {
+            "fontSize": 16,
+            "fontWeight": 800,
+            "color": "#EFF6F5",
+            "align": "center"
+          },
+          "text": "▶▶",
+          "marquee": false,
+          "relativeTo": "rim"
+        },
+        {
+          "id": "volumeWheel",
+          "type": "shape",
+          "x": 0.5,
+          "y": 0.5,
+          "width": 0.99,
+          "height": 0.99,
+          "style": {
+            "color": "#00000000"
+          },
+          "relativeTo": "rim",
+          "shape": "circle",
+          "visibleWhen": [
+            "!@browse",
+            "!@seekMode"
+          ],
+          "gestures": {
+            "rotate": {
+              "step": "$step",
+              "inner": 0.38,
+              "clockwise": "volume:up",
+              "counterclockwise": "volume:down",
+              "haptic": "tick",
+              "top": "toggle:browse",
+              "left": "previous",
+              "right": "next",
+              "bottom": "playPause",
+              "acceleration": false
+            }
+          }
+        },
+        {
+          "id": "seekWheel",
+          "type": "shape",
+          "x": 0.5,
+          "y": 0.5,
+          "width": 0.99,
+          "height": 0.99,
+          "style": {
+            "color": "#00000000"
+          },
+          "relativeTo": "rim",
+          "shape": "circle",
+          "visibleWhen": [
+            "!@browse",
+            "@seekMode"
+          ],
+          "gestures": {
+            "rotate": {
+              "step": "$step",
+              "inner": 0.38,
+              "clockwise": "seek:5",
+              "counterclockwise": "seek:-5",
+              "haptic": "tick",
+              "top": "toggle:browse",
+              "left": "previous",
+              "right": "next",
+              "bottom": "playPause",
+              "acceleration": false
+            }
+          }
+        },
+        {
+          "id": "listWheel",
+          "type": "shape",
+          "x": 0.5,
+          "y": 0.5,
+          "width": 0.99,
+          "height": 0.99,
+          "style": {
+            "color": "#00000000"
+          },
+          "relativeTo": "rim",
+          "shape": "circle",
+          "visibleWhen": "@browse",
+          "gestures": {
+            "rotate": {
+              "step": "$step",
+              "inner": 0.38,
+              "clockwise": "selection:next",
+              "counterclockwise": "selection:previous",
+              "haptic": "tick",
+              "top": "toggle:browse",
+              "left": "previous",
+              "right": "next",
+              "bottom": "playPause",
+              "acceleration": true
+            }
+          }
+        },
+        {
+          "id": "hub",
+          "type": "shape",
+          "x": 0.5,
+          "y": 0.5,
+          "width": 0.427,
+          "height": 0.427,
+          "style": {
+            "color": "#13191A"
+          },
+          "relativeTo": "rim",
+          "shape": "circle"
+        },
+        {
+          "id": "cap",
+          "type": "shape",
+          "x": 0.5,
+          "y": 0.5,
+          "width": 0.406,
+          "height": 0.406,
+          "style": {
+            "color": "#DCE2E1",
+            "gradient": "linear",
+            "colors": [
+              "#FAFBF9",
+              "#ADB7B8"
+            ],
+            "gradientAngle": 155
+          },
+          "relativeTo": "rim",
+          "shape": "circle"
+        },
+        {
+          "id": "select",
+          "type": "text",
+          "x": 0.5,
+          "y": 0.5,
+          "width": 0.38,
+          "height": 0.38,
+          "style": {
+            "fontSize": 15,
+            "fontWeight": 800,
+            "color": "#20282A",
+            "align": "center"
+          },
+          "text": "选 曲",
+          "marquee": false,
+          "relativeTo": "rim",
+          "visibleWhen": "@browse",
+          "tap": [
+            "selection:play",
+            "off:browse",
+            "haptic:confirm"
+          ]
+        },
+        {
+          "id": "center",
+          "type": "text",
+          "x": 0.5,
+          "y": 0.5,
+          "width": 0.38,
+          "height": 0.38,
+          "style": {
+            "fontSize": 15,
+            "fontWeight": 800,
+            "color": "#20282A",
+            "align": "center"
+          },
+          "text": "切 换",
+          "marquee": false,
+          "relativeTo": "rim",
+          "visibleWhen": "!@browse",
+          "tap": [
+            "toggle:seekMode",
+            "off:lyrics",
+            "haptic:select"
+          ]
+        },
+        {
+          "id": "play",
+          "type": "playPause",
+          "x": 0.5,
+          "y": 0.829,
+          "widthDp": 52,
+          "heightDp": 52,
+          "style": {
+            "color": "#FFFFFF",
+            "iconSize": 26,
+            "background": "#00000000"
+          },
+          "relativeTo": "rim"
+        },
+        {
+          "id": "listHead",
+          "type": "text",
+          "x": 0.5,
+          "y": 0.154,
+          "width": 0.42,
+          "heightDp": 26,
+          "style": {
+            "fontSize": 14,
+            "color": "#E2F8E9",
+            "fontWeight": 700,
+            "align": "center"
+          },
+          "text": "播放队列",
+          "visibleWhen": "@browse"
+        }
+      ]
+    }
+  }
+}

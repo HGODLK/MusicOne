@@ -1,0 +1,73 @@
+{
+  "format": "musicone-player",
+  "schemaVersion": 2,
+  "id": "apple.fluid.gpt-6.3-astra-improved",
+  "name": "GPT 6.3 Astra（疑似AM） 0.4.3-可颂-测试",
+  "author": "MusicOne",
+  "version": "1.4",
+  "description": "上滑或轻触封面展开逐字波浪歌词，左右滑动切歌。",
+  "settings": [
+    {
+      "key": "translation",
+      "label": "显示歌词翻译",
+      "type": "switch",
+      "default": true
+    },
+    {
+      "key": "spacing",
+      "label": "歌词句间距",
+      "type": "slider",
+      "min": 14,
+      "max": 36,
+      "default": 24
+    },
+    {
+      "key": "farBlur",
+      "label": "歌词景深模糊",
+      "type": "switch",
+      "default": true
+    },
+    {
+      "key": "voices",
+      "label": "区分演唱声部",
+      "type": "switch",
+      "default": true
+    },
+    {
+      "key": "credits",
+      "label": "隐藏片头制作信息",
+      "type": "switch",
+      "default": true
+    }
+  ],
+  "layouts": {
+    "phonePortrait": "layouts/phone_portrait.json",
+    "phoneLandscape": "layouts/phone_landscape.json",
+    "tabletPortrait": "layouts/tablet_portrait.json",
+    "tabletLandscape": "layouts/tablet_landscape.json"
+  },
+  "idleAfter": 5000,
+  "capability": "croissant",
+  "tokens": {
+    "primary": "#FFFFFFFF",
+    "quiet": "#BFFFFFFF",
+    "button": "#30FFFFFF"
+  },
+  "components": {
+    "disc": {
+      "defaults": {
+        "diameter": 32
+      },
+      "element": {
+        "type": "shape",
+        "shape": "circle",
+        "anchor": "center",
+        "widthDp": "@prop.diameter",
+        "heightDp": "@prop.diameter",
+        "style": {
+          "color": "@token.button"
+        }
+      }
+    }
+  }
+}

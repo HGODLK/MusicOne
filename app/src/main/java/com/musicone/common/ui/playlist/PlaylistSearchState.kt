@@ -11,7 +11,7 @@ import androidx.compose.runtime.setValue
 import kotlin.math.abs
 
 @Stable
-internal class PlaylistSearchState {
+internal class PlaylistSearchState(val albums: Boolean = false) {
     var expanded by mutableStateOf(false)
     var query by mutableStateOf("")
     var coverHeightPx by mutableIntStateOf(0)
@@ -29,8 +29,8 @@ internal class PlaylistSearchState {
  * 滑动手势直接退出时不经过“先收起搜索”的返回逻辑，保存后重新进入会恢复成输入状态。
  */
 @Composable
-internal fun rememberPlaylistSearchState(playlistId: String): PlaylistSearchState =
-    remember(playlistId) { PlaylistSearchState() }
+internal fun rememberPlaylistSearchState(playlistId: String, albums: Boolean = false): PlaylistSearchState =
+    remember(playlistId, albums) { PlaylistSearchState(albums) }
 
 internal fun List<MusicTrack>.matchingPlaylistQuery(query: String): List<MusicTrack> {
     val keyword = query.trim()

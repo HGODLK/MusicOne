@@ -62,6 +62,13 @@ internal fun hostFlightRadius(corner: Float, stretch: Offset?): CornerRadius {
     return CornerRadius(corner * least / stretch.x, corner * least / stretch.y)
 }
 
+/** 飞行途中外框经 [stretch] 缩放后在屏幕上的真实宽高比，供封面按屏幕比例实时 Crop，避免落地时缩放跳变。 */
+internal fun hostFlightAspectRatio(containerSize: androidx.compose.ui.geometry.Size, stretch: Offset?): Float? {
+    if (stretch == null || stretch.x <= 0f || stretch.y <= 0f ||
+        containerSize.width <= 0f || containerSize.height <= 0f) return null
+    return (containerSize.width * stretch.x) / (containerSize.height * stretch.y)
+}
+
 /** 画面反向补偿外框的拉伸，等比铺满，多出来的部分由外框裁掉。 */
 internal fun hostFlightFill(stretch: Offset?): Offset {
     if (stretch == null || stretch.x <= 0f || stretch.y <= 0f) return Offset(1f, 1f)

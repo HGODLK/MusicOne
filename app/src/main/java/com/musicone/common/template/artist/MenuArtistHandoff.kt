@@ -1,8 +1,7 @@
 package com.musicone
 
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.unit.IntOffset
-import kotlin.math.roundToInt
 
 /** 进入详情前同时记下头像起点和菜单位置，防止详情页挂载触发底页重测把起点改乱。 */
 internal data class MenuArtistHandoff(
@@ -22,5 +21,5 @@ internal fun EntityFrame.retainsMenuArtwork(state: MenuArtistArtworkState): Bool
     motion.moving && sourceMenu?.artistArtworkState === state && !motion.hostBounds.isEmpty &&
         menuImage != null
 
-internal fun menuArtistHandoffOffset(bounds: Rect, host: Rect, translationY: Float): IntOffset =
-    IntOffset((bounds.left - host.left).roundToInt(), (bounds.top - host.top + translationY).roundToInt())
+internal fun menuArtistHandoffOffset(bounds: Rect, host: Rect, translationY: Float): Offset =
+    Offset(bounds.left - host.left, bounds.top - host.top + translationY)

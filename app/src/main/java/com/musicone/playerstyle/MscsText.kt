@@ -41,7 +41,7 @@ import java.util.Locale
 /** 自定义文字里能嵌入的内容；写法为花括号加名称。 */
 internal val MSCS_TEXT_FIELDS = listOf("title", "artist", "album", "quality", "codec", "sampleRate", "bitDepth", "bitrate",
     "position", "duration", "remaining", "clock", "date", "weekday", "index", "count", "prevLyric", "lyric", "translation", "nextLyric",
-    "nextTitle", "nextArtist")
+    "nextTitle", "nextArtist", "previousTitle", "previousArtist")
 private val MSCS_FIELD = Regex("\\{([A-Za-z]+)(?::([^{}]+))?\\}")
 /** 可以另写格式的时间类内容，如 {clock:HH:mm:ss} 或内置汉字格式 {clock:zhFull} / {clock:zhHour} / {clock:zhMin}。 */
 private val MSCS_TIME_FIELDS = mapOf("clock" to "HH:mm", "date" to "M月d日", "weekday" to "EEEE")
@@ -88,7 +88,11 @@ internal fun mscsLyricIndex(times: List<Long>, positionMs: Long): Int = times.in
 @Composable
 internal fun MscsText(extras: MscsElementExtras, env: MscsEnvironment, modifier: Modifier) {
     val style = LocalHostElementStyle.current
-    val rawText by rememberMscsText(extras.text.orEmpty(), env)
+    val original by rememberMscsText(extras.text.orEmpty(), env)
+    val singer by remember(env) { derivedStateOf { env.signals.stage?.singer().orEmpty() } }
+    val rawText = env.runtime.controls.interpolate(original).let {
+        if ("{@line.singer}" in extras.text.orEmpty()) it.replace("{@line.singer}", singer) else it
+    }
     val text = if (style.vertical && '\n' !in rawText) mscsVerticalChars(rawText) else rawText
     val single = extras.maxLines == 1 && !style.vertical
     val handWindow = LocalMscsLineWindow.current
@@ -130,6 +134,7 @@ private fun rememberMscsText(template: String, env: MscsEnvironment): State<Stri
             val item = row
             val track = item?.track ?: preview.value?.track ?: state.currentTrack
             fun position() = env.signals.timeline.value
+            fun previous() = state.queue.getOrNull(state.queue.indexOfFirst { it.id == state.currentTrack?.id } - 1)
             fun next(): MusicTrack? = state.queue.getOrNull(state.queue.indexOfFirst { it.id == state.currentTrack?.id }.let { if (it < 0) -1 else it + 1 })
             fun audio() = env.context.audioInfoAccessOrNull()?.audioInfo
             fun lyric(offset: Int, translated: Boolean = false): String? {
@@ -156,6 +161,8 @@ private fun rememberMscsText(template: String, env: MscsEnvironment): State<Stri
                 "lyric" -> lyric(0)
                 "translation" -> lyric(0, translated = true)
                 "nextLyric" -> lyric(1)
+                "previousTitle" -> previous()?.let { playerPrimaryTitle(it.title) }
+                "previousArtist" -> previous()?.let { playerPrimaryArtists(it.artists) }
                 "nextTitle" -> next()?.let { playerPrimaryTitle(it.title) }
                 "nextArtist" -> next()?.let { playerPrimaryArtists(it.artists) }
                 else -> null

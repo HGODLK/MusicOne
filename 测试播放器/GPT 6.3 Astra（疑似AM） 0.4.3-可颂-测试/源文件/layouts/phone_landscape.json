@@ -1,0 +1,504 @@
+{
+  "baseColor": "#141216",
+  "contentColor": "#FFFFFFFF",
+  "background": [
+    {
+      "type": "flow"
+    },
+    {
+      "type": "gradient",
+      "gradient": "linear",
+      "angle": 180,
+      "colors": [
+        "#26000000",
+        "#0A000000",
+        "#54000000"
+      ]
+    }
+  ],
+  "elements": [
+    {
+      "id": "artwork",
+      "type": "artwork",
+      "anchor": "center",
+      "x": 0.23,
+      "y": 0.3,
+      "style": {
+        "corner": 12,
+        "shadow": 22,
+        "shadowColor": "#66000000",
+        "shadowY": 11,
+        "swipe": true,
+        "transition": "slide"
+      },
+      "states": {
+        "paused": {
+          "scale": 0.84
+        },
+        "idle": {
+          "x": 0.23,
+          "y": 0.4,
+          "widthDp": 220,
+          "heightDp": 220
+        },
+        "paused+idle": {
+          "x": 0.23,
+          "y": 0.4,
+          "widthDp": 220,
+          "heightDp": 220,
+          "scale": 0.86
+        }
+      },
+      "width": 0.38,
+      "height": 0.49,
+      "aspectRatio": 1
+    },
+    {
+      "id": "title",
+      "type": "title",
+      "anchor": "topLeft",
+      "x": 0.23,
+      "dx": -94,
+      "y": 0.615,
+      "widthDp": 108,
+      "heightDp": 24,
+      "style": {
+        "fontSize": 17,
+        "fontWeight": 700,
+        "color": "@token.primary",
+        "align": "left"
+      },
+      "states": {
+        "idle": {
+          "dx": -110,
+          "y": 0.77,
+          "widthDp": 220
+        }
+      }
+    },
+    {
+      "id": "artist",
+      "type": "artist",
+      "anchor": "topLeft",
+      "x": 0.23,
+      "dx": -94,
+      "y": 0.68,
+      "widthDp": 108,
+      "heightDp": 20,
+      "style": {
+        "fontSize": 14,
+        "fontWeight": 500,
+        "color": "@token.quiet",
+        "align": "left"
+      },
+      "states": {
+        "idle": {
+          "dx": -110,
+          "y": 0.84,
+          "widthDp": 220
+        }
+      }
+    },
+    {
+      "id": "favoriteBg",
+      "type": "component",
+      "anchor": "center",
+      "x": 0.23,
+      "dx": 36,
+      "y": 0.675,
+      "states": {
+        "idle": {
+          "opacity": 0
+        }
+      },
+      "use": "disc",
+      "props": {
+        "diameter": 28
+      }
+    },
+    {
+      "id": "favorite",
+      "type": "favorite",
+      "anchor": "center",
+      "x": 0.23,
+      "dx": 36,
+      "y": 0.675,
+      "widthDp": 44,
+      "heightDp": 44,
+      "style": {
+        "icon": "assets/ic_star.png",
+        "activeIcon": "assets/ic_star_fill.png",
+        "iconSize": 16,
+        "color": "#FFFFFFFF",
+        "activeColor": "#FFFFFFFF"
+      },
+      "states": {
+        "idle": {
+          "opacity": 0
+        }
+      }
+    },
+    {
+      "id": "menuBg",
+      "type": "component",
+      "anchor": "center",
+      "x": 0.23,
+      "dx": 82,
+      "y": 0.675,
+      "states": {
+        "idle": {
+          "opacity": 0
+        }
+      },
+      "use": "disc",
+      "props": {
+        "diameter": 28
+      }
+    },
+    {
+      "id": "menu",
+      "type": "menu",
+      "anchor": "center",
+      "x": 0.23,
+      "dx": 82,
+      "y": 0.675,
+      "widthDp": 44,
+      "heightDp": 44,
+      "style": {
+        "icon": "assets/ic_more.png",
+        "iconSize": 15,
+        "color": "#FFFFFFFF"
+      },
+      "states": {
+        "idle": {
+          "opacity": 0
+        }
+      }
+    },
+    {
+      "id": "progress",
+      "type": "progress",
+      "anchor": "center",
+      "x": 0.23,
+      "y": 0.785,
+      "widthDp": 188,
+      "heightDp": 22,
+      "style": {
+        "thickness": 6,
+        "color": "#B3FFFFFF",
+        "trackColor": "#2EFFFFFF",
+        "overscroll": {
+          "stretch": 0.04,
+          "follow": 3,
+          "stiffness": 160,
+          "damping": 0.85
+        }
+      },
+      "states": {
+        "seeking": {
+          "style": {
+            "thickness": 12,
+            "color": "#FFFFFFFF"
+          }
+        },
+        "idle": {
+          "opacity": 0
+        }
+      }
+    },
+    {
+      "id": "previous",
+      "type": "previous",
+      "anchor": "center",
+      "x": 0.23,
+      "dx": -64,
+      "y": 0.9,
+      "widthDp": 48,
+      "heightDp": 48,
+      "style": {
+        "icon": "assets/ic_prev.png",
+        "iconSize": 31,
+        "color": "#FFFFFFFF"
+      },
+      "states": {
+        "idle": {
+          "opacity": 0
+        }
+      }
+    },
+    {
+      "id": "playPause",
+      "type": "playPause",
+      "anchor": "center",
+      "x": 0.23,
+      "y": 0.9,
+      "widthDp": 50,
+      "heightDp": 50,
+      "style": {
+        "color": "#FFFFFFFF"
+      },
+      "states": {
+        "idle": {
+          "opacity": 0
+        }
+      }
+    },
+    {
+      "id": "next",
+      "type": "next",
+      "anchor": "center",
+      "x": 0.23,
+      "dx": 64,
+      "y": 0.9,
+      "widthDp": 48,
+      "heightDp": 48,
+      "style": {
+        "icon": "assets/ic_next.png",
+        "iconSize": 31,
+        "color": "#FFFFFFFF"
+      },
+      "states": {
+        "idle": {
+          "opacity": 0
+        }
+      }
+    },
+    {
+      "id": "lyrics",
+      "type": "lyrics",
+      "anchor": "center",
+      "x": 0.706,
+      "y": 0.5,
+      "height": 0.9,
+      "style": {
+        "fontSize": 25,
+        "fontWeight": 700,
+        "activeFontWeight": 700,
+        "lineHeight": 1.21,
+        "spacing": "$spacing",
+        "align": "left",
+        "position": 0.28,
+        "activeScale": 1,
+        "farBlur": "$farBlur",
+        "farOpacity": 0.36,
+        "fadeTop": 0.115,
+        "fadeBottom": 0.16,
+        "color": "#FFFFFFFF",
+        "translation": "$translation",
+        "translationSize": 16,
+        "translationColor": "#B0FFFFFF",
+        "wordSoftEdge": 21,
+        "glowColor": "#60FFFFFF"
+      },
+      "wordBind": {
+        "split": "char",
+        "overlap": 2.35,
+        "bridgeMs": 150,
+        "y": [
+          {
+            "from": "@word.progress",
+            "in": [
+              0,
+              0.05,
+              0.11,
+              0.18,
+              0.26,
+              0.34,
+              0.42,
+              0.5,
+              0.58,
+              0.66,
+              0.74,
+              0.82,
+              0.89,
+              0.95,
+              1
+            ],
+            "range": [
+              0,
+              -0.02,
+              -0.092,
+              -0.245,
+              -0.497,
+              -0.821,
+              -1.196,
+              -1.6,
+              -2.004,
+              -2.379,
+              -2.703,
+              -2.955,
+              -3.108,
+              -3.18,
+              -3.2
+            ]
+          },
+          {
+            "from": "@word.duration",
+            "in": [
+              60,
+              100,
+              160,
+              240,
+              360,
+              520,
+              800,
+              1200
+            ],
+            "range": [
+              0.55,
+              0.62,
+              0.73,
+              0.84,
+              0.94,
+              1,
+              1.07,
+              1.125
+            ]
+          }
+        ],
+        "glow": [
+          {
+            "from": "@word.elapsed",
+            "in": [
+              -115,
+              -80,
+              -45,
+              -10,
+              30,
+              75,
+              125,
+              190,
+              270,
+              360
+            ],
+            "range": [
+              0,
+              0.055,
+              0.22,
+              0.56,
+              1.13,
+              1.91,
+              2.73,
+              3.48,
+              3.96,
+              4.1
+            ]
+          },
+          {
+            "from": "@word.remaining",
+            "in": [
+              -390,
+              -335,
+              -265,
+              -190,
+              -120,
+              -60,
+              0,
+              80,
+              160,
+              240
+            ],
+            "range": [
+              0,
+              0.018,
+              0.087,
+              0.234,
+              0.45,
+              0.643,
+              0.805,
+              0.933,
+              0.989,
+              1
+            ]
+          },
+          {
+            "from": "@word.duration",
+            "in": [
+              70,
+              160,
+              320,
+              550,
+              850,
+              1200
+            ],
+            "range": [
+              0.45,
+              0.55,
+              0.72,
+              0.89,
+              1.04,
+              1.14
+            ]
+          }
+        ]
+      },
+      "lineBind": {
+        "delay": {
+          "from": "@line.offset",
+          "in": [
+            -3,
+            0,
+            1,
+            3,
+            6
+          ],
+          "range": [
+            16,
+            0,
+            32,
+            86,
+            138
+          ]
+        },
+        "stiffness": {
+          "from": "@line.distance",
+          "in": [
+            0,
+            2,
+            6
+          ],
+          "range": [
+            185,
+            162,
+            130
+          ]
+        },
+        "damping": {
+          "from": "@line.distance",
+          "in": [
+            0,
+            6
+          ],
+          "range": [
+            1,
+            1
+          ]
+        }
+      },
+      "lyricStage": {
+        "roles": "$voices",
+        "hideCredits": "$credits",
+        "gapMs": 4800,
+        "enterMs": 220,
+        "leaveMs": 380,
+        "focusScale": 1,
+        "inactive": 1,
+        "translationDelay": 110,
+        "translationDim": 0.82,
+        "backingScale": 0.79,
+        "chorusAlign": "center",
+        "dots": 3,
+        "dotSize": 8,
+        "colors": [
+          "#FFFFFFFF",
+          "#FFEAF4FF"
+        ]
+      },
+      "width": 0.535
+    }
+  ],
+  "systemBars": {
+    "status": "light",
+    "navigation": "light"
+  }
+}

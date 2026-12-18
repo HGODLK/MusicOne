@@ -10,6 +10,8 @@ internal const val LYRIC_WORD_JUMP_HOLD_SECONDS = .45f
 /** 明暗跟随演唱时间，共用行级帧循环。 */
 internal class LyricWordLightMotion {
     private var ranges = emptyList<LyricHighlightRange>()
+    private var bridge: LyricWordBridge? = null
+    private var bridgeLimit = 0L
     private var samples = emptyList<LyricWordSample>()
     private var progressMs: (() -> Long)? = null
     private var enabled = false
@@ -40,7 +42,7 @@ internal class LyricWordLightMotion {
 
     fun configure(
         ranges: List<LyricHighlightRange>, progressMs: (() -> Long)?,
-        enabled: Boolean, focused: Boolean, animate: Boolean, allowTail: Boolean = false,
+        enabled: Boolean, focused: Boolean, animate: Boolean, allowTail: Boolean = false, bridgeMs: Long = 0L,
     ) {
         this.progressMs = progressMs
         val position = progressMs?.invoke() ?: 0L
@@ -75,6 +77,13 @@ internal class LyricWordLightMotion {
             jumpHoldSeconds = 0f
             strength = LyricWordSample(1f)
             drawRevision++
+        }
+        // 与扫光共用同一帧、跳转和冻结逻辑，额外采样只发生在有短停顿的词上。
+        val limit = if (animate) bridgeMs else 0L
+        if (limit != bridgeLimit || !sameWords || enabling || released) {
+            bridgeLimit = limit
+            bridge = LyricWordBridge.create(ranges, limit, position)
+            if (sameWords && initialized && !released && !enabling) drawRevision++
         }
         this.ranges = ranges
         this.enabled = enabled && progressMs != null
@@ -126,6 +135,7 @@ internal class LyricWordLightMotion {
         if (clockJumped || jumpHoldSeconds > 0f || lightDeadlineNanos != null) return true
         if (strength.moving(if (enabled) 1f else 0f)) return true
         val position = observedPosition() ?: return false
+        if (bridge?.moving(position) == true) return true
         return samples.indices.any { samples[it].moving(target(ranges[it].word, position)) }
     }
 
@@ -145,7 +155,8 @@ internal class LyricWordLightMotion {
         if (finishingTail && (snap || position >= tailDeadlineMs ||
             (position >= (ranges[tailIndex].word?.endMs ?: 0L) && !samples[tailIndex].moving(1f)))) cancelTail()
         val strengthChanged = strength.follow(if (enabled) 1f else 0f, seconds, snap)
-        var changed = lightDue || strengthChanged
+        val bridgeChanged = bridge?.advance(position, seconds, snap) == true
+        var changed = lightDue || strengthChanged || bridgeChanged
         for (index in samples.indices) {
             val wordChanged = samples[index].follow(target(ranges[index].word, position), seconds, snap)
             changed = changed || wordChanged
@@ -171,7 +182,17 @@ internal class LyricWordLightMotion {
         return lyricWordSweepAlpha(samples[index].position, horizontalFraction, strength.position, animate)
     }
 
+    internal fun elapsed(index: Int): Float {
+        val word = ranges.getOrNull(index)?.word ?: return 0f
+        return ((progressMs?.invoke() ?: word.startMs) - word.startMs).toFloat()
+    }
+
     internal val rangeCount: Int get() = ranges.size
+    internal fun waveProgress(index: Int): Float {
+        val original = sweepProgress(index)
+        return bridge?.progress(index, original) ?: original
+    }
+
     internal fun sweepProgress(index: Int): Float = if (ranges[index].word == null) 1f else samples[index].position
     internal val sweepStrength: Float get() = strength.position
     internal val spatialLight: Boolean get() = animate

@@ -15,7 +15,8 @@ private const val SAMPLE_ROOT = "https://raw.githubusercontent.com/HGODLK/MusicO
 internal val PLAYER_SAMPLES = listOf(
     PlayerSample("DeepSeek V4.1 Flash 1214", "foldline.deepseek-v4.1-flash-1214"),
     PlayerSample("Claude Opus 5.5", "neiye.claude-opus-5.5"),
-    PlayerSample("GPT 6.3 Astra", "apple.fluid.gpt-6.3-astra"),
+    PlayerSample("GPT 6.3 Astra（疑似AM）", "apple.fluid.gpt-6.3-astra-improved"),
+    PlayerSample("GPT 6.3 Astra Classic iPod", "musicone.classic.lcd"),
     PlayerSample("MiMo V2.6 Pro", "liusheng.mimo-v2.6-pro"),
     PlayerSample("MiniMax M4", "liubai.minimax-m4.v3"),
     PlayerSample("Claude Sonnet 5.5", "claude-opus-5-5-claude-duet.shuye"),

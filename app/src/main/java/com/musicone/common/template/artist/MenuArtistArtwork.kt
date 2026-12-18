@@ -125,8 +125,8 @@ internal fun RetainedMenuArtistArtworkOverlay(state: MenuArtistArtworkState, fra
                     val excluded = frame.sourceKey.takeIf { frame.motion.hasSharedCover }
                     val offset = menuArtistHandoffOffset(bounds, frame.motion.hostBounds,
                         with(density) { -EntitySourceDrift.toPx() * progress })
-                    translationX = offset.x.toFloat()
-                    translationY = offset.y.toFloat()
+                    translationX = offset.x
+                    translationY = offset.y
                     alpha = if (frame.retainsMenuArtwork(state) &&
                         retainMenuArtistSlot(slot.key, slot.visible, excluded)) retainedMenuArtworkAlpha(progress) else 0f
                 },

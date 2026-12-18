@@ -7,7 +7,7 @@ MusicOne 音源 SDK、本仓库提供的音源包、接入示例与文档采用 
 * **`source-sdk.aar`**：由本仓库 `source-sdk` 构建的公开 SDK 产物，与同一提交的宿主配套。
 * **[README.md](README.md)**：本页，提供音源类型选择、独立脚手架模板与打包流程。
 * **[可自定义功能.md](可自定义功能.md)**：介绍页面组织形态、公共 UI 组件复用与音源内嵌播放器。
-* **[播放器接入规范.md](播放器接入规范.md)**：制作 `.mscs` 纯数据播放器，以及随音源清单 `players` 内嵌播放器。
+* **[播放器接入规范.md](播放器接入规范.md)**：制作 `.mscs` 播放器，以及随音源清单 `players` 内嵌播放器。
 * **[歌词注音与翻译规范.md](歌词注音与翻译规范.md)**：说明音源如何提供歌词翻译和注音。
 * **[Agent音源接入完整规范.md](Agent音源接入完整规范.md)**：提供所有公开接口、数据模型、生命周期及第 17 章完整 SDK 声明源码。
 
@@ -249,7 +249,7 @@ Copy-Item build/outputs/apk/release/*.apk ./my-source.mscp
 | **统计平台收听时长与打卡** | 可选 `SourcePlaybackSessionProvider` | [播放会话](Agent音源接入完整规范.md#playback-session) |
 | **检测平台会员与专属角标** | 可选 `SourceMembershipProvider` | [会员检测](Agent音源接入完整规范.md#membership-detection) |
 | **音源自带播放页** | 音源清单 `players` + 内嵌 `.mscs` | [播放器接入规范](播放器接入规范.md) |
-| **制作可单独导入的播放器** | 纯数据 `.mscs` | [播放器接入规范](播放器接入规范.md) |
+| **制作可单独导入的播放器** | 声明式或带受限脚本的 `.mscs` | [播放器接入规范](播放器接入规范.md) |
 | **查看全部底层接口原件** | 第 17 章完整 SDK 源码声明 | [SDK 完整声明与默认实现](Agent音源接入完整规范.md#sdk-declarations) |
 
 > 提示：需要参考多功能复杂音源（如多页登录、动态货架、故障注入隔离等）时，可查看仓库的 `examples/` 与 `source-packs/`；普通音源依照本页脚手架即可独立交付。

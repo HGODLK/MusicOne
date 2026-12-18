@@ -36,6 +36,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.LayoutCoordinates
@@ -140,19 +141,32 @@ internal class HostPlayerComponents(
             modulateAlpha = true,
             autoMixDriven = item == null,
         ) { current ->
-            ArtworkBitmapOrPlaceholder(
-                bitmap = current.bitmap,
-                start = current.identity.start,
-                end = current.identity.end,
-                mark = current.identity.mark,
-                modifier = if (stretch == null) Modifier.fillMaxSize() else Modifier.fillMaxSize().graphicsLayer {
-                    val fill = hostFlightFill(stretch())
-                    scaleX = fill.x
-                    scaleY = fill.y
-                },
-                markSize = 24.sp,
-                shape = if (corner == null) shape else RectangleShape,
-            )
+            val bitmap = current.bitmap
+            if (bitmap != null && stretch != null) {
+                val image = remember(bitmap) { bitmap.asImageBitmap() }
+                // 共享飞行期间按屏幕实时显示框比例 Crop 绘制，避免非正方形槽位经 hostFlightFill 二次放大并在落地瞬间缩回。
+                androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
+                    drawCoverBitmap(
+                        image,
+                        Rect(Offset.Zero, size),
+                        destinationAspectRatio = hostFlightAspectRatio(size, stretch()),
+                    )
+                }
+            } else {
+                ArtworkBitmapOrPlaceholder(
+                    bitmap = bitmap,
+                    start = current.identity.start,
+                    end = current.identity.end,
+                    mark = current.identity.mark,
+                    modifier = if (stretch == null) Modifier.fillMaxSize() else Modifier.fillMaxSize().graphicsLayer {
+                        val fill = hostFlightFill(stretch())
+                        scaleX = fill.x
+                        scaleY = fill.y
+                    },
+                    markSize = 24.sp,
+                    shape = if (corner == null) shape else RectangleShape,
+                )
+            }
         }
     }
 

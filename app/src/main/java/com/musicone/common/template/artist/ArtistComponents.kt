@@ -25,11 +25,16 @@ internal fun ArtistAlbumList(
     bottomInset: Dp,
     appearance: State<ArtistAppearance>,
     contentMounted: Boolean = true,
+    query: String = "",
 ) {
+    val keyword = query.trim()
+    val results = remember(data.albums, keyword) {
+        if (keyword.isEmpty()) data.albums else data.albums.filter { it.title.contains(keyword, ignoreCase = true) }
+    }
     val navigation = LocalEntityNavigation.current
     LazyColumn(state = scroll, modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = bottomInset + 24.dp)) {
-        if (contentMounted) items(data.albums, key = { it.id }) { album ->
+        if (contentMounted) items(results, key = { it.id }) { album ->
             Row(Modifier.fillMaxWidth().clickable { navigation?.open(EntityTarget.Album(album), sourceKey = "artist-album:${album.id}") }.padding(vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 RemoteArtwork(album.artworkUrl, album.artworkStart, album.artworkEnd, album.artworkMark,
@@ -44,8 +49,8 @@ internal fun ArtistAlbumList(
         if (contentMounted) item { ArtistLiveTheme(appearance) {
             ArtistLoadMore(data.albumLoading, data.albumError, data.albumNext != null, data::loadAlbums)
         } }
-        if (contentMounted && data.albums.isEmpty() && !data.albumLoading && data.albumError == null) {
-            item { Text("暂无专辑", Modifier.padding(20.dp)) }
+        if (contentMounted && results.isEmpty() && data.albumNext == null && !data.albumLoading && data.albumError == null) {
+            item { Text(if (keyword.isEmpty()) "暂无专辑" else "没有找到相关专辑", Modifier.padding(20.dp)) }
         }
     }
 }

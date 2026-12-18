@@ -9,7 +9,7 @@ import kotlin.math.floor
 internal const val MSCS_FORMAT = "musicone-player"
 
 /** 支持的最高布局协议版本；高于该版本的清单直接拒绝，避免误读未知语义。 */
-internal const val MSCS_SCHEMA_VERSION = 1
+internal const val MSCS_SCHEMA_VERSION = 2
 
 /** 支持的播放页布局形态；允许只提供平板形态。 */
 /** 归档本身完好，只是内容不合规范或这一版还不认识；保存着的包不能因此当成损坏。 */
@@ -61,7 +61,7 @@ private val MSCS_SAFE_ASSET_SEGMENT = Regex("[A-Za-z0-9][A-Za-z0-9._-]*")
 /**
  * 校验整个 MSCS 包，并就地补齐格式声明、裁剪数值。
  *
- * 没写 schemaVersion 时按当前版本处理，高于当前版本的直接拒绝。
+ * 没写 schemaVersion 时按旧版 1 处理，高于当前版本的直接拒绝。
  * 校验失败统一抛出 IllegalArgumentException，调用方应回退到内置布局，避免界面被锁死。
  */
 internal fun validateMscs(pack: MscsPackage) {
@@ -80,11 +80,16 @@ internal fun mscsLayout(pack: MscsPackage, form: String): JSONObject? {
     val layouts = pack.manifest.optJSONObject("layouts") ?: return null
     if (!layouts.has(form) || layouts.isNull(form)) return null
     return when (val value = layouts.get(form)) {
-        is JSONObject -> deepCopyMscsJson(value)
+        is JSONObject -> {
+            val layout = expandMscsLayout(pack.manifest, value, form)
+            if (layout !== value) validateMscsLayout(layout, "布局 $form", settings, pack.assets,
+                mscsExtendedScope(pack.manifest, settings, pack.assets))
+            deepCopyMscsJson(layout)
+        }
         is String -> {
             val path = validateMscsLayoutPath(value)
             val bytes = pack.assets[path] ?: throw IllegalArgumentException("布局文件不存在：$path")
-            val parsed = parseMscsJsonObject(bytes, "布局文件 $path")
+            val parsed = expandMscsLayout(pack.manifest, parseMscsJsonObject(bytes, "布局文件 $path"), form)
             validateMscsLayout(parsed, "布局文件 $path", settings, pack.assets,
                 mscsExtendedScope(pack.manifest, settings, pack.assets))
             deepCopyMscsJson(parsed)
@@ -96,7 +101,7 @@ internal fun mscsLayout(pack: MscsPackage, form: String): JSONObject? {
 /** 内部校验入口：返回已校验的设置与颜色键表，供元素 visibleWhen 引用检查复用。 */
 private fun validateMscsInternal(pack: MscsPackage): Map<String, JSONObject> {
     val manifest = pack.manifest
-    mscsGuard { migrateMscsManifest(manifest) }
+    mscsGuard { migrateMscsManifest(manifest); mscsProgram(pack) }
     mscsGuard { require(manifest.opt("format") == MSCS_FORMAT) { "format 必须为 $MSCS_FORMAT" } }
     mscsGuard { require(MSCS_SAFE_ID.matches(requireMscsString(manifest, "id", "清单"))) { "清单 id 含非法字符或长度超出限制" } }
     mscsGuard { require(requireMscsString(manifest, "name", "清单").isNotBlank()) { "清单 name 不能为空" } }
@@ -122,7 +127,7 @@ private fun migrateMscsManifest(manifest: JSONObject) {
     require(version >= 0) { "MSCS schemaVersion 不能为负数：$version" }
     if (version == 0) {
         if (!manifest.has("format") || manifest.isNull("format")) manifest.put("format", MSCS_FORMAT)
-        manifest.put("schemaVersion", MSCS_SCHEMA_VERSION)
+        manifest.put("schemaVersion", 1)
     }
 }
 

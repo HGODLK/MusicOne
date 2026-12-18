@@ -21,6 +21,8 @@
         android:label="@string/app_name"
         android:supportsRtl="true"
         android:theme="@style/Theme.MusicOne">
+        <service android:name="com.musicone.playerstyle.ScriptService" android:exported="false"
+            android:process=":player_script" android:isolatedProcess="true" />
         <profileable android:shell="${musiconeTrace}" />
         <activity
             android:name="com.musicone.MainActivity"

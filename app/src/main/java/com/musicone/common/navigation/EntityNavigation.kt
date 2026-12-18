@@ -16,6 +16,7 @@ internal sealed interface EntityTarget {
 }
 
 internal class EntityFrame(val key: Long, val target: EntityTarget, var sourceMenu: MainSourcePlaylistSongMenuState?, scope: CoroutineScope) {
+    val albumToolbar = PlaylistToolbarOverlayState()
     val floatingTools = PlaylistFloatingToolsOverlayState()
     var statusBarColor by mutableStateOf<androidx.compose.ui.graphics.Color?>(null)
     var origin = sourceMenu?.surfaceBounds ?: Rect.Zero

@@ -1,0 +1,12 @@
+cmake_minimum_required(VERSION 3.22)
+project(mscs LANGUAGES CXX)
+# Luau 0.750，d87dca357ec377579c12e68651356f7d08fbedfb。只编译源码前端与解释器。
+add_library(mscs SHARED Script.cpp)
+foreach(part Common Ast Bytecode Compiler VM)
+    file(GLOB sources CONFIGURE_DEPENDS luau/${part}/src/*.cpp)
+    target_sources(mscs PRIVATE ${sources})
+    target_include_directories(mscs PRIVATE luau/${part}/include)
+endforeach()
+target_compile_features(mscs PRIVATE cxx_std_17)
+target_compile_options(mscs PRIVATE -fvisibility=hidden -fvisibility-inlines-hidden -Os)
+target_link_options(mscs PRIVATE -Wl,--gc-sections)
