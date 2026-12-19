@@ -67,8 +67,8 @@ internal fun MscsBackground(
             }
         }
         MscsBackgroundType.SOLID, MscsBackgroundType.GRADIENT -> MscsColorBackdrop(spec, visualModifier)
-        // 封面背景由 MscsExtendedBackground 绘制
-        MscsBackgroundType.COVER -> Unit
+        // 封面和视频背景由 MscsExtendedBackground 绘制
+        MscsBackgroundType.COVER, MscsBackgroundType.VIDEO -> Unit
         MscsBackgroundType.IMAGE -> {
             val bytes = spec.asset?.let { assets[it] }
             val image = remember(spec.asset, bytes) { cache.image(spec.asset, bytes) }

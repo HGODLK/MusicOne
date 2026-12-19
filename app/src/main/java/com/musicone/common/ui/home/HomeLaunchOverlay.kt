@@ -42,7 +42,13 @@ internal fun HomeLaunchOverlay(
         repeat(2) { withFrameNanos { } }
         launch.covering = false
     }
-    val animated = remember { HomeLaunchGate.process.takeAnimation() && !com.musicone.stats.ListeningOverlays.onboarding }
+    val animated = remember {
+        val take = HomeLaunchGate.process.takeAnimation()
+        if (take && com.musicone.stats.ListeningOverlays.onboarding) {
+            HomeLaunchGate.process.markAnimationFinished()
+            false
+        } else take
+    }
     if (animated) HomeLaunchAnimation()
     else if (launch.covering) Box(
         Modifier
@@ -57,25 +63,30 @@ private fun HomeLaunchAnimation() {
     val background = MaterialTheme.colorScheme.background
     val ink = MaterialTheme.colorScheme.onBackground
     val mark = remember { HomeLaunchMark() }
-    val clock = remember { HomeLaunchClock(HomeLaunchGate.process) }
+    val gate = HomeLaunchGate.process
+    val clock = remember { HomeLaunchClock(gate) }
     var finished by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         var last = withFrameNanos { it }
-        while (!finished && !clock.finished) {
+        while (!finished && !clock.finished && !gate.handedOffToStory) {
             withFrameNanos { now ->
                 clock.advance(now - last)
                 last = now
             }
         }
         finished = true
+        gate.markAnimationFinished()
     }
-    if (finished) return
+    if (finished || gate.handedOffToStory) return
     // 开始淡出后首页就能操作，遮罩不再拦截触摸。
     val covering by remember { derivedStateOf { clock.elapsedMillis < HomeLaunchTimeline.ExitStartMillis } }
     Box(
         Modifier
             .fillMaxSize()
-            .then(if (covering) Modifier.homeLaunchCover { finished = true } else Modifier)
+            .then(if (covering) Modifier.homeLaunchCover {
+                finished = true
+                gate.markAnimationFinished()
+            } else Modifier)
             .drawBehind { mark.draw(this, clock.elapsedMillis, background, ink) },
     )
 }

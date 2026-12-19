@@ -5,7 +5,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /** 只读不写的播放器工具；重新生成回复时也能用。 */
-internal val AI_PLAYER_READS = setOf(
+internal val AI_PLAYER_READS = mioMediaNames.keys + setOf(
     "player_list", "player_read", "player_guide", "player_draft_check", "player_snapshot",
     "show_player_draft", "show_images", "preset_list",
 )
@@ -20,7 +20,7 @@ internal fun aiPlayerToolSchema(): List<JSONObject> {
         JSONObject().put("type", "function").put("function", JSONObject().put("name", name).put("description", description)
             .put("parameters", JSONObject().put("type", "object").put("properties", JSONObject(properties)).put("required", JSONArray(required))))
     val operation = JSONObject().put("type", "object").put("properties", JSONObject()
-        .put("op", string("put_element新增或整个替换/update_element改部分字段/remove_element/move_element/set_layout改背景等整页字段/put_form写整张布局/copy_form/remove_form/set_manifest改名称、设置、状态等清单字段/put_asset把用户图片编号存入草稿素材/remove_asset移除草稿素材/put_luau写入进阶脚本并启用可颂/use_preset把预设整份复制进播放器"))
+        .put("op", string("put_element新增或整个替换/update_element改部分字段/remove_element/move_element/set_layout改背景等整页字段/put_form写整张布局/copy_form/remove_form/set_manifest改名称、设置、状态等清单字段/put_asset把图片或视频编号存入草稿素材/remove_asset移除草稿素材/put_luau写入进阶脚本并启用可颂/use_preset把预设整份复制进播放器"))
         .put("preset", string("use_preset的预设库id或预设草稿id")).put("as", string("use_preset的引用名，组件写成“引用名.组件名”，同名再引用即更新"))
         .put("source", string("put_luau的完整Luau源码，先查可颂脚本规范"))
         .put("form", JSONObject().put("description", "$FORMS；写数组可同时改几个").put("anyOf", JSONArray()
@@ -29,7 +29,7 @@ internal fun aiPlayerToolSchema(): List<JSONObject> {
         .put("changes", anyObject("只写要改的字段，对象逐层合并，null删除，数组整个替换")).put("layout", anyObject("put_form的完整布局"))
         .put("parent", string("放进哪个group/stack/queueList，空为最外层")).put("before", string("插到哪个同层元素之前")).put("after", string("插到哪个同层元素之后，越靠后越在上层"))
         .put("from", string("copy_form的来源形态")).put("to", JSONObject().put("type", "array").put("items", JSONObject().put("type", "string")).put("description", "copy_form的目标形态"))
-        .put("path", string("put_asset/remove_asset的草稿素材路径，如assets/bg.jpg")).put("imageId", string("put_asset引用的用户图片编号")))
+        .put("path", string("put_asset/remove_asset的草稿素材路径，如assets/bg.jpg")).put("mediaId", string("put_asset用原始图片或视频编号，路径后缀与原件一致")).put("imageId", string("兼容旧图片编号")))
         .put("required", JSONArray(listOf("op")))
     return listOf(
         tool("player_list", "列出可用的自定义播放页、各设备当前所选，以及已有草稿（可跨会话继续）。"),
@@ -46,7 +46,7 @@ internal fun aiPlayerToolSchema(): List<JSONObject> {
         tool("player_draft_edit", "按顺序修改草稿并立即保存，返回检查结果。按元素改，不要整份重写；任何一条写错则整批不生效。", mapOf(
             "draftId" to string("草稿id"), "operations" to JSONObject().put("type", "array").put("items", operation)), listOf("draftId", "operations")),
         tool("player_draft_check", "按导入规则检查草稿，一次列出全部错误和被自动收到范围内的数值。", mapOf("draftId" to string("草稿id")), listOf("draftId")),
-        tool("player_snapshot", "在后台把草稿或现有播放器画出来截图，返回每个元素的实际位置和提示（出界、重叠、文字截断、对比度）；模型能看图时附上画面。不影响正在用的播放器。", mapOf(
+        tool("player_snapshot", "在后台把草稿或现有播放器画出来截图，返回每个元素的实际位置和提示（出界、重叠、文字截断、对比度）；只返回引用，调用view_image查看画面。不影响正在用的播放器。", mapOf(
             "target" to string("draftId或播放器key"), "song" to string("sample内置示例（默认，长歌名、逐字歌词和翻译）/current当前歌曲"),
             "shots" to JSONObject().put("type", "array").put("description", "最多5张，不写则截用户当前形态").put("items", JSONObject().put("type", "object")
                 .put("properties", JSONObject().put("form", string(FORMS))
@@ -59,9 +59,9 @@ internal fun aiPlayerToolSchema(): List<JSONObject> {
             "imageIds" to JSONObject().put("type", "array").put("items", JSONObject().put("type", "string"))
                 .put("description", "可选：附带展示的截图或图片编号（来自 player_snapshot 返回的 imageId 或用户上传的图片编号）"),
             "note" to string("可选：给用户看的简短说明")), listOf("draftId")),
-        tool("show_images", "在聊天回复下方直接贴出一组图片（支持 player_snapshot 返回的 imageId 或工作区图片编号），用户点击可查看大图。", mapOf(
+        tool("show_images", "在聊天回复下方直接展示一组图片或视频（支持 player_snapshot 返回的 imageId 或工作区图片编号），用户点击可查看大图。", mapOf(
             "imageIds" to JSONObject().put("type", "array").put("items", JSONObject().put("type", "string"))
-                .put("description", "要展示的图片编号列表")), listOf("imageIds")),
+                .put("description", "要展示的图片或视频编号列表")), listOf("imageIds")),
         tool("prepare_player_install", "准备把草稿导入到播放器管理，并可覆盖同名旧包或立即切换指定设备的播放页；需要用户原生确认，支持撤销。", mapOf(
             "draftId" to string("草稿id"),
             "overwrite" to JSONObject().put("type", "boolean").put("description", "同id自定义播放器已存在时是否覆盖（默认true；false另存为副本）"),

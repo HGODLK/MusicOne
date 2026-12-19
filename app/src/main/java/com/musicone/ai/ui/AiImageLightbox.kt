@@ -11,7 +11,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.BrokenImage
-import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
@@ -85,6 +85,12 @@ internal fun AiImageLightbox(request: AiImagePreviewRequest?, onDismiss: () -> U
 
     BackHandler(enabled = !closing, onBack = startDismiss)
 
+    androidx.compose.ui.window.Dialog(onDismissRequest = startDismiss,
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth=false,decorFitsSystemWindows=false)) {
+    if (id.isMioVideo()) {
+        MioVideoPreview(id,startDismiss)
+        return@Dialog
+    }
     val fullBitmap = rememberAiWorkspaceBitmap(id, AI_UPLOAD_MAX_LONG_SIDE)
     val thumbBitmap = remember(id) { cachedAiWorkspaceThumbnail(id) }
     val displayBitmap = fullBitmap ?: thumbBitmap
@@ -187,14 +193,15 @@ internal fun AiImageLightbox(request: AiImagePreviewRequest?, onDismiss: () -> U
             )
         }
         Surface(
-            modifier = Modifier.align(Alignment.TopEnd).safeDrawingPadding().padding(16.dp)
+            modifier = Modifier.align(Alignment.TopStart).safeDrawingPadding().padding(16.dp)
                 .graphicsLayer { alpha = fraction },
             shape = CircleShape,
             color = Color.Black.copy(alpha = .56f),
         ) {
             IconButton(onClick = startDismiss) {
-                Icon(Icons.Rounded.Close, contentDescription = "关闭大图", tint = Color.White)
+                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "返回 Mio", tint = Color.White)
             }
         }
+    }
     }
 }

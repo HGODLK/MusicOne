@@ -98,6 +98,28 @@ internal class PlayerWorkspace(private val root: File, private val limit: Long =
         return id
     }
 
+    /** 原件流式写入，缩略图单独保存；编号携带格式、尺寸与字节数，不泄露本地路径。 */
+    @Synchronized fun addMedia(source: File, format: String, width: Int, height: Int, preview: ByteArray): String {
+        require(format.matches(Regex("[a-z0-9]{2,8}")) && width > 0 && height > 0)
+        val id = "u-$format-$width-$height-${source.length()}-${UUID.randomUUID().toString().take(12)}"
+        require(SAFE_NAME.matches(id))
+        val raw = File(uploads, "$id.raw")
+        ensureRoom(source.length() + preview.size, raw, emptySet())
+        write(File(uploads, "$id.jpg"), preview, emptySet())
+        try {
+            source.inputStream().use { input -> raw.outputStream().use { input.copyTo(it) } }
+            return id
+        } catch (error: Throwable) {
+            deleteUploads(listOf(id))
+            throw error
+        }
+    }
+
+    @Synchronized fun original(id: String): File? {
+        if (!SAFE_NAME.matches(id)) return null
+        return File(uploads, "$id.raw").takeIf(File::isFile) ?: imageFile(id)
+    }
+
     /** 快照可能因为腾地方被清掉，此时返回空。 */
     @Synchronized fun snapshot(id: String): ByteArray? =
         if (SAFE_NAME.matches(id)) File(snapshots, "$id.jpg").takeIf(File::isFile)?.readBytes() else null
@@ -113,7 +135,10 @@ internal class PlayerWorkspace(private val root: File, private val limit: Long =
 
     /** 删除指定编号的用户上传图片（用于取消待发图片或删除对话）。 */
     @Synchronized fun deleteUploads(ids: Collection<String>) {
-        ids.forEach { id -> if (SAFE_NAME.matches(id)) File(uploads, "$id.jpg").delete() }
+        ids.forEach { id -> if (SAFE_NAME.matches(id)) {
+            File(uploads, "$id.jpg").delete()
+            File(uploads, "$id.raw").delete()
+        } }
     }
 
     @Synchronized fun usedBytes(): Long = listOf(drafts, blobs, snapshots, uploads).sumOf { files(it).sumOf(File::length) }

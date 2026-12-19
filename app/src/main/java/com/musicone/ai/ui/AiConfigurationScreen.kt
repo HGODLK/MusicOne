@@ -104,9 +104,9 @@ private fun AiVisionSetting(provider: AiProviderUiState, enabled: Boolean, onAct
             )
         }
         Text(
-            if (deepSeek) "DeepSeek 默认开启视觉能力，可接收图片与播放器截图。"
+            if (deepSeek) "DeepSeek 默认开启视觉能力。附件先发引用，Mio 主动查看时才发送图片或视频帧。"
             else if (activeModel.isBlank()) "先填写或选择模型后，可按模型单独开启视觉能力。"
-            else "开启后可向 Mio 发送图片并查看播放器截图，按模型保存；接口拒收图片时将直接提示。",
+            else "按模型保存。关闭后仍可导入和加工素材，Mio 无法查看画面。开启后只发送主动查看的图片或视频帧。",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )

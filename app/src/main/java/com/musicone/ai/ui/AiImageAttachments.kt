@@ -83,6 +83,9 @@ internal fun rememberAiWorkspaceBitmap(imageId: String, maxSidePx: Int): ImageBi
 
 internal fun decodeAiWorkspaceBitmap(context: Context, imageId: String, maxSidePx: Int): ImageBitmap? {
     val file = PlayerWorkspace.get(context).imageFile(imageId) ?: return null
+    if (imageId.startsWith("u-") && !imageId.isMioVideo()) {
+        return runCatching { PlayerWorkspace.get(context).original(imageId)?.mioBitmap(maxSidePx)?.asImageBitmap() }.getOrNull()
+    }
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     BitmapFactory.decodeFile(file.path, bounds)
     if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
@@ -126,6 +129,7 @@ internal fun AiPendingImageStrip(
                     if (bitmap != null) {
                         Image(bitmap, contentDescription = "待发送图片", contentScale = ContentScale.Crop,
                             modifier = Modifier.fillMaxSize())
+                        MioVideoBadge(id)
                     } else {
                         Icon(Icons.Rounded.BrokenImage, contentDescription = null,
                             tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
@@ -237,7 +241,9 @@ private fun AiBubbleImageTile(
 ) {
     val previewDispatcher = LocalAiImagePreview.current
     var tileBounds by remember(id) { mutableStateOf<Rect?>(null) }
-    val bitmap = rememberAiWorkspaceBitmap(id, maxSidePx)
+    // 懒列表预组合以及长工具输出中的屏外项只占位，进入裁剪区域才解码。
+    val visible by remember(id) { derivedStateOf { tileBounds?.isEmpty == false } }
+    val bitmap = if (visible) key(id) { rememberAiWorkspaceBitmap(id, maxSidePx) } else null
     Box(
         modifier
             .onGloballyPositioned { tileBounds = it.boundsInRoot() }
@@ -252,7 +258,8 @@ private fun AiBubbleImageTile(
         if (bitmap != null) {
             Image(bitmap, contentDescription = "预览图片", contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize())
-        } else {
+            MioVideoBadge(id)
+        } else if (visible) {
             Icon(Icons.Rounded.BrokenImage, contentDescription = "图片不可用",
                 tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(22.dp))
         }

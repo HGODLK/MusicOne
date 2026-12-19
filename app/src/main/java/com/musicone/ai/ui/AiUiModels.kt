@@ -29,6 +29,7 @@ internal data class AiChatMessageUi(
     val reasoning: String = "",
     val turnId: String = id, val reasoningElapsedMs: Long? = null, val isThinking: Boolean = false,
     val progressSteps: List<String> = emptyList(),
+    val blocks: List<MioBlock> = emptyList(),
     val isNativeReceipt: Boolean = false,
     val playlist: MusicPlaylist? = null,
     val receipt: AiReceiptUi? = null,
@@ -60,6 +61,7 @@ internal data class AiAssistantUiState(
     val historyResults: List<AiConversationUi> = emptyList(), val historySearching: Boolean = false,
     val openedPlaylist: MusicPlaylist? = null,
     val previewDraftId: String? = null,
+    val generatingTurnId: String? = null,
     val hasEarlierMessages: Boolean = false, val loadingEarlierMessages: Boolean = false,
     val pendingImages: List<String> = emptyList(), val uploadingImages: Boolean = false,
     val visionNotice: String? = null,
@@ -100,7 +102,6 @@ internal sealed interface AiUiAction {
     data class Input(val value: String) : AiUiAction
     data class PickImages(val uris: List<String>) : AiUiAction
     data class RemovePendingImage(val id: String) : AiUiAction
-    data object VisionDisabledClick : AiUiAction
     data object DismissVisionNotice : AiUiAction
     data object Send : AiUiAction
     data object Stop : AiUiAction

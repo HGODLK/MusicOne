@@ -30,9 +30,9 @@ internal data class MscsBackgroundIdentity(val type: MscsBackgroundType?, val as
 internal fun mscsBaseColor(declared: Color?) = (declared ?: Color.Black).copy(alpha = 1f)
 
 internal fun mscsBackgroundIdentity(spec: MscsBackgroundSpec?, rotation: Int) = MscsBackgroundIdentity(
-    spec?.type, spec?.asset?.takeIf { spec.type == MscsBackgroundType.IMAGE },
+    spec?.type, spec?.asset?.takeIf { spec.type == MscsBackgroundType.IMAGE || spec.type == MscsBackgroundType.VIDEO },
     if (spec?.type == MscsBackgroundType.GRADIENT || spec?.type == MscsBackgroundType.IMAGE ||
-        spec?.type == MscsBackgroundType.COVER) rotation else 0)
+        spec?.type == MscsBackgroundType.VIDEO || spec?.type == MscsBackgroundType.COVER) rotation else 0)
 
 /** 完全盖住下层时，下层不必跟着变淡，渐变途中不会透出底下的页面。 */
 internal fun MscsBackgroundSpec?.coversPage(): Boolean = this != null && opacity >= 1f && when (type) {
@@ -41,6 +41,7 @@ internal fun MscsBackgroundSpec?.coversPage(): Boolean = this != null && opacity
     MscsBackgroundType.GRADIENT -> color?.alpha == 1f && (endColor ?: color).alpha == 1f
     // 封面背景自带铺满的底色，转屏时不会透出下面的层；带透明的图片仍要作者写明底色。
     MscsBackgroundType.COVER -> covers()
+    MscsBackgroundType.VIDEO -> color?.alpha == 1f
     MscsBackgroundType.IMAGE -> color?.alpha == 1f || asset == MSCS_COVER_ASSET && covers()
 }
 

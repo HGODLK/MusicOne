@@ -3,66 +3,19 @@ package com.musicone
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Matrix
 import android.media.ExifInterface
-import android.net.Uri
-import android.os.Build
 import android.util.Base64
 import com.musicone.playerstyle.draft.PlayerWorkspace
-import java.io.ByteArrayOutputStream
 import java.io.File
 import org.json.JSONObject
 
-/** 用户单次最多选择的图片张数。 */
+/** 用户单次最多选择的附件数。 */
 internal const val AI_MAX_PICK_IMAGES = 9
-/** 用户上传图片缩放后的长边像素上限。 */
+/** 聊天预览长边像素上限，原件保留。 */
 internal const val AI_UPLOAD_MAX_LONG_SIDE = 2048
-private const val AI_UPLOAD_JPEG_QUALITY = 85
-
-/**
- * 在后台线程把照片选择器返回的 Uri 缩放压缩成 JPEG 字节流。
- * 先读边界算采样率，再按 EXIF 方向纠偏，最后把长边收到 [AI_UPLOAD_MAX_LONG_SIDE] 以内。
- */
-internal fun compressAiUploadImage(context: Context, uri: Uri): ByteArray {
-    val resolver = context.applicationContext.contentResolver
-    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-    // inJustDecodeBounds = true 时 decodeStream 按规范恒返回 null，只能校验流是否成功打开。
-    val opened = resolver.openInputStream(uri)?.use {
-        BitmapFactory.decodeStream(it, null, bounds)
-        true
-    } == true
-    require(opened) { "无法读取所选图片" }
-    val sourceWidth = bounds.outWidth
-    val sourceHeight = bounds.outHeight
-    require(sourceWidth > 0 && sourceHeight > 0) { "所选文件不是有效图片" }
-    val orientation = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-        runCatching {
-            resolver.openInputStream(uri)?.use {
-                ExifInterface(it).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)
-            }
-        }.getOrDefault(ExifInterface.ORIENTATION_NORMAL) ?: ExifInterface.ORIENTATION_NORMAL
-    } else ExifInterface.ORIENTATION_NORMAL
-    val sample = aiImageSampleSize(sourceWidth, sourceHeight, AI_UPLOAD_MAX_LONG_SIDE)
-    val decoded = resolver.openInputStream(uri)?.use {
-        BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample })
-    } ?: throw IllegalArgumentException("解码所选图片失败")
-    val oriented = applyExifOrientation(decoded, orientation)
-    val scaled = scaleToLongSide(oriented, AI_UPLOAD_MAX_LONG_SIDE)
-    val flattened = flattenAlphaIfNeeded(scaled)
-    return try {
-        ByteArrayOutputStream().also { out ->
-            check(flattened.compress(Bitmap.CompressFormat.JPEG, AI_UPLOAD_JPEG_QUALITY, out)) { "压缩图片失败" }
-        }.toByteArray()
-    } finally {
-        if (flattened !== scaled) flattened.recycle()
-        if (scaled !== oriented) scaled.recycle()
-        if (oriented !== decoded) oriented.recycle()
-        decoded.recycle()
-    }
-}
 
 /** 计算 2 的幂次降采样率，尽量把解码后的图片控制在目标长边附近以节省内存。 */
 internal fun aiImageSampleSize(width: Int, height: Int, maxLongSide: Int): Int {
@@ -75,7 +28,7 @@ internal fun aiImageSampleSize(width: Int, height: Int, maxLongSide: Int): Int {
     return sample
 }
 
-private fun applyExifOrientation(bitmap: Bitmap, orientation: Int): Bitmap {
+internal fun applyExifOrientation(bitmap: Bitmap, orientation: Int): Bitmap {
     val matrix = Matrix()
     when (orientation) {
         ExifInterface.ORIENTATION_ROTATE_90 -> matrix.postRotate(90f)
@@ -90,7 +43,7 @@ private fun applyExifOrientation(bitmap: Bitmap, orientation: Int): Bitmap {
     return Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true)
 }
 
-private fun scaleToLongSide(bitmap: Bitmap, maxLongSide: Int): Bitmap {
+internal fun scaleToLongSide(bitmap: Bitmap, maxLongSide: Int): Bitmap {
     val longSide = maxOf(bitmap.width, bitmap.height)
     if (longSide <= maxLongSide) return bitmap
     val ratio = maxLongSide.toFloat() / longSide.toFloat()
@@ -100,7 +53,7 @@ private fun scaleToLongSide(bitmap: Bitmap, maxLongSide: Int): Bitmap {
 }
 
 /** 带透明通道的图片转 JPEG 前铺一层白底，避免透明区域压成纯黑。 */
-private fun flattenAlphaIfNeeded(bitmap: Bitmap): Bitmap {
+internal fun flattenAlphaIfNeeded(bitmap: Bitmap): Bitmap {
     if (!bitmap.hasAlpha()) return bitmap
     val target = Bitmap.createBitmap(bitmap.width, bitmap.height, Bitmap.Config.ARGB_8888)
     Canvas(target).apply {
@@ -137,6 +90,7 @@ internal fun aiReadContextImageRefs(dbFile: File): Set<String> {
             db.rawQuery("SELECT data FROM ui_messages", null).use { cursor ->
                 while (cursor.moveToNext()) {
                     val row = JSONObject(cursor.getString(0))
+                    row.optJSONArray("blocks").mioBlocks().forEach { ids += it.media }
                     row.optJSONArray("images")?.let { list ->
                         for (i in 0 until list.length()) list.optString(i).takeIf(String::isNotBlank)?.let(ids::add)
                     }
@@ -159,7 +113,9 @@ internal fun aiReadConversationUploadIds(dbFile: File): Set<String> {
         SQLiteDatabase.openDatabase(dbFile.path, null, SQLiteDatabase.OPEN_READONLY).use { db ->
             db.rawQuery("SELECT data FROM ui_messages", null).use { cursor ->
                 while (cursor.moveToNext()) {
-                    val images = JSONObject(cursor.getString(0)).optJSONArray("images") ?: continue
+                    val row = JSONObject(cursor.getString(0))
+                    row.optJSONArray("blocks").mioBlocks().forEach { ids += it.media.filter { id -> id.startsWith("u-") } }
+                    val images = row.optJSONArray("images") ?: continue
                     for (index in 0 until images.length()) images.optString(index).takeIf(String::isNotBlank)?.let(ids::add)
                 }
             }

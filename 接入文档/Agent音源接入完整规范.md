@@ -84,7 +84,7 @@
 | 音源清单 `players` 内嵌 `.mscs` 播放页 | 8 |
 | 本文其余宿主接口 | 4 |
 
-宿主新增包可调用的方法时须递增 versionCode 并在此表登记。`SourceCollectionMembership` 是包实现的接口，但它在 code 6 才加入 SDK；实现它的类在更早的宿主上无法加载，整个包会启动失败，所以实现方同样要声明 ≥ 6。`SourceRequestHeaderProvider` 同理，code 7 才加入 SDK。
+宿主新增包可调用的方法时须递增 versionCode 并在此表登记。实现 `SourceCollectionMembership` 的包须声明最低宿主 code 6，实现 `SourceRequestHeaderProvider` 的包须声明最低宿主 code 7；低于对应门槛的宿主无法加载实现类，整个包会启动失败。
 
 <a id="main-source"></a>
 
@@ -546,7 +546,7 @@ favorites、collectionEditing、trackTheme、visuals和pageState没有额外能�
 
 #### 独立每日推荐、货架展示与轻量实体图片
 
-这些是可选扩展接口，不新增能力枚举或服务接口的抽象成员。运行时通过服务对象的接口实现情况判断是否启用扩展能力；未实现扩展时继续使用对应默认行为。
+这些是可选扩展接口。运行时通过服务对象的接口实现情况判断是否启用扩展能力；未实现扩展时使用对应默认行为。
 
 - `SourceDailyRecommendations.dailyRecommendations(policy: SourceFetchPolicy): List<SourceTrackDetails>` 由 discovery 服务按需实现；policy 为 CACHE_FIRST 或 REFRESH。每日推荐是独立的服务端数据集，不能用首页普通推荐的任意前几首冒充。公共主模板固定显示每日推荐卡片，不按此接口是否存在隐藏；返回空列表或请求失败时，已有推荐数据保留并仍可打开，无已有数据时卡片显示“轻触重试”，点击后重新请求。未实现此接口时的兼容取数规则见下方 layout 说明。 返回列表的数量由音源决定，公共每日推荐卡片按实际数量展示并打开完整列表，不额外截断为30首；QQ参考包在自身请求与缓存链路保持最多30首，其他音源不受QQ数量规则限制。
 - `SourceHomeSectionPresentation.homePresentation(section): SourceHomePresentation` 由 discovery 服务按需实现。`SourceHomePresentation(stableId, mergePages=false, recommendation=false, groupId=null, groupLimit=null)` 声明公共容器的稳定身份、是否跨页合并、是否属于推荐区、可选分组及分组数量约束；编号和实际业务仍由包解释。不能把包私有货架键写死到宿主；同一货架的不同主题应有可区分的稳定身份。
@@ -614,7 +614,7 @@ SourceHomeSection(
 | `SourceLibraryChanges` | `entry.collections` | `libraryChanges` 发送账号及变化分区。后台核对完成后发送，未变化不发送；公共资料库以 CACHE_FIRST 重读对应分区，首次缓存恢复期间先合并读取意图。换号、实例卸载与页面 ViewModel 销毁会取消订阅。 |
 | `SourceCollectionDetailsEditing` | `entry.collectionEditing` | `editableFields` 声明 DESCRIPTION/ARTWORK；公共歌单编辑窗口据此显示简介与系统选图。字段集为空时沿用旧名称编辑。 |
 | `SourceCollectionRemoteOrder` | `entry.collectionEditing` | `supportsRemoteOrder` 按具体歌单决定入口。`orderedTracks` 按服务器顺序完整分页；独立对话框支持移动到指定位置。保存仍调用原 `SourceCollectionEditing.reorder`，不改变本地排序偏好、队列或播放。 |
-| `SourceCollectionMembership` | `entry.collectionEditing`（同一对象一并实现） | 公共“添加到歌单”：打开时先调 `cachedWritableCollections()` 与 `containedTracks(…, CACHE_FIRST)` 立即显示歌单和勾选，再调 `writableCollections()` 与 `containedTracks(…, REFRESH)` 后台核对并替换；核对失败保留已显示的结果。`cachedWritableCollections` 和 CACHE_FIRST 只能读本地、不能联网，没有缓存返回 null（宿主显示加载中）；REFRESH 返回确定结果，失败抛异常。返回值是传入曲目中已在歌单里的 `stableId`。两者都应只拉变化过的歌单（如按歌单版本号或更新时间增量），一次打开会对每个可写歌单各调用一次，宿主并发 4。本机 `changeTracks` 成功后应同步更新本地索引。未实现时宿主逐页读取歌单内容判断，行为与旧包相同。需要 `minHostVersionCode` ≥ 6。 |
+| `SourceCollectionMembership` | `entry.collectionEditing`（同一对象一并实现） | 公共“添加到歌单”：打开时先调 `cachedWritableCollections()` 与 `containedTracks(…, CACHE_FIRST)` 立即显示歌单和勾选，再调 `writableCollections()` 与 `containedTracks(…, REFRESH)` 后台核对并替换；核对失败保留已显示的结果。`cachedWritableCollections` 和 CACHE_FIRST 只能读本地、不能联网，没有缓存返回 null（宿主显示加载中）；REFRESH 返回确定结果，失败抛异常。返回值是传入曲目中已在歌单里的 `stableId`。两者都应只拉变化过的歌单（如按歌单版本号或更新时间增量），一次打开会对每个可写歌单各调用一次，宿主并发 4。本机 `changeTracks` 成功后应同步更新本地索引。未实现时宿主逐页读取歌单内容判断。需要 `minHostVersionCode` ≥ 6。 |
 | `SourceEntityFollowing` | `entry.entities` | `supportsFollowing` 控制歌手详情关注按钮及“我的 → 我关注的歌手”。实现读取状态、真实关注/取消及完整关注目录，不能返回假成功。 |
 | `SourceHotSearch` | `entry.search` | `supportsHotSearch` 控制空查询菜单的热搜区；点击热词复用原搜索提交。返回有序热词，不混入搜索历史。 |
 
@@ -640,7 +640,7 @@ SourceHomeSection(
 
 ## 8. 通用模型、身份、分页与失败处理
 
-`TrackIdentity(sourceId,accountId,remoteId)` 表示来源/账号/远端身份，`SourceTrackDetails.stableId` 表示包内稳定ID，既有四包沿用历史资料库ID，两者不互换。例：旧 `qq-*`、`kugou-*` 或含子条目的旧ID必须原样保留；不要为接入重新生成ID或加入版本。
+`TrackIdentity(sourceId,accountId,remoteId)` 表示来源/账号/远端身份，`SourceTrackDetails.stableId` 表示包内稳定 ID，两者不互换。已有资料库使用的 stableId 必须原样保留，包括 `qq-*`、`kugou-*` 和含子条目的 ID；不要为接入重新生成 ID 或加入版本。
 
 包的stableId是包内稳定身份；宿主按sourceId与账号隔离第三方歌曲／集合ID，经曲目／集合模型转换回调包时还原包内stableId，接入包不需自行拼全局前缀。四个参考音源的既有ID按兼容规则保留，包版本不参与身份。播放器状态和背景路由不是上述模型转换回调，当前仍返回宿主ID，具体区别如下。
 
@@ -827,7 +827,7 @@ val detailed = existingDetails.copy(access = access)
 
 `TrackAccessInfo` 提供 API 1 的四参数构造、默认参数构造、`component1` 至 `component4` 及对应 `copy` 签名，并提供接收 `displayBadge` 的五参数构造。四参数 `copy` 调用会自动保留展示声明；需要更换声明时构造新的 `TrackAccessInfo`。`SourceTrackDetails` 构造签名不变。使用 `displayBadge` 的包须配套提供该类型的 SDK 与宿主版本，并列明已验证的宿主构建标识。
 
-`SourceMediaPlayback` 提供 enrich(track)、qualities(track)、resolve(request)、recover(request,previous)和availability(tracks)。enrich默认原样返回，应只补缺失资料并保留stableId及用户覆盖；qualities返回实际存在和允许访问的档位，不把请求成功等同真实媒体规格。逐档探测较慢的包可额外覆盖 qualities(track,onProgress)，每确认一档就回报当前已确认的完整列表，宿主据此逐行更新音质菜单；单参数 qualities 仍须实现，可直接委托 `qualities(track) {}`。未覆盖时默认查完后一次性回报；新增重载前编译的旧包由宿主自动回退到单参数版本，不需要提升 apiVersion。availability逐项返回TrackAccessInfo，网络未知与明确失效要区分。
+`SourceMediaPlayback` 提供 enrich(track)、qualities(track)、resolve(request)、recover(request,previous)和availability(tracks)。enrich默认原样返回，应只补缺失资料并保留stableId及用户覆盖；qualities返回实际存在和允许访问的档位，不把请求成功等同真实媒体规格。逐档探测较慢的包可额外覆盖 qualities(track,onProgress)，每确认一档就回报当前已确认的完整列表，宿主据此逐行更新音质菜单；单参数 qualities 仍须实现，可直接委托 `qualities(track) {}`。未覆盖时默认查完后一次性回报；未实现双参数重载的旧包由宿主自动回退到单参数版本，不需要提升 apiVersion。availability逐项返回TrackAccessInfo，网络未知与明确失效要区分。
 
 `SourcePlaybackRequest`含track、qualityId、supportedMimeTypes、deviceCapabilities、automatic和purpose；purpose为PLAYBACK/PREFETCH/CACHE。当前宿主常规 resolve 路径填写设备策略、automatic及请求用途，但没有填写 supportedMimeTypes；空集合表示未提供 MIME 限制信息，不能解释为设备不支持任何格式。预取/缓存应保留后台静默或批量节流策略，不弹出前台验证或抢占当前播放。automatic是选档策略，与purpose不同。播放器错误恢复走单独的 recover 路径，其请求字段存在下述限制。
 
@@ -1198,7 +1198,7 @@ cachedArtwork?.prepareCachedArtwork(artworks, maxSidePx = 768)
 ```
 
 - 准备时机：自定义首页应在音源启动恢复内容快照时后台发起准备，恢复后立即交付原页面结构，不用封面就绪状态阻挡整个首页，也不显示整页“正在读取音乐快照”。缓存准备慢、失败或取消均不改变已恢复内容。真实网络核对仍由原可见性入口触发。
-- 所有包都会初始化；宿主在实例尚未发布时仅为当前主音源准备缓存，避免未选中的包挤占当前首屏封面缓存。实例就绪后的原有调用路径不变；validationOnly 初始化不得调用此入口。
+- 所有包都会初始化；宿主在实例尚未发布时仅为当前主音源准备缓存，避免未选中的包挤占当前首屏封面缓存。validationOnly 初始化不得调用此入口。
 - `artworks` 使用真实封面 URL；`maxSidePx` 与原显示组件的解码尺寸一致，范围1到768，默认768。QQ信息流继续使用其已有卡片/缩略图尺寸。
 - 入口只查询既有内存缓存、读取并解码宿主磁盘缓存、准备绘制，不下载图片、不强制刷新，也不返回位图或文件路径。空URL和重复URL会跳过；单张缓存未命中/损坏不阻塞内容，后续由原图片显示入口按原策略处理。
 - 宿主在准备前后检查来源作用域、实例租约和账号。调用方仍应取消旧页面任务，并在交付内容前确认账号/会话归属。
@@ -1233,7 +1233,7 @@ cachedArtwork?.prepareCachedArtwork(artworks, maxSidePx = 768)
 
 下次进程启动时，`startAfterProcessRestart()` 在激活前清除包的 active／pending／rollback 文件、包私有数据与登录状态、私有缓存及初始化备份；宿主同时清除旧版会话迁移副本，避免重新导入时恢复已删除账号。删除后保留签名身份及 removed 墓碑，历史已删除主音源的私有账号残留也会清理；清理失败保留待删除或删除记录并报告错误，不激活该源。`installPrebundledOnce` 尊重待删除和删除墓碑；已安装源的同签名更高版本仍遵循正常更新规则。
 
-宿主保留歌曲元数据、资料库、队列和离线缓存；缺少主音源时歌曲名称置灰、该源不可用，撤销后恢复可用性。宿主先处理该来源当前播放的确认与解析、预取、播放停止；撤销或同 ID 同证书重导入均不自动恢复播放。完成删除后主动重导入可恢复曲目关联，但账号需要重新登录。补充音源仍沿用 `remove(id)` 立即关闭租约、删除代码并保留稳定数据及墓碑的原有语义。
+宿主保留歌曲元数据、资料库、队列和离线缓存；缺少主音源时歌曲名称置灰、该源不可用，撤销后恢复可用性。宿主先处理该来源当前播放的确认与解析、预取、播放停止；撤销或同 ID 同证书重导入均不自动恢复播放。完成删除后主动重导入可恢复曲目关联，但账号需要重新登录。补充音源通过 `remove(id)` 立即关闭租约、删除代码并保留稳定数据及墓碑。
 
 ### 补充音源立即删除及预装更新的补充规则
 
@@ -1502,7 +1502,6 @@ data class SourceBirthday(
 
 /**
  * 可选能力：由 SourceEntry 本身实现，宿主运行时通过 `entry as? SourceAccountBirthdayProvider` 判断。
- * 只新增此数据类与接口，不给 SourceEntry、SourceAuthentication 等现有类型增加成员，保证旧音源包二进制兼容。
  * 语义：
  * - 只读能力：只读取当前已登录账号的生日，不修改任何账号资料；
  * - 使用音源自己的网络请求与缓存，不要求宿主代发请求或猜测平台字段；
@@ -1544,7 +1543,6 @@ data class SourceArtworkRequest(
 
 /**
  * 可选能力：由 SourceEntry 实现。宿主运行时检查入口是否实现此接口，旧音源包不实现时直接使用原图。
- * 只新增此接口，不给 SourceEntry 增加抽象方法，保证旧音源包二进制兼容。
  * 实现应当只做地址换算或轻量查询，不要下载图片；给不出更合适的图时返回 null。
  */
 interface SourceArtworkSizing {
@@ -1692,7 +1690,7 @@ data class SourceRecentSnapshot(val tracks: List<SourceTrackDetails> = emptyList
     val albums: List<SourceCollection> = emptyList(), val totalAlbums: Int = albums.size,
     val radios: List<SourceCollection> = emptyList())
 
-/** 可选的独立每日推荐入口；旧音源不实现此接口时不改变其原有二进制接口。 */
+/** 可选的独立每日推荐入口。 */
 interface SourceDailyRecommendations {
     /** 返回本次完整推荐列表，数量由音源决定；公共模板不额外截断。 */
     suspend fun dailyRecommendations(policy: SourceFetchPolicy): List<SourceTrackDetails>
@@ -2209,7 +2207,7 @@ package com.musicone.source.sdk
 
 import kotlinx.coroutines.flow.Flow
 
-/** 可选能力，不改变旧音源接口、集合身份或临时集合的分页语义。 */
+/** 可选能力；集合身份与临时集合的分页语义不变。 */
 interface SourceCollectionFavoritePolicy {
     fun canFavorite(collection: SourceCollection): Boolean = true
     /** 同一账号内的等价收藏键；宿主只比较交集，不解释平台编号。 */
@@ -2236,7 +2234,7 @@ interface SourceCollectionRemoteOrder {
 
 /**
  * 歌单归属：由 [SourceCollectionEditing] 的实现对象一并实现。宿主“添加到歌单”先用本地结果立即显示，再联网核对。
- * 未实现时宿主回退为逐页读取歌单内容判断，行为与旧包一致。
+ * 未实现时宿主回退为逐页读取歌单内容判断。
  */
 interface SourceCollectionMembership {
     val supportsMembership: Boolean get() = true

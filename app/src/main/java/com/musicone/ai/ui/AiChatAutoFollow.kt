@@ -23,8 +23,8 @@ internal fun rememberAiChatAutoFollow(
     list: LazyListState,
     firstMessageId: String? = null,
     lastUserMessageId: String? = null,
+    intent: AiChatFollowIntent = remember(list) { AiChatFollowIntent() },
 ): Modifier {
-    val intent = remember(list) { AiChatFollowIntent() }
     var followJob by remember(list) { mutableStateOf<Job?>(null) }
     var previousFirst by remember(list) { mutableStateOf(firstMessageId) }
     var previousLastUser by remember(list) { mutableStateOf(lastUserMessageId) }
@@ -35,7 +35,7 @@ internal fun rememberAiChatAutoFollow(
             followJob?.cancel()
         }
         // 用户发出新消息时恢复自动追底，确保后续思维链与正文回复持续可见。
-        if (lastUserMessageId != null && lastUserMessageId != previousLastUser) {
+        else if (lastUserMessageId != null && lastUserMessageId != previousLastUser) {
             intent.resumeFollow()
         }
         previousFirst = firstMessageId

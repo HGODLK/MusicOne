@@ -42,7 +42,7 @@ class AiWelcomeSuggestionsTest {
     }
 
     @Test fun noPromptAsksForDataTheAssistantCannotRead() {
-        // 没有播放历史、年代与热度数据；也不用“收藏夹”这种不存在的叫法
+        // 统计工具提供聚合数据，不提供逐条播放历史或热度；也不用“收藏夹”这种不存在的叫法
         val unsupported = listOf("收藏夹", "我的收藏", "收藏里", "最近常听", "听歌记录", "播放历史", "最近一周",
             "占比最多", "播放次数", "最常听", "热度", "B站")
         // 工作学习类只保留“歇一歇”，不出现具体工作学习任务
@@ -105,7 +105,7 @@ class AiWelcomeSuggestionsTest {
             val moment = aiWelcomeMoment(now)
             val picks = aiWelcomeSuggestions(now, web, random)
             assertEquals(AI_WELCOME_BUBBLE_COUNT, picks.size)
-            assertEquals(1, picks.count { it.category == AiWelcomeCategory.TIME })
+            mioWelcomeGroups.forEach { group -> assertEquals(1, picks.count { it.category in group }) }
             assertEquals(picks.size, picks.map { it.category }.toSet().size)
             assertTrue(picks.all { it.fits(moment, web) })
             if (!web) assertTrue(picks.none { it.needsWeb })
@@ -125,12 +125,12 @@ class AiWelcomeSuggestionsTest {
         val now = at(Calendar.MARCH, 10, 15)
         val web = pool.first { it.needsWeb }
         val keep = aiWelcomeSuggestions(now, false, Random(3)).filter { it.category != web.category }.take(3)
-        val replaced = aiWelcomeReplaceWebSuggestions(keep + web, now, Random(5))
+        val replaced = mioRefreshSuggestions(keep + web, now, false, MioWelcomeContext(false,false,true), emptySet(), Random(5))
         assertEquals(keep, replaced.take(3))
         assertFalse(replaced.last().needsWeb)
         assertEquals(web.category, replaced.last().category)
         assertEquals(4, replaced.map { it.text }.toSet().size)
-        assertEquals(keep, aiWelcomeReplaceWebSuggestions(keep, now))
+        assertEquals(keep, mioRefreshSuggestions(keep, now, false, MioWelcomeContext(false,false,true), emptySet()))
     }
 
     @Test fun nightHeadingsOnlyShowAtNight() {
@@ -141,5 +141,39 @@ class AiWelcomeSuggestionsTest {
             assertFalse(heading.subtitle.contains("收藏夹"))
         }
         assertTrue(aiWelcomeHeadings.any { AiWelcomeSlot.LATE_NIGHT in it.slots })
+    }
+
+    @Test fun contextsAndRecentPromptsConstrainEachGroup() {
+        val now = at(Calendar.MAY,6,9)
+        val random = Random(111)
+        val seen = mutableSetOf<MioWelcomeNeed>()
+        for (phone in listOf(true,false)) for (track in listOf(true,false)) for (stats in listOf(true,false)) {
+            val context = MioWelcomeContext(track,stats,phone)
+            var previous = emptySet<String>()
+            repeat(300) {
+                val picks = aiWelcomeSuggestions(now,true,random,context=context,recent=previous)
+                assertEquals(4,picks.size)
+                assertTrue(picks.none { it.text in previous })
+                picks.mapNotNull { it.need }.forEach {
+                    assertTrue(context.allows(it))
+                    seen += it
+                }
+                previous = picks.map { it.text }.toSet()
+                assertFalse(aiWelcomeHeading(now, random).weekendOnly)
+            }
+        }
+        assertEquals(MioWelcomeNeed.entries.toSet(),seen)
+    }
+
+    @Test fun invalidPromptsAreReplacedWithoutMovingOthers() {
+        val now = at(Calendar.MAY,6,9)
+        val picks = listOf(pool.first { it.need == MioWelcomeNeed.TRACK && it.category == AiWelcomeCategory.LISTENING },
+            pool.first { it.need == MioWelcomeNeed.TABLET }, pool.first { it.need == MioWelcomeNeed.STATS },
+            pool.first { it.category == AiWelcomeCategory.MOOD && it.slots.isEmpty() && it.seasons.isEmpty() })
+        val context = MioWelcomeContext(false,false,true)
+        val next = mioRefreshSuggestions(picks,now,false,context,emptySet())
+        assertEquals(picks.map { it.category },next.map { it.category })
+        assertTrue(next.all { context.allows(it.need) })
+        assertEquals(picks.last(),next.last())
     }
 }

@@ -18,21 +18,43 @@ import com.musicone.ExperiencePreferences
 import kotlin.math.*
 
 @Composable
-internal fun StoryScreen(recap: PreparedRecap? = null,birthday: BirthdayStory? = null,onClose: () -> Unit) {
+internal fun StoryScreen(
+    recap: PreparedRecap? = null,
+    birthday: BirthdayStory? = null,
+    launchStartMs: Float = 0f,
+    onPlayTrack: ((com.musicone.MusicTrack) -> Unit)? = null,
+    onClose: () -> Unit,
+) {
     val year = recap?.data?.kind == ListeningRecapKind.YEAR
     val note = rememberSaveable { if (recap==null) "" else chooseNote(year) }
     val book = remember(recap) { recap?.let { RecapBook(it,note) } }
     val scenes = book?.scenes ?: if (birthday!=null) listOf(Scene.CAKE,Scene.WISH) else introScenes
     var index by rememberSaveable { mutableIntStateOf(0) }
     var category by rememberSaveable { mutableIntStateOf(0) }
+    var birthdayTrackPlaying by remember(birthday) { mutableStateOf(false) }
     val choices = rememberSaveable { mutableStateOf(IntArray(Scene.entries.size) { book?.initial(Scene.entries[it]) ?: 0 }) }
     fun choose(i: Int) { choices.value = choices.value.copyOf().also { it[scenes[index].ordinal]=i } }
+    fun playBirthdayTrack() {
+        val track = birthday?.track ?: return
+        val play = onPlayTrack ?: return
+        play(track)
+        birthdayTrackPlaying = true
+    }
     fun page(scene: Scene): Slide {
         val i = choices.value[scene.ordinal]
-        return book?.slide(scene,i,category) ?: birthday?.slide(scene) ?: intro(scene,i)
+        val base = book?.slide(scene,i,category) ?: birthday?.slide(scene) ?: intro(scene,i)
+        if (scene == Scene.WISH && birthday?.track != null) {
+            val actionLabel = when {
+                onPlayTrack == null -> ""
+                birthdayTrackPlaying -> "♪ 正在播放"
+                else -> base.action
+            }
+            return base.copy(action = actionLabel)
+        }
+        return base
     }
-    val target = remember(index,category,choices.value,book,birthday) { page(scenes[index]) }
-    val motion = remember { StoryMotion(target).apply {
+    val target = remember(index,category,choices.value,book,birthday,birthdayTrackPlaying,onPlayTrack) { page(scenes[index]) }
+    val motion = remember { StoryMotion(target, launchStartMs).apply {
         if (index>0) { left=target; right=target; t=1f; ms=995f }
     } }
     val reduce = ExperiencePreferences.options.reduceMotion
@@ -64,9 +86,14 @@ internal fun StoryScreen(recap: PreparedRecap? = null,birthday: BirthdayStory? =
             val copyHeight = if (wide) maxHeight-112.dp else maxHeight*.52f-78.dp
             val copyY = if (wide) maxHeight*.46f else maxHeight*.48f+copyHeight/2
             val brandSize = minOf(maxWidth,maxHeight).value.times(.1f).coerceIn(36f,90f)
+            // 启动 M 对齐全屏几何中心，避免状态栏与导航栏高度不等导致与启动动画交接时轻微跳动。
+            val safeInsets = WindowInsets.safeDrawing.asPaddingValues()
+            val layoutDirection = androidx.compose.ui.platform.LocalLayoutDirection.current
+            val screenCenterX = (maxWidth + safeInsets.calculateRightPadding(layoutDirection) - safeInsets.calculateLeftPadding(layoutDirection)) / 2
+            val screenCenterY = (maxHeight + safeInsets.calculateBottomPadding() - safeInsets.calculateTopPadding()) / 2
             ink.dp = 300f/size.value
-            ink.sx = (maxWidth/2-cx).value*ink.dp
-            ink.sy = (maxHeight/2-cy).value*ink.dp
+            ink.sx = (screenCenterX-cx).value*ink.dp
+            ink.sy = (screenCenterY-cy).value*ink.dp
             ink.brandX = ink.sx-brandSize*2.13f*ink.dp
             ink.brandY = ink.sy
             Canvas(Modifier.fillMaxSize()) {
@@ -106,6 +133,7 @@ internal fun StoryScreen(recap: PreparedRecap? = null,birthday: BirthdayStory? =
                     when (s.scene) {
                         Scene.MIO -> choose((choices.value[s.scene.ordinal]+1)%prompts.size)
                         Scene.RANK -> choose(if (s.offset==0) 5 else 0)
+                        Scene.WISH -> playBirthdayTrack()
                         else -> choose(1-s.selected)
                     }
                 }
@@ -116,7 +144,7 @@ internal fun StoryScreen(recap: PreparedRecap? = null,birthday: BirthdayStory? =
             if (!atStart) copy(r,true)
             if (ready) {
                 Box(Modifier.offset(cx-size/2,cy-size/2).size(size)) {
-                    StoryTargets(target,::choose)
+                    StoryTargets(target, ::choose, onPlayTrack?.takeIf { target.scene == Scene.WISH && birthday?.track != null }?.let { { playBirthdayTrack() } })
                 }
                 TextButton(onClick=onClose,modifier=Modifier.align(Alignment.TopEnd).padding(end=10.dp)) {
                     Text(if (book==null && birthday==null) "跳过" else "关闭",color=fg.copy(alpha=.65f))
@@ -148,8 +176,11 @@ internal fun StoryScreen(recap: PreparedRecap? = null,birthday: BirthdayStory? =
 }
 
 @Composable
-private fun StoryTargets(s: Slide,choose: (Int)->Unit) {
+private fun StoryTargets(s: Slide, choose: (Int) -> Unit, onPlayBirthday: (() -> Unit)? = null) {
     when (s.scene) {
+        Scene.WISH -> if (onPlayBirthday != null) {
+            Box(Modifier.fillMaxSize().semantics { contentDescription = "播放推荐歌曲" }.clickable(onClick = onPlayBirthday))
+        }
         Scene.TREND -> Row(Modifier.fillMaxSize()) {
             s.values.forEachIndexed { i,v ->
                 Box(Modifier.weight(1f).fillMaxHeight().semantics { contentDescription="${i+1}${if (s.values.size==12) "月" else "日"}，${v/60000} 分钟" }

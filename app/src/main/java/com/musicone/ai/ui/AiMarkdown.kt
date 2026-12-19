@@ -63,6 +63,7 @@ internal fun aiNormalizeMarkdownImageId(destination: String?): String? {
         .removePrefix("workspace:")
         .removePrefix("musicone://image/")
         .trim()
+    if (raw.startsWith("uploads/")) return runCatching { mioMediaId(raw) }.getOrNull()
     return raw.takeIf { AI_MARKDOWN_IMAGE_ID.matches(it) }
 }
 
@@ -81,7 +82,7 @@ internal class AiMarkdownPreparer internal constructor(
     internal val markwon: Markwon, private val ink: Int, private val link: Int, private val background: Int, internal val density: Float,
 ) {
     private fun texts(message: AiChatMessageUi): List<String> = if (message.role == "user") emptyList() else
-        listOfNotNull(message.text.takeIf(String::isNotBlank),
+        message.blocks.filter { it.kind == "text" }.map { it.body } + listOfNotNull(message.text.takeIf { message.blocks.isEmpty() && it.isNotBlank() },
             message.result?.takeIf { it.isNotBlank() && !message.isNativeReceipt && message.receipt == null })
 
     fun ready(messages: List<AiChatMessageUi>): Boolean = messages.all { message ->
@@ -204,7 +205,7 @@ internal fun AiMarkdown(
         value = withContext(Dispatchers.Default) { preparer.render(text) }
     }
 
-    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(if (small) 6.dp else 10.dp)) {
         if (blocks.isEmpty() && text.isNotBlank()) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 1.5.dp)
         blocks.forEach { block ->
             val imageId = block.imageId
@@ -228,7 +229,8 @@ private fun AiMarkdownInlineImage(imageId: String, caption: String, onPreviewIma
     val previewDispatcher = LocalAiImagePreview.current
     var tileBounds by remember(imageId) { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
     val aspect = rememberAiWorkspaceImageAspect(imageId)
-    val bitmap = rememberAiWorkspaceBitmap(imageId, 960)
+    val visible = tileBounds?.isEmpty == false
+    val bitmap = if (visible) key(imageId) { rememberAiWorkspaceBitmap(imageId, 960) } else null
     val maxHeight = (windowHeightDp() * .58f).coerceIn(220.dp, 420.dp)
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         BoxWithConstraints(Modifier.fillMaxWidth()) {
@@ -249,7 +251,7 @@ private fun AiMarkdownInlineImage(imageId: String, caption: String, onPreviewIma
                 if (bitmap != null) {
                     Image(bitmap, contentDescription = caption.ifBlank { "图片" }, contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize())
-                } else {
+                } else if (visible) {
                     Icon(Icons.Rounded.BrokenImage, contentDescription = "图片不可用",
                         tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(28.dp))
                 }
@@ -300,6 +302,7 @@ private fun AiMarkdownText(text: CharSequence, markwon: Markwon, ink: Int, link:
     AndroidView(modifier = modifier, factory = { context -> TextView(context).apply {
         setPadding(0, 0, 0, 0)
         includeFontPadding = false
+        setLineSpacing(0f, 1.12f)
         setTextIsSelectable(true)
         movementMethod = TableAwareMovementMethod.create()
     } }, update = { view ->

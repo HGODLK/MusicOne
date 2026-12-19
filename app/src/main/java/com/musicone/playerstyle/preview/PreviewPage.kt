@@ -68,7 +68,7 @@ import kotlin.math.abs
 import kotlin.math.sin
 
 /** 一张图渲染所需的全部内容，进入界面之前已经在后台备好。 */
-internal class PreviewWork(val shot: PlayerShot, val device: PreviewDevice, val preset: PreparedPreset, val song: PreviewSong, val lyrics: PlayerLyrics)
+internal class PreviewWork(val shot: PlayerShot, val device: PreviewDevice, val preset: PreparedPreset, val song: PreviewSong, val lyrics: PlayerLyrics, val recording: PreviewRecording? = null)
 
 /** 音频数据固定在中等响度，频谱有高有低，能看出柱子怎么排。 */
 private object StillAudio : PlayerAudioLevels {
@@ -107,7 +107,11 @@ internal fun PreviewPage(work: PreviewWork, onComposed: () -> Unit) {
                     },
                 ) {
                     Box(Modifier.wrapContentSize(Alignment.TopStart, unbounded = true).requiredSize(device.width.dp, device.height.dp).clipToBounds()) {
-                        PreviewScene(work, onComposed)
+                        if (work.recording == null) PreviewScene(work, onComposed)
+                        else {
+                            LivePreview(work, work.recording)
+                            SideEffect(onComposed)
+                        }
                     }
                 }
             }
@@ -152,30 +156,32 @@ private object NoActions : PlayerPageActions {
     override fun retryLyrics() = Unit
 }
 
-internal class PreviewContext(private val work: PreviewWork, private val playback: PlayerPlayback, override val favorite: Boolean) :
+internal class PreviewContext(private val work: PreviewWork, private val playback: PlayerPlayback, private val initialFavorite: Boolean,
+    private val live: LivePreviewActions? = null) :
     PlayerPageContext, PlayerLyricsDataAccess, PlayerBackdropAccess, PlayerPageComponentsAccess, PlayerPageSettingsAccess, PlayerClockAccess {
     override val components = HostPlayerComponents(this, playback)
-    override val lyricsData get() = work.lyrics
+    override val favorite get() = live?.favorite ?: initialFavorite
+    override val lyricsData get() = live?.lyrics ?: work.lyrics
     override val hasSettings = work.preset.pack.manifest.hasSettings()
-    override val timeline = sourcePlayerTimeline(playback.state.value, playback.playbackProgress.value, playback.playbackActivity.value)
+    override val timeline get() = live?.timeline ?: sourcePlayerTimeline(playback.state.value, playback.playbackProgress.value, playback.playbackActivity.value)
     override val form = work.device.pageForm
     override val safeDrawingInsets = work.device.insets
-    override val transition = PlayerPageTransition(1f, opening = true, interactive = true, reduceMotion = false)
-    override val actions: PlayerPageActions = NoActions
+    override val transition get() = live?.transition ?: PlayerPageTransition(1f, opening = true, interactive = true, reduceMotion = false)
+    override val actions: PlayerPageActions = live ?: NoActions
     override fun openSettings() = Unit
-    override fun dismiss() = Unit
+    override fun dismiss() { live?.close() }
     override fun onFailure(message: String) = Unit
 
     @Composable override fun rememberClock(smooth: Boolean): PlayerClock = rememberHostPlayerTime(visible = true, smooth = false)
-    @Composable override fun Clock(modifier: Modifier, color: Color?) = HostPlayerClockFace(true, work.song.track, color, modifier)
+    @Composable override fun Clock(modifier: Modifier, color: Color?) = HostPlayerClockFace(true, live?.track ?: work.song.track, color, modifier)
     @Composable override fun Backdrop(modifier: Modifier) =
-        SourcePlayerBackdropContent(work.song.track, true, { TrackTransitionDirection.NEXT }, modifier)
+        SourcePlayerBackdropContent(live?.track ?: work.song.track, true, { live?.direction ?: TrackTransitionDirection.NEXT }, modifier)
 
     @Composable override fun Lyrics(modifier: Modifier) {
-        val state = HostLyricsState(work.song.track, work.song.lyrics, TrackTransitionDirection.NEXT)
+        val state = HostLyricsState(live?.track ?: work.song.track, live?.loadState ?: work.song.lyrics, live?.direction ?: TrackTransitionDirection.NEXT)
         val window = LocalMscsLyricWindow.current
         if (window != null) MscsNativeLyrics(window, this, modifier, state, playback)
-        else PlayerSyncedLyricsContent(work.song.track, work.song.lyrics, playback, modifier, active = true, followPlayback = true,
+        else PlayerSyncedLyricsContent(live?.track ?: work.song.track, live?.loadState ?: work.song.lyrics, playback, modifier, active = true, followPlayback = true,
             trackTransitionDirection = state.direction)
     }
 

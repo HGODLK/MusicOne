@@ -182,22 +182,19 @@ private fun readZipEntry(
     require(meta.size <= maxBytes) { "ZIP 条目超过大小上限：${entry.name}" }
     require(entry.method == meta.method) { "ZIP 条目压缩方式不一致：${entry.name}" }
 
-    val out = ByteArrayOutputStream()
-    val buffer = ByteArray(64 * 1024)
+    // 视频条目可达数十兆，直接填入已校验大小的数组，避免扩容和整段复制。
+    val data = ByteArray(meta.size.toInt())
     val crc = java.util.zip.CRC32()
-    var total = 0L
-    while (true) {
-        val count = zip.read(buffer)
-        if (count < 0) break
-        if (count == 0) continue
-        total += count
-        require(total <= maxBytes) { "ZIP 条目超过大小上限：${entry.name}" }
-        out.write(buffer, 0, count)
-        crc.update(buffer, 0, count)
+    var offset = 0
+    while (offset < data.size) {
+        val count = zip.read(data, offset, minOf(64 * 1024, data.size - offset))
+        require(count > 0) { "ZIP 条目大小不一致：${entry.name}" }
+        crc.update(data, offset, count)
+        offset += count
     }
-    require(total == meta.size) { "ZIP 条目大小不一致：${entry.name}" }
+    require(zip.read() == -1) { "ZIP 条目大小不一致：${entry.name}" }
     require(crc.value == meta.crc) { "ZIP 条目校验和不匹配：${entry.name}" }
-    return out.toByteArray()
+    return data
 }
 
 private fun requireValidZipEntryPath(name: String, directory: Boolean) {

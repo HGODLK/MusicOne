@@ -4,7 +4,17 @@ import androidx.compose.runtime.Composable
 import com.musicone.source.sdk.*
 
 // 每次请求前后校验租约，实例移除时取消子任务，防止旧结果回写宿主。
-internal class SourceGuardedEntry(private val original: SourceEntry, private val operations: SourceOperationLease) : SourceEntry by original, SourceSupplementalPageProviderAccess, SourceMembershipProvider {
+internal open class SourceGuardedEntry private constructor(private val original: SourceEntry, private val operations: SourceOperationLease) : SourceEntry by original, SourceSupplementalPageProviderAccess, SourceMembershipProvider {
+    companion object {
+        operator fun invoke(original: SourceEntry, operations: SourceOperationLease): SourceGuardedEntry {
+            if (original !is SourceAccountBirthdayProvider) return SourceGuardedEntry(original, operations)
+            // 仅支持生日的音源暴露此接口，查询同样受实例和账号租约约束。
+            return object : SourceGuardedEntry(original, operations), SourceAccountBirthdayProvider {
+                override suspend fun birthday() = operations.call { original.birthday() }
+            }
+        }
+    }
+
     override val membershipDetector: SourceMembershipDetector?
         get() = operations.read { original.membershipDetectorOrNull()?.let { detector ->
             val checkOwner = operations.deferredCheck()

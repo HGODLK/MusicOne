@@ -4,6 +4,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.togetherWith
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -102,30 +104,27 @@ internal fun AiChatComposer(state: AiAssistantUiState, onAction: (AiUiAction) ->
                 cursorBrush = SolidColor(MaterialTheme.colorScheme.primary), maxLines = 5,
                 enabled = !motion.menu.isRunning && motion.menu.value == 1f,
                 decorationBox = { field -> Box {
-                    if (input.text.isEmpty()) Text("发消息", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    MioReveal(input.text.isEmpty(),resize=false) { Text("发消息", color = MaterialTheme.colorScheme.onSurfaceVariant) }
                     field()
                 } })
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     val canPick = motion.menu.value == 1f && !state.running && !state.uploadingImages
-                    val visionOn = state.currentVisionEnabled
                     IconButton(
                         onClick = {
-                            if (!visionOn) onAction(AiUiAction.VisionDisabledClick)
-                            else if (state.pendingImages.size >= AI_MAX_PICK_IMAGES) onAction(AiUiAction.PickImages(listOf("")))
-                            else imagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                            if (state.pendingImages.size >= AI_MAX_PICK_IMAGES) onAction(AiUiAction.PickImages(listOf("")))
+                            else imagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
                         },
                         enabled = canPick,
                         modifier = Modifier.size(44.dp),
                     ) {
                         Icon(
                             Icons.Rounded.AddPhotoAlternate,
-                            contentDescription = "选择图片",
-                            tint = if (visionOn) MaterialTheme.colorScheme.onSurfaceVariant
-                            else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .42f),
+                            contentDescription = "选择图片或视频",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                    if (state.pendingImages.isNotEmpty()) {
+                    MioReveal(state.pendingImages.isNotEmpty()) {
                         Text("${state.pendingImages.size}/$AI_MAX_PICK_IMAGES",
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -134,8 +133,10 @@ internal fun AiChatComposer(state: AiAssistantUiState, onAction: (AiUiAction) ->
                 val canSend = state.running || (!state.uploadingImages && (state.input.isNotBlank() || state.pendingImages.isNotEmpty()))
                 FilledIconButton(onClick = { onAction(if (state.running) AiUiAction.Stop else AiUiAction.Send) },
                     enabled = motion.menu.value == 1f && canSend, modifier = Modifier.size(48.dp)) {
-                    Icon(if (state.running) Icons.Rounded.Stop else Icons.AutoMirrored.Rounded.Send,
-                        contentDescription = if (state.running) "停止生成" else "发送消息")
+                    AnimatedContent(state.running,transitionSpec={ mioEnter() togetherWith mioExit() },label="发送状态") { running ->
+                        Icon(if (running) Icons.Rounded.Stop else Icons.AutoMirrored.Rounded.Send,
+                            contentDescription = if (running) "停止生成" else "发送消息")
+                    }
                 }
             }
         }

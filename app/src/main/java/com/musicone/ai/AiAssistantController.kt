@@ -67,6 +67,7 @@ internal class AiAssistantController private constructor(context: Context) {
         refs.addAll(aiCollectImageRefs(protocol))
         messages.forEach { row ->
             refs.addAll(row.images)
+            row.blocks.forEach { refs.addAll(it.media) }
             row.draftCard?.images?.let(refs::addAll)
             refs.addAll(aiExtractMarkdownImageIds(row.text))
         }
@@ -152,7 +153,6 @@ internal class AiAssistantController private constructor(context: Context) {
             is AiUiAction.Input -> mutable.update { it.copy(input = action.value) }
             is AiUiAction.PickImages -> pendingImages.pick(action.uris)
             is AiUiAction.RemovePendingImage -> pendingImages.remove(action.id)
-            AiUiAction.VisionDisabledClick -> pendingImages.notifyVisionDisabled()
             AiUiAction.DismissVisionNotice -> pendingImages.dismissNotice()
             AiUiAction.Stop -> if (!committing) running?.cancel()
             AiUiAction.ShowConfig -> mutable.update { it.copy(configVisible = true) }
@@ -202,20 +202,15 @@ internal class AiAssistantController private constructor(context: Context) {
         val images = state.value.pendingImages
         if ((text.isEmpty() && images.isEmpty()) || state.value.running || state.value.uploadingImages ||
             !ready() || state.value.pendingPlan != null) return
-        if (images.isNotEmpty() && !state.value.currentVisionEnabled) {
-            pendingImages.notifyVisionDisabled()
-            return
-        }
         val turn = newId()
         // 新问题开启新轮次，上一轮的快捷撤销不再出现在本轮回答下。
         lastOperation = null
         checkpoint.remove("undoTurnId")
         val sentAt = System.currentTimeMillis()
-        val summaryText = text.ifBlank { "[图片]" }
+        val summaryText = text.ifBlank { if (images.any { it.isMioVideo() }) "[视频]" else "[图片]" }
         append(AiChatMessageUi(newId(), "user", text, turnId = turn, sentAt = sentAt, images = images))
-        history += JSONObject().put("role", "user").put("content", text)
+        history += JSONObject().put("role", "user").put("content", mioAttachmentText(text, images))
             .put("musiconeTurnId", turn).put("musiconeSentAt", sentAt)
-            .apply { if (images.isNotEmpty()) put(AI_IMAGE_REFS, JSONArray(images)) }
         refreshLiveContextImages()
         checkpoint.put("latestUserRequest", summaryText).put("activeTurnId", turn)
         checkpoint.remove("references"); checkpoint.remove("responseOnly"); checkpoint.remove("taskRecoveryRequired")
@@ -234,7 +229,8 @@ internal class AiAssistantController private constructor(context: Context) {
         if (running?.isActive == true) return
         running = scope.launch {
             var completed = false
-            mutable.update { it.copy(running = true, canContinue = false, canRetry = false, error = null) }
+            mutable.update { it.copy(running = true, generatingTurnId = checkpoint.optional("activeTurnId"),
+                canContinue = false, canRetry = false, error = null) }
             try {
                 AiReplyService.start(app)
                 // 用户已经发送的问题先落盘，生成失败或停止也保留。
@@ -257,7 +253,7 @@ internal class AiAssistantController private constructor(context: Context) {
                 mutable.update { it.copy(error = error.message ?: "请求失败", canRetry = true, progress = null) }
             } finally {
                 val cards = if (completed) deferredCards.finish() else null
-                mutable.update { current -> current.copy(running = false, messages = current.messages.map { row ->
+                mutable.update { current -> current.copy(running = false, generatingTurnId = null, messages = current.messages.map { row ->
                     val finished = if (row.isThinking) row.copy(isThinking = false) else row
                     if (cards?.id == row.id) finished.copy(
                         tracks = cards.tracks,

@@ -9,7 +9,6 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.Dp
@@ -19,12 +18,12 @@ import androidx.compose.ui.unit.dp
 internal fun AiAssistantScreen(state: AiAssistantUiState, onAction: (AiUiAction) -> Unit,
     onBack: () -> Unit, onPlayTrack: (MusicTrack) -> Unit, bottomInset: Dp,
     onOpenPlaylist: (MusicPlaylist) -> Unit = {}) {
-    LaunchedEffect(Unit) { onAction(AiUiAction.Open) }
     val provider = state.providers.firstOrNull { it.id == state.providerId }
     val ready = provider?.let { it.verified && it.selectedModel.isNotBlank() && it.selectedModel in it.models && it.requestOptionsError() == null } == true
     val configuration = state.configVisible || !ready
     val bottomClearance = rememberAiBottomClearance(bottomInset)
-    val back = { if (state.historyVisible) onAction(AiUiAction.CloseHistory)
+    val back = { if (state.previewDraftId != null) onAction(AiUiAction.CloseDraftPreview)
+        else if (state.historyVisible) onAction(AiUiAction.CloseHistory)
         else if (configuration && ready) onAction(AiUiAction.CloseConfig) else onBack() }
     BackHandler(onBack = back)
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {

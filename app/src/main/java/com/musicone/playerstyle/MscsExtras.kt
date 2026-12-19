@@ -6,9 +6,9 @@ import com.musicone.LyricLineMotionStyle
 import com.musicone.LyricWordBindings
 
 /** 基础元素之外的元素类型。 */
-internal val MSCS_EXTENDED_TYPES = setOf("image", "shape", "text", "group", "queueList", "viewport",
+internal val MSCS_EXTENDED_TYPES = setOf("video", "image", "shape", "text", "group", "queueList", "viewport",
     "quality", "audioInfo", "previous", "next", "playMode", "clock", "volume", MSCS_STACK)
-internal val MSCS_EXTENDED_BACKGROUNDS = setOf("cover")
+internal val MSCS_EXTENDED_BACKGROUNDS = setOf("cover", "video")
 internal val MSCS_EXTENDED_SETTINGS = setOf("color", "image")
 
 /** 宿主提供的状态；lyrics 可由作者的操作切换，其余跟随播放。 */

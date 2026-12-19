@@ -69,7 +69,7 @@ internal class PreviewReport(private val elements: List<PreviewElement>, private
 
     private companion object {
         val TEXTS = setOf("title", "artist", "text", "time")
-        val DECORATION = setOf("shape", "image", "group", "stack")
+        val DECORATION = setOf("shape", "image", "video", "group", "stack")
         val BUTTONS = setOf("favorite", "queue", "menu", "settings", "playPause", "previous", "next", "playMode")
         const val LOW_CONTRAST = 3f
     }

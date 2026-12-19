@@ -17,8 +17,10 @@ internal class AiHistoryPaging(private val scope: CoroutineScope, private val se
             try {
                 val page = withContext(Dispatchers.IO) { session.readEarlierMessages(first, id) }
                 ensureActive()
-                state.update { current -> if (current.currentConversationId != id) current else current.copy(
-                    messages = page.messages.filter { row -> current.messages.none { it.id == row.id } } + current.messages,
+                state.update { current ->
+                    if (current.currentConversationId != id) return@update current
+                    val known = current.messages.mapTo(hashSetOf()) { it.id }
+                    current.copy(messages = page.messages.filterNot { it.id in known } + current.messages,
                     hasEarlierMessages = page.hasEarlier, loadingEarlierMessages = false) }
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (_: Exception) { state.update { if (it.currentConversationId == id) it.copy(loadingEarlierMessages = false,

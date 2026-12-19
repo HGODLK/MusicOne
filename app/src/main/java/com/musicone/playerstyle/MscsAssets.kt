@@ -36,6 +36,8 @@ internal class MscsAssets(private val files: Map<String, ByteArray>, private val
     private class Decoded(val image: ImageBitmap, val bytes: Long)
     private val images = object : LinkedHashMap<Pair<String, Int>, Decoded>(16, .75f, true) {}
     private var imageBytes = 0L
+    private val posterCache = lazy { MscsVideoPosters() }
+    val posters by posterCache
     private val fonts = HashMap<String, FontFamily?>()
     private val decoding = Semaphore(DECODERS)
     /** 还有图片在解码，画面没有到齐。 */
@@ -118,13 +120,17 @@ internal class MscsAssets(private val files: Map<String, ByteArray>, private val
 
     /** 页面出现之前先在后台解好，第一帧直接画；已经解过的不重复解。 */
     suspend fun warm(ref: String, width: Int, height: Int) {
+        if (ref.isMscsVideo()) {
+            files[ref]?.let { posters.load(it) }
+            return
+        }
         val size = withContext(Dispatchers.IO) { synchronized(sizes) { sizes[ref] } ?: measure(ref) } ?: return
         val sample = mscsImageSample(size.first, size.second, width, height)
         withContext(Dispatchers.Default) { decoding.withPermit { decode(ref, sample) } }
     }
 
     /** 内存紧张时放掉解好的图片，下次显示再解。 */
-    fun trim() = synchronized(images) { images.clear(); imageBytes = 0L }
+    fun trim() = synchronized(images) { images.clear(); imageBytes = 0L; if (posterCache.isInitialized()) posters.clear() }
 
     private fun measure(ref: String): Pair<Int, Int>? {
         val bytes = bytes(ref) ?: return null

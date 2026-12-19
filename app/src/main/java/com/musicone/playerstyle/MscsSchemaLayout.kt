@@ -252,6 +252,7 @@ private fun normalizeMscsBackground(
             require(hasMscsValue(background, "color")) { "$label 缺少 color" }
             require(hasMscsValue(background, "endColor")) { "$label 缺少 endColor" }
         }
+        "video" -> scope.video(requireMscsString(background, "asset", label), "$label.asset")
         "image" -> scope.image(requireMscsString(background, "asset", label), "$label.asset")
         "flow" -> validateMscsFlowAsset(background, label, assets)
     } }

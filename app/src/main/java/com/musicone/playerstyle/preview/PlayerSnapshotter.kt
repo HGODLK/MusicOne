@@ -96,6 +96,29 @@ internal class PlayerSnapshotter(context: Context) {
         return shots.size - done
     }
 
+    suspend fun record(pack: MscsPackage, shot: PlayerShot, output: java.io.File, plan: PreviewPlan) {
+        running.withLock {
+            requireScreen()
+            val initial = prepare(pack, listOf(shot), sampleSong()).single()
+            val control = PreviewRecording()
+            val work = PreviewWork(shot,initial.device,initial.preset,initial.song,initial.lyrics,control)
+            val w = (work.device.widthPx+1) and -2
+            val h = (work.device.heightPx+1) and -2
+            val recorder = prepareRecorder(output,w,h,plan.fps)
+            try {
+                withContext(Dispatchers.Main) {
+                    val stage = SnapshotStage(app,w,h)
+                    try {
+                        stage.open(recorder.surface)
+                        recorder.start()
+                        stage.replay(work,plan,::requireScreen)
+                        withContext(Dispatchers.IO) { recorder.stop() }
+                    } finally { withContext(NonCancellable) { stage.close() } }
+                }
+            } finally { recorder.release() }
+        }
+    }
+
     private fun requireScreen() {
         val power = app.getSystemService(Context.POWER_SERVICE) as PowerManager
         val keyguard = app.getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager
@@ -143,7 +166,17 @@ private class SnapshotStage(private val app: Context, private val width: Int, pr
     @Volatile private var lastFrameAt = 0L
     @Volatile private var composedAt = 0L
 
-    fun open() {
+    suspend fun replay(next: PreviewWork, plan: PreviewPlan, check: () -> Unit) {
+        work = next
+        withTimeoutOrNull(5000L) {
+            while (composedAt == 0L || next.recording?.actions == null) delay(10)
+            true
+        } ?: throw SnapshotUnavailable("预览没有就绪")
+        plan.perform(requireNotNull(root), requireNotNull(next.recording?.actions), check)
+    }
+
+    fun open(output: android.view.Surface? = null) {
+        val surface = output ?: run {
         thread.start()
         val frames = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 3).also { reader = it }
         frames.setOnImageAvailableListener({ source ->
@@ -154,8 +187,10 @@ private class SnapshotStage(private val app: Context, private val width: Int, pr
                 lastFrameAt = SystemClock.uptimeMillis()
             }
         }, Handler(thread.looper))
+        frames.surface
+        }
         val manager = app.getSystemService(Context.DISPLAY_SERVICE) as DisplayManager
-        val screen = manager.createVirtualDisplay("player-snapshot", width, height, DENSITY_DPI, frames.surface, 0)
+        val screen = manager.createVirtualDisplay("player-snapshot", width, height, DENSITY_DPI, surface, 0)
             ?: throw SnapshotUnavailable("系统没有给出离屏画面，等回到应用再截")
         display = screen
         val window = Presentation(app, screen.display).also { presentation = it }
@@ -220,7 +255,7 @@ private class SnapshotStage(private val app: Context, private val width: Int, pr
         runCatching { display?.release() }
         synchronized(frameLock) { latest?.close(); latest = null }
         runCatching { reader?.setOnImageAvailableListener(null, null); reader?.close() }
-        thread.quitSafely()
+        if (thread.isAlive) thread.quitSafely()
     }
 
     private companion object {

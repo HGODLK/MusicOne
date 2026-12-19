@@ -96,6 +96,7 @@ internal fun aiToolSchema(configuration: AiConfiguration): JSONArray {
         "processed" to number("已处理歌曲数"), "total" to number("已知总数")), listOf("notes"))
     tool("read_task", "分页读取完整持久任务记录、用户要求和最近结果句柄/游标。", mapOf("cursor" to string("上一页返回的游标")))
     aiPlayerToolSchema().forEach(tools::put)
+    mioMediaSchema().forEach(tools::put)
     // 聊天供应商与网页工具独立；未配置 DeepSeek 时不向模型开放网页工具。
     if (configuration.webSearchEnabled) {
         tool("web_search", "使用DeepSeek官方独立搜索接口查询公开网页。", mapOf("query" to string("搜索关键词")), listOf("query"))

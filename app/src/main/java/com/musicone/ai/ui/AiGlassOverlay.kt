@@ -8,7 +8,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
@@ -20,7 +19,10 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.layer.GraphicsLayer
@@ -81,18 +83,25 @@ internal fun AiGlassOverlayHost(bottomInset: Dp = 0.dp, content: @Composable () 
                 AiGlassMenuWindow(backdrop, bounds, menuEntry, bottomInset) { state.menu?.dismiss?.invoke() }
             }
             dialogTransition.AnimatedVisibility(visible = { it },
-                enter = fadeIn(musicMotion(220)) + scaleIn(musicMotion(280), initialScale = .92f),
-                exit = fadeOut(musicMotion(180)) + scaleOut(musicMotion(220), targetScale = .96f)) {
-                val entry = retainedDialog
+                enter = fadeIn(musicMotion(220)), exit = fadeOut(musicMotion(180))) {
+                val entry = state.dialog ?: retainedDialog
                 val dark = MaterialTheme.colorScheme.background.luminance() < .5f
                 val dialogContainer = if (dark) Color.Black.copy(alpha = .74f) else Color.White.copy(alpha = .78f)
                 val scrimAlpha = if (dark) .26f else .18f
-                Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = scrimAlpha))
+                // 遮罩只淡入淡出，四边多绘制一点，避免缩放和像素取整露出亮边。
+                Box(Modifier.fillMaxSize().drawBehind {
+                    val edge = 2.dp.toPx()
+                    drawRect(Color.Black.copy(alpha = scrimAlpha), Offset(-edge, -edge),
+                        Size(size.width + 2 * edge, size.height + 2 * edge))
+                }
                     .clickable(remember { MutableInteractionSource() }, indication = null) { state.dialog?.dismiss?.invoke() }
                     .safeDrawingPadding().imePadding().padding(24.dp), contentAlignment = Alignment.Center) {
                     CompositionLocalProvider(LocalMiniPlayerGlassSampling provides rememberMiniPlayerGlassSampling(backdrop)) {
                         MusicOneBackdropGlass(backdrop, bounds,
-                            Modifier.widthIn(max = entry?.maximumWidth ?: 560.dp).fillMaxWidth().semantics { paneTitle = "AI 操作" }
+                            Modifier.animateEnterExit(
+                                enter = scaleIn(musicMotion(280), initialScale = .92f),
+                                exit = scaleOut(musicMotion(220), targetScale = .96f)
+                            ).widthIn(max = entry?.maximumWidth ?: 560.dp).fillMaxWidth().semantics { paneTitle = "AI 操作" }
                                 .clickable(remember { MutableInteractionSource() }, indication = null) {},
                             RoundedCornerShape(28.dp), blurRadius = 28.dp,
                             containerColor = dialogContainer,

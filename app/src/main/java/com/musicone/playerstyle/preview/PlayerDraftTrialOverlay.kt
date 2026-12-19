@@ -7,7 +7,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -98,11 +98,13 @@ internal fun PlayerDraftTrialOverlay(
         }
     }
 
+    val exit = remember(draftId) { PreviewRecording() }
+    val back: () -> Unit = { exit.actions?.close() ?: onDismiss() }
     Dialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = back,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
     ) {
-        BackHandler(onBack = onDismiss)
+        BackHandler(onBack = back)
         Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
             val current = loaded
             when {
@@ -115,7 +117,7 @@ internal fun PlayerDraftTrialOverlay(
                     Button(onClick = onDismiss) { Text("关闭") }
                 }
                 current == null -> CircularProgressIndicator(Modifier.align(Alignment.Center))
-                else -> DraftTrialScene(current, dark, onDismiss)
+                else -> DraftTrialScene(current, dark, exit, onDismiss)
             }
             Row(
                 Modifier.align(Alignment.TopStart).safeDrawingPadding().padding(12.dp),
@@ -123,8 +125,8 @@ internal fun PlayerDraftTrialOverlay(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Surface(shape = CircleShape, color = Color.Black.copy(alpha = .55f)) {
-                    IconButton(onClick = onDismiss) {
-                        Icon(Icons.Rounded.Close, contentDescription = "退出试玩预览", tint = Color.White)
+                    IconButton(onClick = back) {
+                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "返回", tint = Color.White)
                     }
                 }
                 loaded?.let { info ->
@@ -143,9 +145,9 @@ internal fun PlayerDraftTrialOverlay(
 }
 
 @Composable
-private fun DraftTrialScene(loaded: DraftTrialLoaded, dark: Boolean, onDismiss: () -> Unit) {
+private fun DraftTrialScene(loaded: DraftTrialLoaded, dark: Boolean, exit: PreviewRecording, onDismiss: () -> Unit) {
     val hostContext = LocalContext.current
-    val scope = rememberCoroutineScope()
+
     val work = remember(loaded, dark, hostContext) {
         PreviewWork(
             shot = PlayerShot(loaded.form, emptySet(), playing = true, dark = dark),
@@ -155,51 +157,12 @@ private fun DraftTrialScene(loaded: DraftTrialLoaded, dark: Boolean, onDismiss: 
             lyrics = loaded.lyrics,
         )
     }
-    val playback = remember(work) { PreviewPlayback(work.song, playing = true, scope = scope) }
-    val cover = if (loaded.preset.usesCover) rememberMscsCoverPalette(work.song.track) else emptyMap()
-    val active = loaded.preset.runtime.active(true, false, dark, work.lyrics.lines.isNotEmpty(), work.device.cutout != null)
-    val scene = rememberMscsScene(loaded.preset, loaded.form, PREVIEW_STYLE_KEY, cover, active, dark) ?: return
-    MscsAssetWarmup(scene, loaded.preset.pack, loaded.form)
-    val context = remember(work, playback) { TrialPreviewContext(work, playback, onDismiss) }
-    val motion = remember(scope) { PageMotion(scope, true, 480, 360) }
     CompositionLocalProvider(
         LocalPlayerQueueState provides rememberPlayerQueueState(),
         LocalPlayerAtmosphereMotion provides rememberPlayerAtmosphereMotionState(),
         LocalPlayerLayoutSpec provides CompactPlayerLayoutSpec,
         LocalPlayerVisible provides true,
     ) {
-        MscsRenderer(loaded.preset.pack, scene, context, motion, playback, overlayOpen = false)
+        LivePreview(work, exit, onDismiss)
     }
-}
-
-/** 复用 PreviewPage 的隔离上下文，并把返回动作接到退出试玩浮层。 */
-private class TrialPreviewContext(
-    work: PreviewWork,
-    playback: PlayerPlayback,
-    private val onDismiss: () -> Unit,
-) : com.musicone.playerpage.PlayerPageContext,
-    com.musicone.playerpage.PlayerLyricsDataAccess,
-    com.musicone.playerpage.PlayerBackdropAccess,
-    com.musicone.playerpage.PlayerPageComponentsAccess,
-    com.musicone.playerpage.PlayerPageSettingsAccess,
-    com.musicone.playerpage.PlayerClockAccess {
-    private val delegate = PreviewContext(work, playback, favorite = false)
-    override val form get() = delegate.form
-    override val safeDrawingInsets get() = delegate.safeDrawingInsets
-    override val transition get() = delegate.transition
-    override val actions get() = delegate.actions
-    override val timeline get() = delegate.timeline
-    override val favorite get() = delegate.favorite
-    override fun dismiss() = onDismiss()
-    override fun onFailure(message: String) = Unit
-    override val lyricsData get() = delegate.lyricsData
-    override val components get() = delegate.components
-    override val hasSettings get() = false
-    override fun openSettings() = Unit
-    @Composable override fun Backdrop(modifier: Modifier) = delegate.Backdrop(modifier)
-    @Composable override fun Lyrics(modifier: Modifier) = delegate.Lyrics(modifier)
-    @Composable override fun SharedElement(element: com.musicone.playerpage.PlayerSharedElement, modifier: Modifier, content: @Composable () -> Unit) =
-        delegate.SharedElement(element, modifier, content)
-    @Composable override fun rememberClock(smooth: Boolean) = delegate.rememberClock(smooth)
-    @Composable override fun Clock(modifier: Modifier, color: Color?) = delegate.Clock(modifier, color)
 }

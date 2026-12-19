@@ -27,6 +27,7 @@ internal fun aiToolHasEffects(name: String): Boolean = name.startsWith("prepare_
     name in setOf("show_tracks", "show_playlist", "show_player_draft", "show_images", "play_tracks", "play_playlist", "save_task")
 
 internal fun aiExhaustedToolFailures(result: JSONObject): List<String> = buildList {
-    if (result.optBoolean("retriesExhausted") && result.optional("message") != null) add(result.getString("message"))
     result.optJSONArray("sourceResults")?.objects()?.forEach { addAll(aiExhaustedToolFailures(it)) }
+    // 聚合搜索的顶层消息是分页说明，具体失败原因在各音源结果里。
+    if (isEmpty() && result.optBoolean("retriesExhausted") && result.optional("message") != null) add(result.getString("message"))
 }.distinct()

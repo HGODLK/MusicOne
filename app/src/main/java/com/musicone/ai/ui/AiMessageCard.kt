@@ -24,7 +24,7 @@ import androidx.compose.ui.unit.dp
 
 @Composable
 internal fun AiMessageCard(message: AiChatMessageUi, progress: String? = null, onPlayTrack: (MusicTrack) -> Unit = {},
-    onOpenPlaylist: (MusicPlaylist) -> Unit = {}, showCards: Boolean = true, streaming: Boolean = false,
+    onOpenPlaylist: (MusicPlaylist) -> Unit = {}, streaming: Boolean = false,
     animateCards: Boolean = false, onCardsEntered: () -> Unit = {}, onPreviewImage: (String) -> Unit = {},
     onTrialDraft: (String) -> Unit = {}) {
     val animateThisMount = remember(message.id) { animateCards }
@@ -46,10 +46,12 @@ internal fun AiMessageCard(message: AiChatMessageUi, progress: String? = null, o
         if (user) BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
             AiUserBubble(message.text, aiUserBubbleMaxWidth(maxWidth), images = message.images, onPreviewImage = onPreviewImage)
         } else Column(Modifier.fillMaxWidth()) {
-            AiReasoningSection(message.reasoning, message.isThinking, message.id)
+            val structured = message.blocks.isNotEmpty()
+            if (structured) MioTranscript(message,streaming,onPreviewImage)
+            else AiReasoningSection(message.reasoning, message.isThinking, message.id, streaming)
             val receiptDetails = message.receipt != null || (message.isNativeReceipt && !message.result.isNullOrBlank())
-            if (!progress.isNullOrBlank() || message.progressSteps.isNotEmpty() || receiptDetails)
-                AiExecutionSection(progress, message.progressSteps, message.id, hasDetails = receiptDetails, details = {
+            if (!structured && (!progress.isNullOrBlank() || message.progressSteps.isNotEmpty()) || receiptDetails)
+                AiExecutionSection(progress, message.progressSteps, message.id, streaming = streaming, hasDetails = receiptDetails, details = {
                         message.receipt?.let { AiChangeDetails(it.groups, it.summary) }
                             ?: message.result?.takeIf { message.isNativeReceipt && it.isNotBlank() }?.let {
                                 // 兼容旧版纯文本回执，直接逐行显示，不走 Markdown 解析。
@@ -60,30 +62,30 @@ internal fun AiMessageCard(message: AiChatMessageUi, progress: String? = null, o
                 !progress.isNullOrBlank() || message.progressSteps.isNotEmpty() || receiptDetails
             val hasCards = message.tracks.isNotEmpty() || message.playlist != null ||
                 message.images.isNotEmpty() || message.draftCard != null
-            val hasBody = message.text.isNotBlank() ||
+            val hasBody = !structured && message.text.isNotBlank() ||
                 message.receipt == null && !message.isNativeReceipt && !message.result.isNullOrBlank() ||
-                showCards && hasCards
+                hasCards
             if (hasBody) Column(Modifier.padding(top = if (hasDisclosure) 12.dp else 0.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            if (message.text.isNotBlank()) AiMarkdown(message.text, streaming = streaming, onPreviewImage = onPreviewImage)
+            if (!structured && message.text.isNotBlank()) AiMarkdown(message.text, streaming = streaming, onPreviewImage = onPreviewImage)
             if (message.receipt == null && !message.isNativeReceipt)
-                message.result?.takeIf { it.isNotBlank() }?.let { AiMarkdown(it, onPreviewImage = onPreviewImage) }
-            if (showCards && hasCards) {
+                message.result?.takeIf { it.isNotBlank() }?.let { MioEntrance("result") { AiMarkdown(it, onPreviewImage = onPreviewImage) } }
+            if (hasCards) {
                 val cards: @Composable () -> Unit = {
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        if (message.images.isNotEmpty()) {
+                        if (message.images.isNotEmpty()) MioEntrance("images") {
                             BoxWithConstraints(Modifier.fillMaxWidth()) {
                                 AiBubbleImageGrid(message.images, maxWidth, onPreviewImage)
                             }
                         }
-                        message.draftCard?.let { AiPlayerDraftCard(it, onPreviewImage, onTrialDraft) }
-                        message.tracks.forEach { AiTrackCard(it, onPlayTrack) }
-                        message.playlist?.let { AiPlaylistCard(it, onOpenPlaylist) }
+                        message.draftCard?.let { MioEntrance("draft") { AiPlayerDraftCard(it, onPreviewImage, onTrialDraft) } }
+                        message.tracks.forEach { track -> MioEntrance("track-${track.id}") { AiTrackCard(track, onPlayTrack) } }
+                        message.playlist?.let { MioEntrance("playlist") { AiPlaylistCard(it, onOpenPlaylist) } }
                     }
                 }
                 // 刚生成的新卡片播一次入场动画，历史消息或已经看过的直接显示，不重复播动画。
                 SideEffect { onCardsEntered() }
-                if (animateThisMount && !ExperiencePreferences.options.reduceMotion) SearchResultEntrance(cards) else cards()
+                if (LocalMioMotion.current == null && animateThisMount && !ExperiencePreferences.options.reduceMotion) SearchResultEntrance(cards) else cards()
             }
             }
         }
@@ -92,15 +94,14 @@ internal fun AiMessageCard(message: AiChatMessageUi, progress: String? = null, o
 
 @Composable
 internal fun AiExecutionSection(progress: String?, progressSteps: List<String> = emptyList(), messageId: String = "pending",
-    hasDetails: Boolean = false, details: @Composable () -> Unit = {}) {
-    var stepsExpanded by rememberSaveable(messageId) { mutableStateOf(false) }
+    streaming: Boolean = !progress.isNullOrBlank(), hasDetails: Boolean = false, details: @Composable () -> Unit = {}) {
+    var overrideOpen by rememberSaveable(messageId) { mutableStateOf<Boolean?>(null) }
+    val stepsExpanded = overrideOpen ?: streaming
     val sectionHeight = windowHeightDp() * .5f
     Column(Modifier.fillMaxWidth()) {
         if (progressSteps.isNotEmpty() || !progress.isNullOrBlank() || hasDetails) {
-            AiDisclosureRow("执行步骤", stepsExpanded, busy = !progress.isNullOrBlank(), onClick = { stepsExpanded = !stepsExpanded })
-            AnimatedVisibility(stepsExpanded,
-                enter = expandVertically(musicMotion(280)) + fadeIn(musicMotion(220)),
-                exit = shrinkVertically(musicMotion(240)) + fadeOut(musicMotion(180))) {
+            AiDisclosureRow("执行步骤", stepsExpanded, busy = !progress.isNullOrBlank(), onClick = { overrideOpen = !stepsExpanded })
+            MioReveal(stepsExpanded) {
             val scroll = rememberScrollState()
             val follow = rememberAiScrollAutoFollow(scroll, active = !progress.isNullOrBlank())
             Column(Modifier.fillMaxWidth().heightIn(max = sectionHeight)

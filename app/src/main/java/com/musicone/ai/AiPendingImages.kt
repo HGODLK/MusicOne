@@ -14,7 +14,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * 管理发送前选中的图片：后台缩放压缩进工作区，发送前删除或切换会话时立即清理临时文件。
+ * 管理发送前选中的图片和视频：后台保存原件与聊天预览，发送前删除或切换会话时立即清理临时文件。
  */
 internal class AiPendingImages(
     private val context: Context,
@@ -24,10 +24,6 @@ internal class AiPendingImages(
     private val app = context.applicationContext
     private var job: Job? = null
 
-    fun notifyVisionDisabled() {
-        state.update { it.copy(visionNotice = "当前模型未开启视觉能力，请先在 AI 设置中打开“视觉能力”开关。") }
-    }
-
     fun dismissNotice() {
         state.update { it.copy(visionNotice = null) }
     }
@@ -35,11 +31,10 @@ internal class AiPendingImages(
     fun pick(uris: List<String>) {
         if (uris.isEmpty()) return
         val current = state.value
-        if (!current.currentVisionEnabled) { notifyVisionDisabled(); return }
         if (current.running || current.uploadingImages) return
         val room = AI_MAX_PICK_IMAGES - current.pendingImages.size
         if (room <= 0) {
-            state.update { it.copy(visionNotice = "单次最多发送 $AI_MAX_PICK_IMAGES 张图片。") }
+            state.update { it.copy(visionNotice = "单次最多发送 $AI_MAX_PICK_IMAGES 个附件。") }
             return
         }
         val targets = uris.take(room)
@@ -53,24 +48,23 @@ internal class AiPendingImages(
                 withContext(Dispatchers.IO) {
                     val workspace = PlayerWorkspace.get(app)
                     for (raw in targets) {
-                        val bytes = compressAiUploadImage(app, Uri.parse(raw))
-                        added += workspace.addUpload(bytes)
+                        added += importMioMedia(app, workspace, Uri.parse(raw))
                     }
                 }
             } catch (cancelled: CancellationException) {
-                if (added.isNotEmpty()) withContext(Dispatchers.IO) { PlayerWorkspace.get(app).deleteUploads(added) }
+                if (added.isNotEmpty()) withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) { PlayerWorkspace.get(app).deleteUploads(added) }
                 throw cancelled
             } catch (full: PlayerWorkspaceFullException) {
                 failure = full.message ?: "工作区空间不足（上限 1GB），请清理旧对话或草稿后重试。"
             } catch (error: Exception) {
-                failure = error.message ?: "处理所选图片失败，请重试。"
+                failure = error.message ?: "处理所选附件失败，请重试。"
             }
             if (state.value.currentConversationId != expectedConversation) {
-                if (added.isNotEmpty()) withContext(Dispatchers.IO) { PlayerWorkspace.get(app).deleteUploads(added) }
+                if (added.isNotEmpty()) withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) { PlayerWorkspace.get(app).deleteUploads(added) }
                 state.update { it.copy(uploadingImages = false) }
                 return@launch
             }
-            val notice = failure ?: if (overflowed) "单次最多发送 $AI_MAX_PICK_IMAGES 张图片，已自动选取前 $room 张。" else null
+            val notice = failure ?: if (overflowed) "单次最多发送 $AI_MAX_PICK_IMAGES 个附件，已自动选取前 $room 张。" else null
             state.update { it.copy(pendingImages = it.pendingImages + added, uploadingImages = false, visionNotice = notice) }
         }
     }

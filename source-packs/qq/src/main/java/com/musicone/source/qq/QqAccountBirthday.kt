@@ -74,6 +74,8 @@ internal fun parseQqBirthday(response: JSONObject): SourceBirthday? {
         ?: response.optJSONObject("data")
         ?: response
     return listOf(
+        // GetLoginUserInfo 的当前登录账号资料位于 info，不能取同级的艺人资料。
+        payload.optJSONObject("info"),
         payload.optJSONObject("profile"),
         payload.optJSONObject("userInfo"),
         payload.optJSONObject("user_info"),

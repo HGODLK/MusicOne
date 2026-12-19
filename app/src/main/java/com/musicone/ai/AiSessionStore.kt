@@ -319,6 +319,7 @@ internal fun AiChatMessageUi.toAiJson(): JSONObject = JSONObject().put("id", id)
     .put("result", result).put("usage", usage).put("reasoning", reasoning).put("turnId", turnId)
     .put("reasoningElapsedMs", reasoningElapsedMs).put("sentAt", sentAt)
     .put("progressSteps", JSONArray(progressSteps))
+    .apply { if (blocks.isNotEmpty()) put("blocks", JSONArray(blocks.map { it.json() })) }
     .put("isNativeReceipt", isNativeReceipt)
     .put("playlist", playlist?.toAiPlaylistJson()).put("receipt", receipt?.toAiReceiptJson())
     .apply {
@@ -332,8 +333,9 @@ internal fun JSONObject.toAiMessage(): AiChatMessageUi = AiChatMessageUi(optStri
     optString("result").takeIf { it.isNotBlank() && it != "null" }, optString("usage").takeIf { it.isNotBlank() && it != "null" },
     sentAt = optLong("sentAt"), reasoning = optString("reasoning"), turnId = optString("turnId", ""),
     reasoningElapsedMs = if (isNull("reasoningElapsedMs")) null else optLong("reasoningElapsedMs"), isThinking = false,
+    blocks = optJSONArray("blocks").mioBlocks(),
     progressSteps = optJSONArray("progressSteps")?.let { values -> (0 until values.length()).map { values.optString(it) } }.orEmpty(),
     isNativeReceipt = optBoolean("isNativeReceipt") || optString("text") in setOf("操作已完成。", "已取消，歌单未修改。"),
     playlist = optJSONObject("playlist")?.toAiPlaylist(), receipt = optJSONObject("receipt")?.toAiReceipt(),
     images = optJSONArray("images")?.let { list -> (0 until list.length()).mapNotNull { list.optString(it).takeIf(String::isNotBlank) } }.orEmpty(),
-    draftCard = optJSONObject("draftCard")?.toAiDraftCard())
+    draftCard = optJSONObject("draftCard")?.toAiDraftCard()).restoreMioToolNotices()

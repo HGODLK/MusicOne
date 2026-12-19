@@ -22,7 +22,7 @@ internal enum class MscsAnchor(val fractionX: Float, val fractionY: Float) {
 }
 
 /** 背景类型与 schema 中的取值一一对应；COVER 为当前封面。 */
-internal enum class MscsBackgroundType { SOLID, GRADIENT, IMAGE, FLOW, COVER }
+internal enum class MscsBackgroundType { SOLID, GRADIENT, IMAGE, VIDEO, FLOW, COVER }
 
 internal data class MscsBackgroundSpec(
     val type: MscsBackgroundType,
@@ -152,6 +152,7 @@ internal fun parseMscsElements(raw: JSONArray, values: Map<String, Any>, scope: 
 private fun parseMscsBackground(background: JSONObject, values: Map<String, Any>, scope: MscsParseScope?): MscsBackgroundSpec {
     val type = when (background.optionalTrimmedString("type")?.lowercase(Locale.ROOT)) {
         "gradient" -> MscsBackgroundType.GRADIENT
+        "video" -> MscsBackgroundType.VIDEO
         "image" -> MscsBackgroundType.IMAGE
         "flow" -> MscsBackgroundType.FLOW
         "cover" -> MscsBackgroundType.COVER

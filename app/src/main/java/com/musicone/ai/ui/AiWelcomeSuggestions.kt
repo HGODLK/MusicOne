@@ -1,5 +1,6 @@
 package com.musicone
 
+import com.musicone.AiWelcomeCategory.*
 import java.util.Calendar
 import kotlin.random.Random
 
@@ -8,7 +9,7 @@ internal const val AI_WELCOME_BUBBLE_COUNT = 4
 
 /** 灵感气泡大类；同屏气泡互不同类，权重只决定大类被抽中的频率，与句子数量无关。 */
 internal enum class AiWelcomeCategory(val weight: Int) {
-    TIME(0), SCENE(3), MOOD(3), GENRE(3), ARTIST(3), LISTENING(2), PLAYLIST(2), PLAYBACK(1), KNOWLEDGE(1), PLAYER_UI(2)
+    TIME(6), SCENE(3), MOOD(3), GENRE(3), ARTIST(3), LISTENING(2), PLAYLIST(2), PLAYBACK(1), KNOWLEDGE(1), PLAYER_UI(2)
 }
 
 /** 按设备本地小时划分的时段。 */
@@ -35,11 +36,12 @@ internal data class AiWelcomeSuggestion(
     val seasons: Set<AiWelcomeSeason> = emptySet(),
     val weekendOnly: Boolean = false,
     val needsWeb: Boolean = false,
-    val artist: String? = null
+    val artist: String? = null,
+    val need: MioWelcomeNeed? = null
 )
 
 /** 欢迎页大标题；slots 为空表示任何时段都可出现。 */
-internal data class AiWelcomeHeading(val title: String, val subtitle: String, val slots: Set<AiWelcomeSlot> = emptySet())
+internal data class AiWelcomeHeading(val title: String, val subtitle: String, val slots: Set<AiWelcomeSlot> = emptySet(), val weekendOnly: Boolean = false)
 
 /** 抽取时刻：时段、季节与是否周末。 */
 internal data class AiWelcomeMoment(val slot: AiWelcomeSlot, val season: AiWelcomeSeason, val weekend: Boolean)
@@ -59,50 +61,67 @@ internal fun AiWelcomeSuggestion.fits(moment: AiWelcomeMoment, webEnabled: Boole
     (slots.isEmpty() || moment.slot in slots) && (seasons.isEmpty() || moment.season in seasons) &&
         (!weekendOnly || moment.weekend) && (webEnabled || !needsWeb)
 
-/**
- * 抽取欢迎页气泡：1 条当前时段句，其余按大类权重不放回抽取，保证同屏不同类；最后整体打乱顺序。
- */
+internal enum class MioWelcomeNeed { TRACK, STATS, PHONE, TABLET }
+
+internal data class MioWelcomeContext(val track: Boolean, val stats: Boolean, val phone: Boolean) {
+    fun allows(need: MioWelcomeNeed?) = when (need) {
+        null -> true
+        MioWelcomeNeed.TRACK -> track
+        MioWelcomeNeed.STATS -> stats
+        MioWelcomeNeed.PHONE -> phone
+        MioWelcomeNeed.TABLET -> !phone
+    }
+}
+
+/** 每屏各抽一条场景、探索、个人音乐和创作或知识，避免四条都在请求推荐。 */
+internal val mioWelcomeGroups = listOf(
+    setOf(TIME, SCENE, MOOD), setOf(GENRE, ARTIST, LISTENING),
+    setOf(PLAYLIST, PLAYBACK), setOf(KNOWLEDGE, PLAYER_UI)
+)
+
 internal fun aiWelcomeSuggestions(
     now: Calendar,
     webEnabled: Boolean,
     random: Random = Random.Default,
-    pool: List<AiWelcomeSuggestion> = aiWelcomeSuggestionPool
+    pool: List<AiWelcomeSuggestion> = aiWelcomeSuggestionPool,
+    context: MioWelcomeContext = MioWelcomeContext(false, false, true),
+    recent: Set<String> = emptySet()
 ): List<AiWelcomeSuggestion> {
     val moment = aiWelcomeMoment(now)
-    val eligible = pool.filter { it.fits(moment, webEnabled) }
-    val picks = mutableListOf<AiWelcomeSuggestion>()
-    eligible.filter { it.category == AiWelcomeCategory.TIME }.randomOrNull(random)?.let(picks::add)
-    val groups = eligible.filter { it.category.weight > 0 }.groupBy { it.category }.toMutableMap()
-    while (picks.size < AI_WELCOME_BUBBLE_COUNT && groups.isNotEmpty()) {
-        var roll = random.nextInt(groups.keys.sumOf { it.weight })
-        val category = groups.keys.first { roll -= it.weight; roll < 0 }
-        picks += groups.remove(category)!!.random(random)
-    }
-    return picks.shuffled(random)
+    val eligible = pool.filter { context.allows(it.need) && it.fits(moment, webEnabled) }.groupBy { it.category }
+    return mioWelcomeGroups.mapNotNull { group ->
+        val available = group.filter { it in eligible }
+        if (available.isEmpty()) return@mapNotNull null
+        val fresh = available.filter { category -> eligible.getValue(category).any { it.text !in recent } }
+            .ifEmpty { available }
+        var roll = random.nextInt(fresh.sumOf { it.weight })
+        val category = fresh.first { roll -= it.weight; roll < 0 }
+        val choices = eligible.getValue(category)
+        choices.filter { it.text !in recent }.ifEmpty { choices }.random(random)
+    }.shuffled(random)
 }
 
-/** 联网关闭后，把依赖联网的气泡原位换成同类不需联网的句子，其余气泡不动。 */
-internal fun aiWelcomeReplaceWebSuggestions(
-    current: List<AiWelcomeSuggestion>,
-    now: Calendar,
-    random: Random = Random.Default,
+/** 条件变化只替换失效的气泡，其他位置不变。 */
+internal fun mioRefreshSuggestions(
+    current: List<AiWelcomeSuggestion>, now: Calendar, webEnabled: Boolean,
+    context: MioWelcomeContext, recent: Set<String>, random: Random = Random.Default,
     pool: List<AiWelcomeSuggestion> = aiWelcomeSuggestionPool
 ): List<AiWelcomeSuggestion> {
-    if (current.none { it.needsWeb }) return current
     val moment = aiWelcomeMoment(now)
     val used = current.mapTo(mutableSetOf()) { it.text }
     return current.map { item ->
-        if (!item.needsWeb) return@map item
-        val candidates = pool.filter { it.category == item.category && it.text !in used && it.fits(moment, false) }
-            .ifEmpty { pool.filter { it.category.weight > 0 && it.text !in used && it.fits(moment, false) } }
-        candidates.random(random).also { used += it.text }
+        if (context.allows(item.need) && item.fits(moment, webEnabled)) return@map item
+        val candidates = pool.filter { it.category == item.category && it.text !in used &&
+            context.allows(it.need) && it.fits(moment, webEnabled) }
+        candidates.filter { it.text !in recent }.ifEmpty { candidates }.random(random).also { used += it.text }
     }
 }
 
 internal fun aiWelcomeHeading(now: Calendar, random: Random = Random.Default,
     headings: List<AiWelcomeHeading> = aiWelcomeHeadings): AiWelcomeHeading {
-    val slot = aiWelcomeMoment(now).slot
-    return headings.filter { it.slots.isEmpty() || slot in it.slots }.random(random)
+    val moment = aiWelcomeMoment(now)
+    return headings.filter { (!it.weekendOnly || moment.weekend) &&
+        (it.slots.isEmpty() || moment.slot in it.slots) }.random(random)
 }
 
 /** 句子池构建器：+ 添加句子，during／inSeason／onWeekend／withWeb 为块内句子加限定。 */
@@ -112,6 +131,14 @@ internal class AiWelcomePoolBuilder(private val category: AiWelcomeCategory) {
     private var seasons: Set<AiWelcomeSeason> = emptySet()
     private var weekendOnly = false
     private var needsWeb = false
+    private var need: MioWelcomeNeed? = null
+
+    fun requiring(value: MioWelcomeNeed, block: AiWelcomePoolBuilder.() -> Unit) {
+        val previous = need
+        need = value
+        block()
+        need = previous
+    }
 
     operator fun String.unaryPlus() = add(this, null)
 
@@ -135,7 +162,7 @@ internal class AiWelcomePoolBuilder(private val category: AiWelcomeCategory) {
     }
 
     private fun add(text: String, artist: String?) {
-        items += AiWelcomeSuggestion(text, category, slots, seasons, weekendOnly, needsWeb, artist)
+        items += AiWelcomeSuggestion(text, category, slots, seasons, weekendOnly, needsWeb, artist, need)
     }
 }
 

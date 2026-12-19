@@ -3,16 +3,13 @@ package com.musicone
 import android.content.Context
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.size
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.foundation.background
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.unit.dp
 import io.noties.markwon.AbstractMarkwonPlugin
 import io.noties.markwon.Markwon
 import io.noties.markwon.MarkwonSpansFactory
@@ -55,7 +52,6 @@ internal fun AiMarkdownEnvironment(content: @Composable () -> Unit) {
         if (runtime == null) runtime = withContext(Dispatchers.Default) { aiMarkdownRuntime(context, palette) }
     }
     val prepared = runtime
-    if (prepared == null) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
-    } else CompositionLocalProvider(LocalAiMarkdownPreparer provides prepared, content = content)
+    if (prepared == null) Box(Modifier.fillMaxSize().background(colors.background))
+    else CompositionLocalProvider(LocalAiMarkdownPreparer provides prepared, content = content)
 }

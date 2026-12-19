@@ -171,14 +171,14 @@ class AiSessionStoreTest {
         assertEquals(0, store.read().getJSONArray("history").length())
     }
 
-    @Test fun uiPagingReadsLatestFortyAndWalksAllEarlierRowsWithoutGapsOrDuplicates() = isolated { store, folder ->
+    @Test fun uiPagingReadsLatestThirtyAndWalksAllEarlierRowsWithoutGapsOrDuplicates() = isolated { store, folder ->
         val all = (0 until 123).map { index -> AiChatMessageUi("paged-$index", "assistant", "回答$index") }
         store.writeSnapshot(sentHistory(), JSONObject(), all, false, false, null, null)
         val current = store.currentConversationId
         val latest = store.read()
         val tail = latest.getJSONArray("messages").objects().map { it.toAiMessage() }
-        assertEquals(40, tail.size)
-        assertEquals(all.takeLast(40).map { it.id }, tail.map { it.id })
+        assertEquals(30, tail.size)
+        assertEquals(all.takeLast(30).map { it.id }, tail.map { it.id })
         assertTrue(latest.getBoolean("hasEarlierMessages"))
         val complete = tail.toMutableList()
         var beforeId = tail.first().id
@@ -193,7 +193,7 @@ class AiSessionStoreTest {
             beforeId = page.messages.first().id
             hasEarlier = page.hasEarlier
         }
-        assertEquals(listOf(40, 40, 3), pageSizes)
+        assertEquals(listOf(20, 20, 20, 20, 13), pageSizes)
         assertEquals(all.map { it.id }, complete.map { it.id })
         assertEquals(123, complete.map { it.id }.toSet().size)
         assertEquals(123, count(folder, "ui_messages"))
@@ -226,7 +226,7 @@ class AiSessionStoreTest {
         assertEquals("新回答", saved.last().third)
         val reread = store.read()
         assertTrue(reread.getBoolean("hasEarlierMessages"))
-        assertEquals(expectedIds.takeLast(40), reread.getJSONArray("messages").objects().map { it.getString("id") })
+        assertEquals(expectedIds.takeLast(30), reread.getJSONArray("messages").objects().map { it.getString("id") })
         // 再次保存相同尾页不能把磁盘早期历史重新编号或删掉。
         store.writeSnapshot(sentHistory(), JSONObject(), reread.getJSONArray("messages").objects().map { it.toAiMessage() }, false, false, null, null)
         assertEquals(123, count(folder, "ui_messages"))
@@ -249,8 +249,8 @@ class AiSessionStoreTest {
         assertTrue(store.read().isNull("pendingPlan"))
         assertEquals(second to "夹具首问", store.titleSeed())
         store.selectConversation(first)
-        assertEquals(40, store.read().getJSONArray("messages").length())
-        assertEquals("old-45", store.readEarlierMessages(oldBoundary, first).messages.first().id)
+        assertEquals(30, store.read().getJSONArray("messages").length())
+        assertEquals("old-75", store.readEarlierMessages(oldBoundary, first).messages.first().id)
     }
 
     @Test fun titleSeedRemembersFirstQuestionAndAiTitleWritesOnlyOnceToMatchingConversation() = isolated { store, _ ->

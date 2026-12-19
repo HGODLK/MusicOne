@@ -44,6 +44,7 @@ internal class MscsExtendedScope(val settings: Map<String, JSONObject>, val stat
     val defaultOnly: Boolean = false, val scripted: Boolean = false, val croissant: Boolean = false) {
     var elements = 0
     private val checkedImages = HashSet<String>()
+    val checkedVideos = HashSet<String>()
 
     fun asset(path: String, label: String): ByteArray {
         validateMscsAssetPath(path, label)
@@ -71,9 +72,13 @@ internal class MscsExtendedScope(val settings: Map<String, JSONObject>, val stat
     }
 }
 
-/** 布局文件和图片用小上限，字体单独放宽。 */
+/** 布局文件和图片用小上限，字体和视频单独放宽。 */
 internal fun mscsAssetByteLimit(path: String): Long =
-    if (path.endsWith(".ttf", true) || path.endsWith(".otf", true)) MSCS_MAX_FONT_BYTES else MSCS_MAX_ASSET_BYTES
+    when {
+        path.endsWith(".ttf", true) || path.endsWith(".otf", true) -> MSCS_MAX_FONT_BYTES
+        path.isMscsVideo() -> MSCS_MAX_VIDEO_BYTES
+        else -> MSCS_MAX_ASSET_BYTES
+    }
 
 internal fun parseMscsStateDefinitions(manifest: JSONObject): List<MscsStateDefinition> {
     val raw = manifest.optJSONArray("states") ?: return emptyList()
@@ -133,7 +138,9 @@ internal fun validateMscsExtendedElement(element: JSONObject, label: String, sco
     }
     if (hasMscsValue(element, "fixedOrientation")) require(element.get("fixedOrientation") is Boolean) {
         "$label.fixedOrientation 必须是 true 或 false" }
-    if (hasMscsValue(element, "asset")) mscsGuard { scope.image(requireMscsString(element, "asset", label), "$label.asset") }
+    if ((stackType ?: type) == "video" && (!partial || hasMscsValue(element, "asset"))) mscsGuard {
+        scope.video(requireMscsString(element, "asset", label), "$label.asset")
+    } else if (hasMscsValue(element, "asset")) mscsGuard { scope.image(requireMscsString(element, "asset", label), "$label.asset") }
     if (hasMscsValue(element, "text")) mscsGuard {
         val text = requireMscsString(element, "text", label)
         require(text.length <= 500) { "$label.text 过长" }

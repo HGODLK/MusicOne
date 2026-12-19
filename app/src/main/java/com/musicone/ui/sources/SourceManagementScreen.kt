@@ -6,6 +6,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.*
 import com.musicone.UiScaledAlertDialog
 import androidx.compose.runtime.*
@@ -47,57 +48,66 @@ internal fun SourceManagementScreen(
             } finally { importing = false }
         }
     }
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let { importSource(it) } }
-    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-        LazyColumn(
-            Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding(),
-            contentPadding = PaddingValues(start = 20.dp, top = 20.dp, end = 20.dp, bottom = 20.dp + bottomInset),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            item { SettingsHeader("音源管理", onBack) }
-            item { Button(onClick = { picker.launch(arrayOf("*/*")) }, enabled = !importing && !startup.initializing) { Text(if (importing) "正在导入" else "导入音源") } }
-            message?.let { item { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant) } }
-            if (startup.initializing) item { Text("正在准备音源，完成后自动更新列表") }
-            startup.error?.let { item { Text(it, color = MaterialTheme.colorScheme.error) } }
-            listOf(SourceKind.MAIN, SourceKind.SUPPLEMENTAL, null).forEach { kind ->
-                val group = installed.filter { it.kind == kind && visibleInSourceManagement(it) }
-                if (group.isNotEmpty()) item(key = "group:${kind?.name}") {
-                    Text(when (kind) { SourceKind.MAIN -> "主音源"; SourceKind.SUPPLEMENTAL -> "补充音源"; null -> "待识别音源" },
-                        style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 12.dp))
-                }
-                items(group, key = { it.id }) { source ->
-                    val instance = controller.running(source.id)
-                    val title = source.name ?: source.id
-                    Card(Modifier.fillMaxWidth().animateItem()) {
-                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text(title, style = MaterialTheme.typography.titleMedium)
-                            Text(when {
-                                source.pendingRemoval -> "已停用 · 下次启动时删除，可撤销"
-                                instance == null -> source.error ?: "重启后生效"
-                                else -> "已启用"
-                            }, style = MaterialTheme.typography.bodySmall)
-                            source.activeVersion?.let { version ->
-                                Text("当前版本 ${source.versionName ?: version.toString()}", style = MaterialTheme.typography.bodySmall)
-                            }
-                            source.pendingVersion?.let { Text("待生效版本 ${source.pendingVersionName ?: it.toString()} · 重启应用后生效") }
-                            source.error?.takeIf { instance != null }?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                if (instance != null) Button(onClick = { onOpenSource(source.id) }) { Text("打开") }
-                                if (source.pendingRemoval) Button(onClick = {
-                                    scope.launch {
-                                        restoring = source.id
-                                        try { withContext(Dispatchers.IO) { controller.undoRemoval(source.id) } }
-                                        catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
-                                        catch (failure: Exception) { error = failure.message ?: "撤销失败，请重试" }
-                                        finally { restoring = null }
-                                    }
-                                }, enabled = restoring == null && !startup.initializing) {
-                                    Text(if (restoring == source.id) "正在恢复" else "撤销移除")
+    val listState = rememberLazyListState()
+    var pickerRevision by remember { mutableIntStateOf(0) }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        pickerRevision++
+        uri?.let { importSource(it) }
+    }
+    // 文件选择器反复切回时重建页面绘制层，滚动位置和导入协程留在外层。
+    key(pickerRevision) {
+        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+            LazyColumn(
+                Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding(),
+                state = listState,
+                contentPadding = PaddingValues(start = 20.dp, top = 20.dp, end = 20.dp, bottom = 20.dp + bottomInset),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                item { SettingsHeader("音源管理", onBack) }
+                item { Button(onClick = { picker.launch(arrayOf("*/*")) }, enabled = !importing && !startup.initializing) { Text(if (importing) "正在导入" else "导入音源") } }
+                message?.let { item { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant) } }
+                if (startup.initializing) item { Text("正在准备音源，完成后自动更新列表") }
+                startup.error?.let { item { Text(it, color = MaterialTheme.colorScheme.error) } }
+                listOf(SourceKind.MAIN, SourceKind.SUPPLEMENTAL, null).forEach { kind ->
+                    val group = installed.filter { it.kind == kind && visibleInSourceManagement(it) }
+                    if (group.isNotEmpty()) item(key = "group:${kind?.name}") {
+                        Text(when (kind) { SourceKind.MAIN -> "主音源"; SourceKind.SUPPLEMENTAL -> "补充音源"; null -> "待识别音源" },
+                            style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 12.dp))
+                    }
+                    items(group, key = { it.id }) { source ->
+                        val instance = controller.running(source.id)
+                        val title = source.name ?: source.id
+                        Card(Modifier.fillMaxWidth().animateItem()) {
+                            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text(title, style = MaterialTheme.typography.titleMedium)
+                                Text(when {
+                                    source.pendingRemoval -> "已停用 · 下次启动时删除，可撤销"
+                                    instance == null -> source.error ?: "重启后生效"
+                                    else -> "已启用"
+                                }, style = MaterialTheme.typography.bodySmall)
+                                source.activeVersion?.let { version ->
+                                    Text("当前版本 ${source.versionName ?: version.toString()}", style = MaterialTheme.typography.bodySmall)
                                 }
-                                if (!source.removed && !source.pendingRemoval) OutlinedButton(onClick = { removing = source }, enabled = !startup.initializing) { Text("移除") }
-                                if (!source.removed && !source.pendingRemoval && source.rollbackVersion != null) TextButton(onClick = {
-                                    runCatching { controller.rollback(source.id) }.onFailure { error = it.message }
-                                }) { Text("回退") }
+                                source.pendingVersion?.let { Text("待生效版本 ${source.pendingVersionName ?: it.toString()} · 重启应用后生效") }
+                                source.error?.takeIf { instance != null }?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    if (instance != null) Button(onClick = { onOpenSource(source.id) }) { Text("打开") }
+                                    if (source.pendingRemoval) Button(onClick = {
+                                        scope.launch {
+                                            restoring = source.id
+                                            try { withContext(Dispatchers.IO) { controller.undoRemoval(source.id) } }
+                                            catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+                                            catch (failure: Exception) { error = failure.message ?: "撤销失败，请重试" }
+                                            finally { restoring = null }
+                                        }
+                                    }, enabled = restoring == null && !startup.initializing) {
+                                        Text(if (restoring == source.id) "正在恢复" else "撤销移除")
+                                    }
+                                    if (!source.removed && !source.pendingRemoval) OutlinedButton(onClick = { removing = source }, enabled = !startup.initializing) { Text("移除") }
+                                    if (!source.removed && !source.pendingRemoval && source.rollbackVersion != null) TextButton(onClick = {
+                                        runCatching { controller.rollback(source.id) }.onFailure { error = it.message }
+                                    }) { Text("回退") }
+                                }
                             }
                         }
                     }

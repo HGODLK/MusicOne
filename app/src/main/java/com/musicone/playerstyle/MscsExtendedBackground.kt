@@ -60,6 +60,7 @@ internal fun MscsExtendedBackground(spec: MscsBackgroundSpec, env: MscsEnvironme
         when (spec.type) {
             MscsBackgroundType.FLOW -> env.context.backdropOrNull()?.Backdrop(Modifier.fillMaxSize().softened(spec.blurDp))
             MscsBackgroundType.COVER -> MscsCoverBackdrop(spec.blurDp, env)
+            MscsBackgroundType.VIDEO -> MscsVideo(spec.asset, MscsFit.COVER, env, Modifier.fillMaxSize().softened(spec.blurDp))
             MscsBackgroundType.IMAGE -> if (spec.asset == MSCS_COVER_ASSET) MscsCoverBackdrop(spec.blurDp, env)
                 else CompositionLocalProvider(LocalHostElementStyle provides HostElementStyle.None) {
                     MscsImage(spec.asset, MscsFit.COVER, null, env, Modifier.fillMaxSize().softened(spec.blurDp))

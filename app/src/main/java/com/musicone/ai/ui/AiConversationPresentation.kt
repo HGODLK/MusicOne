@@ -6,7 +6,7 @@ internal fun aiVisibleMessages(messages: List<AiChatMessageUi>): List<AiChatMess
     messages.forEach { message ->
         if (message.text.isBlank() && message.reasoning.isBlank() && !message.isThinking &&
             message.tracks.isEmpty() && message.playlist == null && message.receipt == null &&
-            message.images.isEmpty() && message.draftCard == null &&
+            message.images.isEmpty() && message.draftCard == null && message.blocks.isEmpty() &&
             message.result.isNullOrBlank() && message.progressSteps.isEmpty()) return@forEach
         val previous = visible.lastOrNull()
         if (message.role == "assistant" && message.turnId.isBlank() && !message.isNativeReceipt &&
@@ -61,3 +61,22 @@ internal class AiVisibleMessagesCache {
         return visible
     }
 }
+
+/** 只有首次预热、历史前插需要等待。发送与流式增量必须使用同一帧的消息和运行状态。 */
+internal fun mioVisibleFrame(projected: List<AiChatMessageUi>, prepared: List<AiChatMessageUi>,
+    ready: Boolean, flying: Boolean): List<AiChatMessageUi> = when {
+    flying -> emptyList()
+    !ready -> prepared
+    prepared.isNotEmpty() && projected.firstOrNull()?.id != prepared.first().id &&
+        projected.any { it.id == prepared.first().id } -> prepared
+    else -> projected
+}
+
+/** 待回复行与首段正文共用模型轮次 ID，只参与显示，不进入历史、书签或模型上下文。 */
+internal fun mioReplyRows(messages: List<AiChatMessageUi>, turn: String?, active: String?): List<AiChatMessageUi> =
+    if (turn == null || active != null || messages.any { it.id == turn }) messages
+    else messages + AiChatMessageUi(turn, "assistant", "")
+
+/** 预热时不展示空会话，飞行期间即使回复已抵达也保留欢迎项。 */
+internal fun mioWelcomeVisible(ready: Boolean, flying: Boolean, empty: Boolean, running: Boolean) =
+    ready && (flying || (empty && !running))

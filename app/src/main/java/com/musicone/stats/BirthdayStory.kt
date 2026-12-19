@@ -24,7 +24,7 @@ internal data class BirthdayStory(val date: LocalDate,val track: MusicTrack?,val
         else if (track == null) Slide(scene,stamp+"MusicOne","生日快乐",wish,next="开始聆听")
         else Slide(scene,stamp+"来自「我喜欢」",track.title,
             listOf(track.artists,track.album).filter { it.isNotBlank() }.joinToString(" · ")+"\n"+wish,
-            tiles=listOf(Tile(track.title)),next="开始聆听")
+            tiles=listOf(Tile(track.title)),action="▶ 播放这首歌",next="开始聆听")
     }
 }
 
@@ -61,6 +61,8 @@ internal fun BirthdayObserver(primary: MusicSource, revision: Any, cached: Music
         val prefs = context.getSharedPreferences("listening_stats",0)
         var checked: LocalDate? = null
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            // 冷启动先等运行实例发布，避免查到空列表后一直睡到次日。
+            controller.startup.first { !it.initializing }
             while (isActive) {
                 val today = LocalDate.now()
                 if (today != checked && prefs.getInt("birthday_shown",0) != today.year && ListeningOverlays.birthday == null) {
@@ -76,6 +78,8 @@ internal fun BirthdayObserver(primary: MusicSource, revision: Any, cached: Music
                             val date = withTimeoutOrNull(5000) { optional { provider.birthday() } } ?: continue
                             verified = true
                             if (date.month != today.monthValue || date.day != today.dayOfMonth) break
+                            // 确认今天是生日，通知启动动画先停在满亮态等待抽歌与封面准备完成。
+                            HomeLaunchGate.process.markBirthdayFound()
                             val track = withTimeoutOrNull(10000) { optional { entry.collections?.randomFavorite() } }
                                 ?: fallback?.tracks?.filter { it.source.id == entry.descriptor.id && it.sourceAccountId == account.id }?.randomOrNull()
                             val cover = withTimeoutOrNull(4000) { optional { ArtworkRepository.load(track?.artworkUrl) } }
@@ -83,11 +87,18 @@ internal fun BirthdayObserver(primary: MusicSource, revision: Any, cached: Music
                         }
                         null
                     }
-                    if (verified) checked = today
+                    if (verified && story == null) checked = today
                     if (story != null && LocalDate.now()==today) {
-                        snapshotFlow { ListeningOverlays.recaps.isEmpty() }.first { it }
-                        if (LocalDate.now()==today) ListeningOverlays.birthday = story
+                        if (ListeningOverlays.recaps.isNotEmpty()) {
+                            HomeLaunchGate.process.markBirthdayReady()
+                            snapshotFlow { ListeningOverlays.recaps.isEmpty() }.first { it }
+                        }
+                        if (LocalDate.now()==today) ListeningOverlays.showBirthday(story)
+                    } else {
+                        HomeLaunchGate.process.markBirthdayReady()
                     }
+                } else {
+                    HomeLaunchGate.process.markBirthdayReady()
                 }
                 val now = ZonedDateTime.now()
                 delay(java.time.Duration.between(now,today.plusDays(1).atStartOfDay(now.zone)).toMillis().coerceAtLeast(1000))

@@ -23,6 +23,18 @@ class QqAccountBirthdayTest {
         assertTrue(source is SourceAccountBirthdayProvider)
     }
 
+    @Test fun readsLoginInfoBirthdayAndIgnoresCelebrityInfo() {
+        val data = JSONObject()
+            .put("celebrityInfo", JSONObject().put("birthday", "1988-10-01"))
+            .put("info", JSONObject().put("birthday", 19900520).put("birthdayEx", JSONObject()))
+        val response = JSONObject().put("req", JSONObject().put("code", 0).put("data", data))
+        assertEquals(SourceBirthday(1990, 5, 20), parseQqBirthday(response))
+        data.getJSONObject("info").put("birthday", 0)
+        assertNull(parseQqBirthday(response))
+        data.put("profile", JSONObject().put("birthday", "06-15"))
+        assertEquals(SourceBirthday(null, 6, 15), parseQqBirthday(response))
+    }
+
     @Test fun parsesNormalDateFromStringTimestampAndSplitFields() {
         assertEquals(
             SourceBirthday(1990, 5, 20),

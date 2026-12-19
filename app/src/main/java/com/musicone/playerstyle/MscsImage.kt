@@ -44,7 +44,7 @@ import com.musicone.sourceintegration.LocalHostElementSelfClip
 import com.musicone.sourceintegration.LocalHostElementStyle
 import kotlin.math.roundToInt
 
-private fun MscsFit.scale() = when (this) {
+internal fun MscsFit.scale() = when (this) {
     MscsFit.COVER -> ContentScale.Crop
     MscsFit.CONTAIN -> ContentScale.Fit
     MscsFit.FILL -> ContentScale.FillBounds

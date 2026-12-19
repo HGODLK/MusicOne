@@ -15,7 +15,10 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 /** 流式输出只在这里订阅，避免逐字刷新把整个应用根页面一起带动重组。 */
 @Composable
 internal fun AiAssistantRoute(controller: AiAssistantController, onBack: () -> Unit, bottomInset: Dp) {
+    // 路由入场就开始恢复会话，不等 Markdown 引擎建好再串行启动。
+    LaunchedEffect(controller) { controller.dispatch(AiUiAction.Open) }
     val state by controller.state.collectAsStateWithLifecycle()
+    val stats = if (!state.initialized || state.messages.isEmpty()) rememberMioStatsAvailable() else false
     val playbackFlow = remember(controller) {
         controller.playbackState?.map { AiCardPlayback(it.currentTrack?.id, it.currentTrack?.source, it.isPlaying) }
             ?.distinctUntilChanged()
@@ -36,6 +39,7 @@ internal fun AiAssistantRoute(controller: AiAssistantController, onBack: () -> U
     CompositionLocalProvider(LocalPlaylistMotion provides navigation.motion,
         LocalPlaylistCardTransition provides navigation.cards,
         LocalAiComposerBackdrop provides composerBackdrop,
+        LocalMioWelcomeStats provides stats,
         LocalAiCardPlayback provides playback) {
         AiGlassOverlayHost(bottomInset) {
             Box(Modifier.fillMaxSize()) {

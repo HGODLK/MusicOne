@@ -32,7 +32,10 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 @Composable
 fun MusicOneApp(viewModel: MusicPlaybackRuntime = viewModel<MusicOneViewModel>().playback) {
     val sourceHost = com.musicone.sourceintegration.SourceApplicationHost.get(androidx.compose.ui.platform.LocalContext.current)
-    androidx.compose.runtime.SideEffect { sourceHost.bind(viewModel) }
+    androidx.compose.runtime.SideEffect {
+        sourceHost.bind(viewModel)
+        com.musicone.stats.ListeningOverlays.playTrack = viewModel::playTrack
+    }
     CurrentTrackThemeHost(viewModel) {
         PlaybackFailureNoticeHost { MusicLibraryHost(viewModel) { MusicOneContent(viewModel) } }
     }

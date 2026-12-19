@@ -5,10 +5,10 @@ import androidx.compose.runtime.*
 import com.musicone.HomeLaunchGate
 import kotlin.math.*
 
-internal class StoryMotion(first: Slide) {
+internal class StoryMotion(first: Slide, initialLaunchMs: Float = 0f) {
     var left by mutableStateOf(Slide(Scene.MARK))
     var right by mutableStateOf(first)
-    var ms by mutableFloatStateOf(0f)
+    var ms by mutableFloatStateOf(initialLaunchMs)
     var t by mutableFloatStateOf(0f)
     private val duration get() = when {
         left.scene == Scene.MARK && right.scene == Scene.CALENDAR -> if (right.values.size > 31) 1000 else 716

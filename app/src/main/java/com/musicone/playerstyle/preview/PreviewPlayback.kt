@@ -1,5 +1,6 @@
 package com.musicone.playerstyle.preview
 
+import com.musicone.TrackTransitionDirection
 import com.musicone.AutoMixPlan
 import com.musicone.LyricLoadState
 import com.musicone.LyricWord
@@ -55,9 +56,9 @@ internal fun currentSong(state: MusicOneUiState?): PreviewSong? {
         state.lyricLoadState, true)
 }
 
-/** 固定不动的播放数据：只能读，所有请求都不生效。 */
-internal class PreviewPlayback(song: PreviewSong, playing: Boolean, scope: CoroutineScope) : PlayerPlayback() {
-    override val state = MutableStateFlow(MusicOneUiState(currentTrack = song.track, queue = song.queue, isPlaying = playing,
+/** 预览播放数据与真实音频完全隔离，静态截图不启用时间推进。 */
+internal class PreviewPlayback(song: PreviewSong, playing: Boolean, scope: CoroutineScope, private val live: Boolean = false) : PlayerPlayback() {
+    override val state = MutableStateFlow(MusicOneUiState(currentTrack = song.track, queue = if (live && song.queue.size < 2) listOf(song.track) + sampleSong().queue.drop(1) else song.queue, isPlaying = playing,
         playerExpanded = true, lyricLoadState = song.lyrics))
     override val playbackProgress = MutableStateFlow(PlaybackProgressSnapshot(song.track.id, song.positionMs, 1L, 0L))
     // 界面显示正在播放，但进度停在给定位置，每次截到的都是同一刻。
@@ -69,16 +70,55 @@ internal class PreviewPlayback(song: PreviewSong, playing: Boolean, scope: Corou
         override fun startObserving(onChange: () -> Unit) = Unit
         override fun stopObserving() = Unit
     })
-    override val rapidTrackSwitch = RapidTrackSwitch(scope, cachedLyrics = { emptyList() }, neighbor = { _, _, _ -> null },
-        commit = { _, _ -> }, direct = {}, beginBrowsing = {})
+    override val rapidTrackSwitch = RapidTrackSwitch(scope, cachedLyrics = { it.lyrics },
+        neighbor = { anchor, next, _ -> (anchor ?: state.value.currentTrack)?.let { previewSwipeFrom(it,next) } },
+        commit = { track, direction -> requestSwipeTrack(track,direction == TrackTransitionDirection.NEXT) },
+        direct = ::step, beginBrowsing = {})
 
     override fun autoMixHeldLyricPlan(): AutoMixPlan? = null
     override suspend fun upcomingTrackWithCachedLyrics(): MusicTrack? = null
-    override fun previewSwipeFrom(anchor: MusicTrack, next: Boolean): MusicTrack? = null
-    override fun requestSwipeTrack(track: MusicTrack, next: Boolean) = Unit
-    override fun seekToForTrack(trackId: String, fraction: Float, commitRevision: Long?) = false
-    override fun seekTo(fraction: Float) = Unit
-    override fun playTrack(track: MusicTrack) = Unit
+    override fun previewSwipeFrom(anchor: MusicTrack, next: Boolean): MusicTrack? {
+        val queue = state.value.queue
+        if (!live || queue.isEmpty()) return null
+        val index = queue.indexOfFirst { it.id == anchor.id }.coerceAtLeast(0)
+        return queue[(index + queue.size + if (next) 1 else -1) % queue.size]
+    }
+    override fun requestSwipeTrack(track: MusicTrack, next: Boolean) {
+        if (!live) return
+        val target = state.value.queue.firstOrNull { it.id == track.id } ?: return
+        seekPreview.clear()
+        state.value = state.value.copy(currentTrack = target,
+            trackTransitionDirection = if (next) TrackTransitionDirection.NEXT else TrackTransitionDirection.PREVIOUS,
+            lyricLoadState = if (target.lyrics.isEmpty()) LyricLoadState.UNAVAILABLE else LyricLoadState.READY)
+        playbackProgress.value = PlaybackProgressSnapshot(target.id,0L,playbackProgress.value.generation+1,now())
+        playbackActivity.value = PlaybackActivity(target.id, state.value.isPlaying)
+    }
+    private fun now() = android.os.SystemClock.elapsedRealtime()
+    fun step(next: Boolean) {
+        val anchor = state.value.currentTrack ?: return
+        previewSwipeFrom(anchor,next)?.let { requestSwipeTrack(it,next) }
+    }
+    fun advance() {
+        if (!live) return
+        val current = state.value
+        val old = playbackProgress.value
+        val time = now()
+        val position = old.positionMs + if (playbackActivity.value.advancing && old.sampledAtMs > 0L)
+            (time-old.sampledAtMs).coerceAtLeast(0L) else 0L
+        playbackActivity.value = PlaybackActivity(old.trackId,current.isPlaying)
+        if (current.isPlaying && position >= (current.currentTrack?.durationMs ?: 0L) && (current.currentTrack?.durationMs ?: 0L) > 0L) step(true)
+        else if (current.isPlaying || old.positionMs != position) playbackProgress.value = old.copy(positionMs = position, sampledAtMs = time)
+    }
+    override fun seekToForTrack(trackId: String, fraction: Float, commitRevision: Long?): Boolean {
+        if (!live || state.value.currentTrack?.id != trackId) return false
+        val old = playbackProgress.value
+        val ms = (fraction.coerceIn(0f,1f) * (state.value.currentTrack?.durationMs ?: 0L)).toLong()
+        playbackProgress.value = old.copy(positionMs = ms, sampledAtMs = now(), seekRevision = commitRevision ?: (old.seekRevision+1))
+        seekPreview.clear()
+        return true
+    }
+    override fun seekTo(fraction: Float) { state.value.currentTrack?.let { seekToForTrack(it.id,fraction) } }
+    override fun playTrack(track: MusicTrack) = requestSwipeTrack(track,true)
     override fun retryLyrics() = Unit
     override fun ensureQualityOptions() = Unit
 }

@@ -48,6 +48,7 @@ internal fun JSONObject.toAiDraftCard(): AiPlayerDraftCardUi = AiPlayerDraftCard
 /** 待展示的歌曲卡片里有音源私有数据，只在本地恢复界面用，不能发给模型。 */
 internal fun JSONObject.aiPublicCheckpoint(): JSONObject = JSONObject(toString()).apply {
     remove("pendingCards")
+    remove("displayTurnBlocks")
     // token 用量和诊断信息只留本地，不发给模型。
     remove("actualUsage")
     remove("contextTokenSample")

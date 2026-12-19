@@ -102,7 +102,12 @@ internal fun AiPlayerDraftCard(
             }
             if (card.images.isNotEmpty()) {
                 BoxWithConstraints(Modifier.fillMaxWidth()) {
-                    AiBubbleImageGrid(card.images, maxWidth, onPreviewImage)
+                    val open: (String) -> Unit = { id ->
+                        if (card.checkOk && !id.isMioVideo()) onTrialDraft(card.draftId) else onPreviewImage(id)
+                    }
+                    CompositionLocalProvider(LocalAiImagePreview provides { request -> open(request.imageId) }) {
+                        AiBubbleImageGrid(card.images, maxWidth, open)
+                    }
                 }
             }
             statusText?.let { tip ->

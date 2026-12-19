@@ -248,8 +248,8 @@ internal fun MscsExtendedNode(node: MscsStageNode, stage: MscsTurnStage, ink: Co
 }
 
 /** 自己不直接用前景色、或由里面的元素各自处理的类型。 */
-private val MSCS_INKLESS = setOf("artwork", "image", "group", "queueList", "progress", "volume")
-private val MSCS_FREE_ASPECT = setOf("artwork", "image", "shape", "progress", "volume")
+private val MSCS_INKLESS = setOf("artwork", "video", "image", "group", "queueList", "progress", "volume")
+private val MSCS_FREE_ASPECT = setOf("artwork", "video", "image", "shape", "progress", "volume")
 private fun sign(value: Float) = if (value < 0f) -1f else 1f
 
 @Composable
@@ -331,6 +331,7 @@ private fun MscsElementContent(type: String, spec: MscsElementSpec, extras: Mscs
         else it
     }
     when {
+        type == "video" -> MscsVideo(extras.asset, extras.fit, env, filled)
         type == "image" -> MscsImage(extras.asset, extras.fit, extras.tint, env, filled)
         type == "shape" && extras.drawing.isNotEmpty() -> MscsDrawing(extras.drawing, env, filled)
         type == "shape" -> MscsShape(extras, filled)

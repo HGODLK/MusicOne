@@ -258,6 +258,7 @@ dependencies {
     implementation("androidx.media3:media3-exoplayer:1.10.1")
     implementation("androidx.media3:media3-exoplayer-dash:1.10.1")
     implementation("androidx.media3:media3-session:1.10.1")
+    implementation("androidx.media3:media3-transformer:1.10.1")
     // 自然过渡的人声检测（YAMNet 嵌入）在设备端用 LiteRT 推理。
     implementation("com.google.ai.edge.litert:litert:1.4.0")
     implementation("org.yaml:snakeyaml:2.5")

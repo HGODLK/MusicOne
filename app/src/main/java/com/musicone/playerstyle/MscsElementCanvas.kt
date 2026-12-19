@@ -60,7 +60,7 @@ internal fun MscsElementSpec.singleLine() = !style.vertical &&
     (type == "title" || type == "artist" || type == "text" && (extras?.maxLines ?: 1) == 1)
 
 /** 只有一层画面的元素半透明时直接调淡，不进离屏图层，移到框外的部分才不会被切掉。 */
-internal fun MscsElementSpec.fadesInPlace() = type == "image" || type == "shape" || extras?.shadow != null ||
+internal fun MscsElementSpec.fadesInPlace() = type == "video" || type == "image" || type == "shape" || extras?.shadow != null ||
     extras?.preview?.let { it.off?.extras?.shadow != null || it.on?.extras?.shadow != null } == true
 
 /** 差不到一像素就算放得下，避免动画收尾时多出一次柔化。 */
@@ -525,7 +525,7 @@ internal fun MscsElementCanvas(stage: MscsTurnStage, rotation: Int, input: MscsC
 }
 
 /** 尺寸直接决定画面的元素；其余元素的内容不随外框伸缩。 */
-private val MSCS_RESIZING = setOf("artwork", "image", "shape", "group", "progress", "volume", "favorite", "queue", "menu", "settings",
+private val MSCS_RESIZING = setOf("artwork", "video", "image", "shape", "group", "progress", "volume", "favorite", "queue", "menu", "settings",
     "previous", "next", "playMode", "playPause")
 
 /** 两端都写明了大小的元素，拖动途中按固定约束测量；文字和队列按内容排，不参加。 */

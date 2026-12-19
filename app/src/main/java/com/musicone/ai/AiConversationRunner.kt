@@ -35,12 +35,16 @@ internal class AiConversationRunner(
         val citations = (if (sameTurn) checkpoint.optJSONArray("displayTurnCitations")?.let { values ->
             (0 until values.length()).map { values.optString(it) }
         }.orEmpty() else emptyList()).toMutableList()
-        var result: String? = null
+        val blocks = if (sameTurn && checkpoint.has("displayTurnBlocks"))
+            checkpoint.optJSONArray("displayTurnBlocks").mioBlocks().toMutableList()
+        else mioReplyBlocks(displayedText,displayedReasoning,reasoningElapsedMs).toMutableList()
+        var streamingBlocks = emptyList<MioBlock>()
+        fun saveBlocks() { checkpoint.put("displayTurnBlocks",JSONArray(blocks.map { it.json() })) }
         fun publish(text: String, reasoning: String, thinking: Boolean, elapsedMs: Long = reasoningElapsedMs) {
-            if (text.isBlank() && reasoning.isBlank() && result.isNullOrBlank() && citations.isEmpty() && steps.isEmpty()) return
-            message(AiChatMessageUi(id, "assistant", text, citations = citations.toList(), result = result,
+            if (text.isBlank() && reasoning.isBlank() && blocks.isEmpty() && streamingBlocks.isEmpty() && citations.isEmpty() && steps.isEmpty()) return
+            message(AiChatMessageUi(id, "assistant", text, citations = citations.toList(),
                 reasoning = reasoning, turnId = id, reasoningElapsedMs = elapsedMs.takeIf { it > 0 }, isThinking = thinking,
-                progressSteps = steps.toList()))
+                progressSteps = steps.toList(), blocks = blocks + streamingBlocks))
         }
         fun addStep(text: String) {
             if (text.isBlank() || steps.lastOrNull() == text) return
@@ -70,7 +74,7 @@ internal class AiConversationRunner(
             var reasoningStarted: Long? = null
             var reasoningStopped: Long? = null
             val response = try { retryAiModelResponse(onRetry = { attempt ->
-                streamed = ""; streamedReasoning = ""; reasoningStarted = null; reasoningStopped = null
+                streamingBlocks = emptyList(); streamed = ""; streamedReasoning = ""; reasoningStarted = null; reasoningStopped = null
                 publish(displayedText, displayedReasoning, false)
                 progress("模型工具调用未完成，正在重试（$attempt/3）…")
             }) {
@@ -81,6 +85,7 @@ internal class AiConversationRunner(
                         streamed += delta.text
                         streamedReasoning += delta.reasoning
                         val elapsed = reasoningStarted?.let { ((reasoningStopped ?: System.nanoTime()) - it) / 1_000_000 } ?: 0L
+                        streamingBlocks = mioReplyBlocks(streamed,streamedReasoning,elapsed)
                         publish(join(displayedText, streamed), join(displayedReasoning, streamedReasoning),
                             streamedReasoning.isNotEmpty() && reasoningStopped == null, reasoningElapsedMs + elapsed)
                     }
@@ -104,13 +109,17 @@ internal class AiConversationRunner(
                 val citation = entry.optJSONObject("url_citation") ?: entry
                 citation.optional("url")?.takeIf { it.startsWith("https://") || it.startsWith("http://") }
             }.distinct().filterNot { it in citations }
-            response.searchError?.let {
-                result = join(result.orEmpty(), it)
-            }
             // 正文始终留在回答区，执行步骤只记录程序实际执行的操作。
             displayedText = join(displayedText, response.text)
             displayedReasoning = join(displayedReasoning, response.assistantMessage.optString("reasoning_content"))
-            reasoningElapsedMs += reasoningStarted?.let { ((reasoningStopped ?: System.nanoTime()) - it) / 1_000_000 } ?: 0L
+            val roundMs = reasoningStarted?.let { ((reasoningStopped ?: System.nanoTime()) - it) / 1_000_000 } ?: 0L
+            reasoningElapsedMs += roundMs
+            streamingBlocks = emptyList()
+            blocks += mioReplyBlocks(response.text,response.assistantMessage.optString("reasoning_content"),roundMs)
+            response.searchError?.let {
+                blocks += MioBlock("tool","原生联网",tool="web_search",failed=true,output=it)
+            }
+            saveBlocks()
             checkpoint.put("displayTurnId", id).put("displayTurnText", displayedText)
                 .put("displayTurnReasoning", displayedReasoning).put("displayTurnReasoningMs", reasoningElapsedMs)
                 .put("displayTurnCitations", JSONArray(citations))
@@ -122,6 +131,8 @@ internal class AiConversationRunner(
             previousCalls = signature
             for (call in response.toolCalls) {
                 currentCoroutineContext().ensureActive()
+                val running = mioToolStart(call,toolProgress(call.name))
+                streamingBlocks = listOf(running)
                 val output = if (pending()) JSONObject().put("status", "paused").put("message", "等待原生确认，本调用未执行") else retries.execute(
                     call.name, call.arguments, cacheSuccess = aiToolHasEffects(call.name), retrying = { attempt, reason ->
                         val retryStep = "${toolProgress(call.name).removeSuffix("…")}失败：$reason，正在重试（$attempt/3）…"
@@ -149,13 +160,11 @@ internal class AiConversationRunner(
                 } }
                 // 图片编号放在消息上，不写进给模型看的文字。
                 val images = output.remove(AI_IMAGE_REFS)
+                blocks += running.finish(output)
+                streamingBlocks = emptyList()
+                saveBlocks()
+                publish(displayedText,displayedReasoning,false)
                 AiReadDependencies(checkpoint).record(call, output)
-                val failures = aiExhaustedToolFailures(output)
-                failures.forEach { failure ->
-                    addStep(failure)
-                    if (!result.orEmpty().contains(failure)) result = join(result.orEmpty(), failure)
-                }
-                if (failures.isNotEmpty()) publish(displayedText, displayedReasoning, false)
                 history += JSONObject().put("role", "tool").put("tool_call_id", call.id).put("content", output.toString())
                     .apply { images?.let { put(AI_IMAGE_REFS, it) } }
                 persist()
@@ -201,6 +210,6 @@ internal class AiConversationRunner(
         "read_lyrics" -> "正在读取歌词…"
         "prepare_lyric_annotations", "prepare_write_lyrics", "prepare_remove_lyrics" -> "正在整理歌词…"
         "play_tracks" -> "正在提交播放请求…"
-        else -> aiPlayerToolProgress(name) ?: "正在整理歌单资料…"
+        else -> mioMediaNames[name]?.let { "正在$it…" } ?: aiPlayerToolProgress(name) ?: "正在整理歌单资料…"
     }
 }

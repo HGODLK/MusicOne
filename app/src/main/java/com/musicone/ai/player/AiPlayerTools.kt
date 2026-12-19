@@ -46,6 +46,8 @@ internal class AiPlayerTools(context: Context, private val conversation: () -> S
     suspend fun execute(name: String, args: JSONObject, seesImages: suspend () -> Boolean = { false }): JSONObject? = withContext(Dispatchers.IO) {
         try {
             when (name) {
+                "player_record" -> recordMioDraft(app, workspace, workspace.pack(draft(args.getString("target"))), currentForm(), args)
+                in mioMediaNames -> MioMediaTools(app, workspace).run(name, args, seesImages())
                 "player_list" -> list()
                 "player_read" -> read(args.getString("target"), args.optional("form"), args.optional("element"))
                 "player_guide" -> guide.read(args.optional("section"), args.optional("cursor"))
@@ -187,11 +189,18 @@ internal class AiPlayerTools(context: Context, private val conversation: () -> S
                 }
                 "put_asset" -> {
                     val path = operation.optString("path").trim()
-                    val imageId = operation.optString("imageId").trim()
+                    val imageId = mioMediaId(operation.optString("mediaId").ifBlank { operation.optString("imageId") })
                     require(path.isNotBlank()) { "operations[$index]：put_asset 必须写 path（例如 assets/bg.jpg）" }
-                    require(imageId.isNotBlank()) { "operations[$index]：put_asset 必须写 imageId（用户图片编号）" }
-                    val bytes = workspace.imageBytes(imageId)
-                        ?: throw IllegalArgumentException("operations[$index]：找不到编号为 $imageId 的图片，可能已被清理")
+                    require(imageId.isNotBlank()) { "operations[$index]：put_asset 必须写 mediaId（素材编号）" }
+                    val bytes = workspace.original(imageId)?.let { file ->
+                        require(file.length() <= com.musicone.playerstyle.mscsAssetByteLimit(path)) { "素材过大，请先缩放图片或压缩视频" }
+                        if (imageId.isMioVideo()) {
+                            require(path.endsWith("." + imageId.split("-")[1], true)) { "视频路径后缀须和原格式相同" }
+                            manifest.put("capability", "croissant")
+                        }
+                        file.readBytes()
+                    }
+                        ?: throw IllegalArgumentException("operations[$index]：找不到编号为 $imageId 的素材，可能已被清理")
                     assetWrites += path to bytes
                 }
                 "remove_asset" -> {
