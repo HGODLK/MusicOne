@@ -28,6 +28,8 @@ internal class MscsPageState(definitions: List<MscsStateDefinition>, private val
     }
     private val switches = mutableStateMapOf<String, Boolean>()
     private var touches by mutableIntStateOf(0)
+    /** 触碰计数，供布局级闲置触发重新计时。 */
+    val touchCount get() = touches
     private var idle by mutableStateOf(false)
     val idling get() = idle
     var travel by mutableStateOf<MscsTravel?>(null)

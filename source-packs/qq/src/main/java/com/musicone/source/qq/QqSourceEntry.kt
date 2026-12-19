@@ -8,8 +8,8 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.filterNotNull
 
 /** QQ 音乐音源入口，业务页面复用宿主公共模板。 */
-class QqSourceEntry : SourceEntry, SourceMembershipProvider {
-    override val descriptor = SourceDescriptor(QQ_SOURCE_ID, "QQ音乐", SourceKind.MAIN, 6, "1.5",
+class QqSourceEntry : SourceEntry, SourceMembershipProvider, SourceArtworkSizing, SourceAccountBirthdayProvider {
+    override val descriptor = SourceDescriptor(QQ_SOURCE_ID, "QQ音乐", SourceKind.MAIN, 7, "1.6",
         setOf(SourceCapability.HOME, SourceCapability.SEARCH, SourceCapability.ACCOUNT, SourceCapability.PLAYBACK,
             SourceCapability.PLAYLIST, SourceCapability.ARTIST, SourceCapability.ALBUM, SourceCapability.RADIO,
             SourceCapability.LYRICS), false, true,
@@ -38,6 +38,9 @@ class QqSourceEntry : SourceEntry, SourceMembershipProvider {
     override val radio: SourceRadio get() = services
     override val lyricProvider: SourceLyricProvider get() = services
     override val trackTheme: SourceTrackTheme get() = services
+    override suspend fun artwork(request: SourceArtworkRequest): SourceArtwork? = QqArtworkSizing.artwork(request)
+    override suspend fun birthday(): SourceBirthday? =
+        if (::auth.isInitialized) QqAccountBirthday.birthday(auth) else null
     override fun initialize(environment: SourceEnvironment) {
         auth = QqAuthentication(environment.context, environment.host::exitSource, { environment.host.reduceMotion },
             onExpired = { reason -> environment.host.reportError("QQ 音乐登录失效：$reason") })

@@ -4,6 +4,13 @@ import android.content.Context
 import android.content.res.Configuration
 import com.musicone.playerstyle.MSCS_LAYOUT_FORMS
 import com.musicone.playerstyle.MscsPackage
+import com.musicone.playerstyle.MscsPresetStore
+import com.musicone.playerstyle.blankPresetManifest
+import com.musicone.playerstyle.embedMscsPreset
+import com.musicone.playerstyle.isMscsPreset
+import com.musicone.playerstyle.mscsPresetSummary
+import com.musicone.playerstyle.draft.PlayerPresetSignal
+import com.musicone.playerstyle.draft.savePresetDraft
 import com.musicone.playerstyle.PlayerChoices
 import com.musicone.playerstyle.PlayerStyle
 import com.musicone.playerstyle.draft.PlayerDraft
@@ -42,7 +49,19 @@ internal class AiPlayerTools(context: Context, private val conversation: () -> S
                 "player_list" -> list()
                 "player_read" -> read(args.getString("target"), args.optional("form"), args.optional("element"))
                 "player_guide" -> guide.read(args.optional("section"), args.optional("cursor"))
-                "player_draft_create" -> create(args.optional("from"), args.optional("name"), args.optional("form"))
+                "player_draft_create" -> create(args.optional("from"), args.optional("name"), args.optional("form"), args.optional("kind"))
+                "preset_list" -> JSONObject().put("presets", JSONArray(MscsPresetStore(app).list().map(::mscsPresetSummary)))
+                    .put("note", "引用：在播放器草稿里用 player_draft_edit 的 use_preset，整份复制进播放器，组件名写成“引用名.组件名”")
+                "preset_save" -> {
+                    val title = savePresetDraft(app, args.getString("draftId"))
+                    JSONObject().put("status", "saved").put("title", title)
+                }
+                "preset_delete" -> {
+                    val id = args.getString("presetId")
+                    val deleted = MscsPresetStore(app).delete(id)
+                    if (deleted) PlayerPresetSignal.bump()
+                    JSONObject().put("status", if (deleted) "deleted" else "error").put("presetId", id)
+                }
                 "player_draft_edit" -> edit(args.getString("draftId"), operations(args))
                 "player_draft_check" -> draft(args.getString("draftId")).let { JSONObject().put("draftId", it.id).put("check", checkDraft(workspace.pack(it)).json()) }
                 "player_snapshot" -> AiPlayerSnapshotTool(app, workspace, playback).run(
@@ -115,8 +134,12 @@ internal class AiPlayerTools(context: Context, private val conversation: () -> S
         return style
     }
 
-    private suspend fun create(from: String?, name: String?, form: String?): JSONObject {
-        val draft = if (from == null) {
+    private suspend fun create(from: String?, name: String?, form: String?, kind: String?): JSONObject {
+        val draft = if (kind == "preset") {
+            require(from == null) { "预设草稿从空白开始，不能写 from" }
+            workspace.create(blankPresetManifest("mio.preset${System.currentTimeMillis().toString(36)}", name ?: "新预设"),
+                emptyMap(), null, conversation())
+        } else if (from == null) {
             val first = form ?: MSCS_LAYOUT_FORMS.first()
             require(first in MSCS_LAYOUT_FORMS) { "没有 $first 这种形态，可用：${MSCS_LAYOUT_FORMS.joinToString("、")}" }
             workspace.create(blankPlayerManifest("mio.player${System.currentTimeMillis().toString(36)}", name ?: "新播放器", first), emptyMap(), null, conversation())
@@ -134,8 +157,26 @@ internal class AiPlayerTools(context: Context, private val conversation: () -> S
         val manifestOps = ArrayList<JSONObject>()
         val assetWrites = ArrayList<Pair<String, ByteArray>>()
         val assetRemovals = ArrayList<String>()
+        var manifest = JSONObject(draft.manifest.toString())
+        val presetFolders = ArrayList<String>()
+        // 引用预设要在前后操作之间生效：先结算之前的清单操作，再整份复制预设。
+        fun flush() { if (manifestOps.isNotEmpty()) { manifest = editDraft(manifest, manifestOps); manifestOps.clear() } }
         operations.forEachIndexed { index, operation ->
             when (operation.optString("op")) {
+                "use_preset" -> {
+                    flush()
+                    val source = operation.optString("preset").trim()
+                    require(source.isNotBlank()) { "operations[$index]：use_preset 必须写 preset（预设库 id 或预设草稿 id）" }
+                    val preset = MscsPresetStore(app).load(source)
+                        ?: workspace.load(source)?.takeIf { isMscsPreset(it.manifest) }?.let(workspace::pack)
+                        ?: throw IllegalArgumentException("operations[$index]：找不到预设 $source，先用 preset_list 查看")
+                    val key = operation.optString("as").trim().ifBlank { preset.manifest.optString("id").substringAfterLast('.').replace('-', '_') }
+                    manifest = embedMscsPreset(MscsPackage(manifest, emptyMap()), preset, key).manifest
+                    val folder = "assets/presets/$key/"
+                    presetFolders += folder
+                    assetWrites.removeAll { it.first.startsWith(folder) }
+                    preset.assets.forEach { (path, bytes) -> assetWrites += folder + path.removePrefix("assets/") to bytes }
+                }
                 "put_luau" -> {
                     val code = operation.getString("source").encodeToByteArray()
                     require(code.size in 1..com.musicone.playerstyle.SCRIPT_LIMIT && code.none { it == 0.toByte() })
@@ -161,10 +202,14 @@ internal class AiPlayerTools(context: Context, private val conversation: () -> S
                 else -> manifestOps += operation
             }
         }
-        val nextManifest = if (manifestOps.isEmpty()) JSONObject(draft.manifest.toString()) else editDraft(draft.manifest, manifestOps)
+        flush()
+        val nextManifest = manifest
         if (nextManifest.optString("capability") == "croissant")
             nextManifest.put("schemaVersion", com.musicone.playerstyle.MSCS_SCHEMA_VERSION)
-        var current = draft
+        // 同名引用重新复制时，先清掉上一份预设留下的素材。
+        var current = if (presetFolders.isEmpty()) draft else PlayerDraft(draft.id, draft.title, draft.origin, draft.conversation,
+            draft.createdAt, draft.updatedAt, draft.revision, draft.manifest,
+            draft.assets.filterKeys { path -> presetFolders.none(path::startsWith) })
         for ((path, bytes) in assetWrites) {
             val nextAssets = workspace.putAsset(current, path, bytes)
             current = PlayerDraft(current.id, current.title, current.origin, current.conversation,

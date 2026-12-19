@@ -104,12 +104,38 @@ class MscsHostRulesTest {
     }
 
     /** 仓库里的测试播放器逐个完整读一遍，并把各形态与常见状态都解析一次。 */
+    @Test fun importsRequireVisibleRootCoverInEveryDeclaredForm() {
+        fun check(body: String) = MscsPackage(accept(manifest(body)),emptyMap()).forPlayerImport()
+        fun reject(body: String) {
+            val error = assertThrows(IllegalArgumentException::class.java) { check(body) }
+            assertTrue(error.message.orEmpty(),error.message.orEmpty().contains("可飞入"))
+        }
+        reject(element("title"))
+        reject(element("artwork", """"opacity":0"""))
+        reject(element("artwork", """"visibleWhen":"@playing""""))
+        val nested = element("stack", """"elements":[{"id":"nested","type":"artwork","heightDp":80}]""")
+        reject(nested)
+        val pack = check(nested + "," + element("artwork"))
+        assertTrue(pack.manifest.getBoolean(ROOT_ARTWORK_ONLY))
+        val json = layout(pack.manifest)
+        fun target(rootOnly: Boolean) = MscsLayoutCache(json,emptyMap(),"phonePortrait",rootOnly)
+            .of(setOf("playing")).elements.single { it.shared == com.musicone.playerpage.PlayerSharedElement.ARTWORK }.spec.id
+        assertEquals("artwork",target(true))
+        assertEquals("nested",target(false))
+        val mixed = manifest(element("artwork"))
+        mixed.getJSONObject("layouts").put("tabletLandscape","layouts/no-cover.json")
+        val asset = layout(manifest(element("title"))).toString().toByteArray()
+        val bad = MscsPackage(mixed,mapOf("layouts/no-cover.json" to asset))
+        assertTrue(assertThrows(IllegalArgumentException::class.java) { bad.forPlayerImport() }.message.orEmpty().contains("tabletLandscape"))
+    }
+
     @Test fun maintainedPlayersLoad() {
         val root = File("../测试播放器/播放器")
         val packs = root.listFiles().orEmpty().filter { file -> file.extension == "mscs" }
         assertTrue("没有找到测试播放器", packs.isNotEmpty())
         packs.forEach { file ->
             val pack = runCatching { file.inputStream().use(MscsArchive::read) }.getOrElse { throw AssertionError("${file.name}：${it.message}", it) }
+            pack.forPlayerImport()
             for (form in MSCS_LAYOUT_FORMS) if (pack.manifest.getJSONObject("layouts").has(form))
                 for (dark in listOf(false, true)) for (lyrics in listOf(false, true)) {
                     val values = mscsColorValues(pack.manifest, emptyMap(), dark)

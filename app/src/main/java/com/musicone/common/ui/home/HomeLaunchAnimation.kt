@@ -122,7 +122,7 @@ internal class HomeLaunchMark {
         scope.drawPath(segment, ink, alpha = alpha, style = stroke)
     }
 
-    private companion object {
+    companion object {
         const val MarkPath = "M30,66 L37,43 C39,36 45,36 48,43 L54,57 L60,43 C63,36 69,36 71,43 L77,62 C80,73 65,75 62,66"
         const val MarkCenter = 54f
         const val MarkWidthUnits = 55.5f

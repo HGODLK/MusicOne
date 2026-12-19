@@ -14,6 +14,8 @@ internal class LyricWindowPlayback(private val trackId: String) {
         private set
     var sampledAtMs by mutableLongStateOf(0L)
         private set
+    var seekRevision by mutableLongStateOf(0L)
+        private set
     var generation by mutableLongStateOf(-1L)
         private set
     var intermediateCommit by mutableStateOf<ProgressLyricSeekCommit?>(null)
@@ -58,6 +60,7 @@ internal class LyricWindowPlayback(private val trackId: String) {
             intermediateCommit = null
             intermediateCommitPending = false
             generation = snapshot.generation
+            seekRevision = snapshot.seekRevision
             positionMs = snapshot.positionMs.coerceAtLeast(0L)
             sampledAtMs = snapshot.sampledAtMs
         }
@@ -67,6 +70,7 @@ internal class LyricWindowPlayback(private val trackId: String) {
         if (!browsing && snapshot.trackId == trackId &&
             (generation < 0L || generation == snapshot.generation)) {
             generation = snapshot.generation
+            seekRevision = snapshot.seekRevision
             positionMs = (previewMs ?: snapshot.positionMs).coerceAtLeast(0L)
             sampledAtMs = snapshot.sampledAtMs
         }
@@ -82,5 +86,5 @@ internal class LyricWindowPlayback(private val trackId: String) {
         if (latest.trackId == trackId && latest.generation == generation &&
             !intermediateCommitPending && !intermediatePositionOwned) {
             latest.copy(positionMs = previewMs ?: latest.positionMs)
-        } else PlaybackProgressSnapshot(trackId, positionMs, generation, sampledAtMs)
+        } else PlaybackProgressSnapshot(trackId, positionMs, generation, sampledAtMs, seekRevision)
 }

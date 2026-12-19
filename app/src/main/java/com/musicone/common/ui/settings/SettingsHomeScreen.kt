@@ -14,7 +14,8 @@ internal fun SettingsHomeScreen(state: PlatformSettingsUiState, onBack: () -> Un
     bottomInset: androidx.compose.ui.unit.Dp = 0.dp, onOpenCachedMusic: () -> Unit = {},
     onOpenLibrary: () -> Unit = {}, onOpenSupplemental: () -> Unit = {}, onOpenAiAssistant: () -> Unit = {},
     onOpenCustomFonts: () -> Unit = {}, onOpenAudioEffects: () -> Unit = {},
-    onOpenPlayerManager: () -> Unit = {}, managerStyles: List<com.musicone.playerstyle.PlayerStyle>) {
+    onOpenPlayerManager: () -> Unit = {}, managerStyles: List<com.musicone.playerstyle.PlayerStyle>,
+    onOpenListeningStats: () -> Unit = {}) {
     PlaybackSettingsMenuHost { ClassicFontOverlayHost { backdrop ->
         Surface(Modifier.fillMaxSize().then(backdrop), color = MaterialTheme.colorScheme.background) {
             val bars = WindowInsets.statusBars
@@ -25,6 +26,7 @@ internal fun SettingsHomeScreen(state: PlatformSettingsUiState, onBack: () -> Un
                 verticalArrangement = Arrangement.spacedBy(32.dp),
             ) {
                 item { SettingsHeader("设置", onBack) }
+                if (BuildConfig.BUILD_TYPE == "debugRelease") item { com.musicone.stats.StoryPreviewEntry() }
                 // 顶部两个常用入口单独放，下面按一级、二级标题分组。
                 item {
                     SettingsCard {
@@ -50,7 +52,7 @@ internal fun SettingsHomeScreen(state: PlatformSettingsUiState, onBack: () -> Un
                 }
                 item { PlaybackSettings(state.selectedSource, onOpenAudioEffects) }
                 item { DisplaySettings(onOpenCustomFonts, state.selectedSource.id, managerStyles, onOpenPlayerManager) }
-                item { AboutSettings() }
+                item { AboutSettings(onOpenListeningStats) }
             }
         }
     } }

@@ -20,6 +20,7 @@ internal class AiToolExecutor(context: Context, val library: AiLibraryTools, pri
     conversation: () -> String? = { null },
 ) {
     private val store = MusicLibraryStore.get(context)
+    private val appContext = context.applicationContext
     val sources = AiSourceTools(context, library, checkpoint)
     private val supplemental = AiSupplementalTools(context, library)
     private val playbackQueue = AiPlaybackQueueTools(library, playback)
@@ -44,6 +45,7 @@ internal class AiToolExecutor(context: Context, val library: AiLibraryTools, pri
             "playlist_stats" -> library.stats(args.getJSONArray("playlistIds").strings())
             "read_result" -> library.readResult(args.getString("handle"), args.optional("cursor"))
             "read_playback_queue" -> playbackQueue.read()
+            "listening_stats" -> com.musicone.stats.ListeningAiTool.execute(appContext, args)
             "list_sources" -> sources.sources()
             "supplemental_collections" -> supplemental.directory(args.getString("sourceId"), args.optional("cursor"))
             "supplemental_contents" -> supplemental.contents(args.getString("collectionRef"), args.optString("query"), args.optional("cursor"))
@@ -231,7 +233,7 @@ internal suspend fun aiPlay(player: MusicPlaybackRuntime?, tracks: List<MusicTra
 }
 
 internal fun aiResponseOnlyToolAllowed(name: String): Boolean = name in setOf(
-    "list_playlists", "read_playlist", "search_library", "playlist_stats", "compare_results", "read_result", "read_playback_queue", "list_sources",
+    "list_playlists", "read_playlist", "search_library", "playlist_stats", "compare_results", "read_result", "read_playback_queue", "listening_stats", "list_sources",
     "supplemental_collections", "supplemental_contents", "supplemental_content",
     "remote_playlists", "remote_tracks", "search_tracks", "search_playlists", "show_tracks", "show_playlist", "read_task", "web_search", "web_fetch",
     "read_lyrics",

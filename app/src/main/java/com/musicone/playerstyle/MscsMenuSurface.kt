@@ -10,6 +10,7 @@ import androidx.compose.ui.*
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -44,75 +45,119 @@ private fun MenuCover(row: MscsMenuRow, modifier: Modifier) {
         row.label.take(1), modifier, 22.sp, RoundedCornerShape(2.dp), Alignment.Center, maxSide = 384)
 }
 
+/** 按视口比例摆放一块区域；中心坐标与宽高都以父容器为 1。 */
+internal fun Modifier.mscsPane(rect: MscsPaneRect): Modifier = layout { measurable, bounds ->
+    val w = (bounds.maxWidth * rect.width).roundToInt().coerceAtLeast(1)
+    val h = (bounds.maxHeight * rect.height).roundToInt().coerceAtLeast(1)
+    val placeable = measurable.measure(Constraints.fixed(w, h))
+    layout(bounds.maxWidth, bounds.maxHeight) {
+        placeable.place((bounds.maxWidth * rect.x - w / 2f).roundToInt(), (bounds.maxHeight * rect.y - h / 2f).roundToInt())
+    }
+}
+
 @Composable
 internal fun MscsMenuSurface(spec: MscsViewportSpec, config: MscsMenuPage, frame: MscsMenuFrame,
     content: MscsMenuRows, env: MscsEnvironment, depth: Int, select: (Int) -> Unit) {
     val rows = content.rows
     val index = frame.cursor.coerceIn(0, rows.lastIndex.coerceAtLeast(0))
     val selected = rows.getOrNull(index)
-    Column(Modifier.fillMaxSize().background(spec.paper).pointerInput(Unit) {
-        awaitPointerEventScope { while (true) awaitPointerEvent().changes.forEach { it.consume() } }
-    }) {
-        MscsMenuHeader(content.title, spec, "playing" in env.active)
+    val list: @Composable (Modifier) -> Unit = { modifier ->
         when {
-            selected == null -> Box(Modifier.fillMaxSize().clickable { select(0) }, contentAlignment = Alignment.Center) {
+            selected == null -> Box(modifier.clickable { select(0) }, contentAlignment = Alignment.Center) {
                 Label(content.message, spec.ink, 13)
             }
-            config.flow && frame.key == null -> MscsCoverBrowser(rows, index, select)
-            else -> Row(Modifier.fillMaxSize()) {
-                BoxWithConstraints(Modifier.weight(1f).fillMaxHeight()) {
-                    val visible = max(1, (maxHeight / spec.rowHeight.dp).toInt())
-                    val first = frame.first.coerceIn(max(0, index - visible + 1), index).coerceAtMost(max(0, rows.size - visible))
-                    SideEffect { frame.first = first }
-                    val rowHeight = maxHeight / visible
-                    Column(Modifier.fillMaxSize()) {
-                        for (i in first until min(rows.size, first + visible)) {
-                            val row = rows[i]
-                            val active = i == index
-                            val color = if (active) spec.selectedInk else spec.ink
-                            val line = Modifier.fillMaxWidth().height(rowHeight)
-                            Row((if (active) line.background(Brush.verticalGradient(listOf(
-                                lerp(spec.accent, Color.White, .24f), spec.accent, lerp(spec.accent, Color.Black, .15f))))
-                                else line).clickable { select(i) }.padding(horizontal = 9.dp),
-                                verticalAlignment = Alignment.CenterVertically) {
-                                Label(row.label, color, 14, Modifier.weight(1f), bold = active)
-                                if (row.key != null || row.action.startsWith("push:")) Label("›", color, 20, bold = true)
-                                if (row.track != null && row.track.id == env.trackKey) Label("♪", color, 12)
-                            }
-                        }
-                    }
-                    if (rows.size > visible) {
-                        val h = maxHeight * (visible.toFloat() / rows.size).coerceAtLeast(.06f)
-                        Box(Modifier.align(Alignment.TopEnd).offset(y = (maxHeight - h) * first / (rows.size - visible))
-                            .width(3.dp).height(h).background(spec.ink.copy(alpha = .35f)))
-                    }
-                }
-                if (config.split) {
-                    val current = env.playback.state.value.currentTrack
-                    val row = if (selected.cover == null && selected.track == null && selected.key == null)
-                        selected.copy(cover = current?.artworkUrl) else selected
-                    BoxWithConstraints(Modifier.fillMaxWidth(.43f).fillMaxHeight().clipToBounds()
-                        .background(Brush.horizontalGradient(listOf(lerp(spec.paper, spec.ink, .16f), spec.paper)))) {
-                        // 图片单独占位，说明换行和字体回退都不能推动封面。
-                        val caption = with(androidx.compose.ui.platform.LocalDensity.current) { 43.sp.toDp() }
-                        val side = minOf(maxWidth * .77f, maxHeight * .57f,
-                            (maxHeight - caption - 16.dp).coerceAtLeast(maxHeight * .28f))
-                        val top = ((maxHeight - side - caption - 8.dp) / 2).coerceAtLeast(4.dp)
-                        Column(Modifier.fillMaxSize().padding(horizontal = 4.dp).padding(top = if (config.sharedArtwork) 0.dp else top),
-                            horizontalAlignment = Alignment.CenterHorizontally) {
-                            if (config.sharedArtwork) Spacer(Modifier.fillMaxHeight(.59f))
-                            else MenuCover(row, Modifier.size(side).graphicsLayer {
-                                rotationY = -16f
-                                cameraDistance = 14 * density
-                                shadowElevation = 4.dp.toPx()
-                            })
-                            Spacer(Modifier.height(8.dp))
-                            Label(row.label, spec.ink, 12, center = true, bold = true)
-                            Label(row.detail.replace("{title}", current?.title.orEmpty()).replace("{artist}", current?.artists.orEmpty()).ifBlank { "$depth  /  ${index+1} · ${rows.size}" }, spec.ink.copy(alpha = .7f), 11, center = true, lines = 2)
-                        }
-                    }
+            config.flow && frame.key == null -> MscsCoverBrowser(rows, index, config.list, modifier, select)
+            else -> MscsMenuRowsList(spec, frame, rows, index, env, modifier, select)
+        }
+    }
+    val preview: @Composable (Modifier) -> Unit = { modifier ->
+        if (selected != null) config.preview?.let { MscsMenuPreviewPane(spec, it, selected, rows.size, index, depth, env, modifier) }
+    }
+    val swallow = Modifier.pointerInput(Unit) {
+        awaitPointerEventScope { while (true) awaitPointerEvent().changes.forEach { it.consume() } }
+    }
+    if (config.placed) {
+        // 区域版式：列表与预览按作品给出的比例落位，没写的一块沿用默认位置。
+        BoxWithConstraints(Modifier.fillMaxSize().background(spec.paper).then(swallow)) {
+            val top = if (config.header) (27.dp / maxHeight).coerceIn(0f, 1f) else 0f
+            val side = if (config.preview == null || config.flow) 0f else .43f
+            val listRect = config.list.rect ?: MscsPaneRect((1f - side) / 2f, (1f + top) / 2f, 1f - side, 1f - top)
+            list(Modifier.mscsPane(listRect))
+            config.preview?.let { pane ->
+                preview(Modifier.mscsPane(pane.rect ?: MscsPaneRect(1f - side / 2f, (1f + top) / 2f, side, 1f - top)))
+            }
+            if (config.header) Box(Modifier.align(Alignment.TopCenter)) { MscsMenuHeader(content.title, spec, "playing" in env.active) }
+        }
+        return
+    }
+    Column(Modifier.fillMaxSize().background(spec.paper).then(swallow)) {
+        if (config.header) MscsMenuHeader(content.title, spec, "playing" in env.active)
+        if (selected == null || config.flow && frame.key == null) list(Modifier.fillMaxSize())
+        else Row(Modifier.fillMaxSize()) {
+            list(Modifier.weight(1f).fillMaxHeight())
+            preview(Modifier.fillMaxWidth(.43f).fillMaxHeight())
+        }
+    }
+}
+
+@Composable
+private fun MscsMenuRowsList(spec: MscsViewportSpec, frame: MscsMenuFrame, rows: List<MscsMenuRow>, index: Int,
+    env: MscsEnvironment, modifier: Modifier, select: (Int) -> Unit) {
+    BoxWithConstraints(modifier) {
+        val visible = max(1, (maxHeight / spec.rowHeight.dp).toInt())
+        val first = frame.first.coerceIn(max(0, index - visible + 1), index).coerceAtMost(max(0, rows.size - visible))
+        SideEffect { frame.first = first }
+        val rowHeight = maxHeight / visible
+        Column(Modifier.fillMaxSize()) {
+            for (i in first until min(rows.size, first + visible)) {
+                val row = rows[i]
+                val active = i == index
+                val color = if (active) spec.selectedInk else spec.ink
+                val line = Modifier.fillMaxWidth().height(rowHeight)
+                Row((if (active) line.background(Brush.verticalGradient(listOf(
+                    lerp(spec.accent, Color.White, .24f), spec.accent, lerp(spec.accent, Color.Black, .15f))))
+                    else line).clickable { select(i) }.padding(horizontal = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Label(row.label, color, 14, Modifier.weight(1f), bold = active)
+                    if (row.key != null || row.action.startsWith("push:")) Label("›", color, 20, bold = true)
+                    if (row.track != null && row.track.id == env.trackKey) Label("♪", color, 12)
                 }
             }
+        }
+        if (rows.size > visible) {
+            val h = maxHeight * (visible.toFloat() / rows.size).coerceAtLeast(.06f)
+            Box(Modifier.align(Alignment.TopEnd).offset(y = (maxHeight - h) * first / (rows.size - visible))
+                .width(3.dp).height(h).background(spec.ink.copy(alpha = .35f)))
+        }
+    }
+}
+
+@Composable
+private fun MscsMenuPreviewPane(spec: MscsViewportSpec, pane: MscsMenuPreview, selected: MscsMenuRow, count: Int,
+    index: Int, depth: Int, env: MscsEnvironment, modifier: Modifier) {
+    val current = env.playback.state.value.currentTrack
+    val row = if (selected.cover == null && selected.track == null && selected.key == null)
+        selected.copy(cover = current?.artworkUrl) else selected
+    BoxWithConstraints(modifier.clipToBounds()
+        .background(Brush.horizontalGradient(listOf(lerp(spec.paper, spec.ink, .16f), spec.paper)))) {
+        // 图片单独占位，说明换行和字体回退都不能推动封面。
+        val caption = with(androidx.compose.ui.platform.LocalDensity.current) { 43.sp.toDp() }
+        val side = minOf(maxWidth * .77f, maxHeight * .57f,
+            (maxHeight - caption - 16.dp).coerceAtLeast(maxHeight * .28f))
+        val top = ((maxHeight - side - caption - 8.dp) / 2).coerceAtLeast(4.dp)
+        Column(Modifier.fillMaxSize().padding(horizontal = 4.dp).padding(top = if (pane.cover) top else 0.dp),
+            horizontalAlignment = Alignment.CenterHorizontally) {
+            // 不画封面时给共享封面留出上方空间。
+            if (!pane.cover) Spacer(Modifier.fillMaxHeight(.59f))
+            else MenuCover(row, Modifier.size(side).graphicsLayer {
+                rotationY = pane.tilt
+                cameraDistance = 14 * density
+                shadowElevation = 4.dp.toPx()
+            })
+            Spacer(Modifier.height(8.dp))
+            Label(row.label, spec.ink, 12, center = true, bold = true)
+            Label(row.detail.replace("{title}", current?.title.orEmpty()).replace("{artist}", current?.artists.orEmpty())
+                .ifBlank { "$depth  /  ${index + 1} · $count" }, spec.ink.copy(alpha = .7f), 11, center = true, lines = 2)
         }
     }
 }
@@ -123,9 +168,9 @@ internal fun coverFlowWindow(center: Int, target: Int, count: Int): Set<Int> = b
 }
 
 @Composable
-private fun MscsCoverBrowser(rows: List<MscsMenuRow>, index: Int, select: (Int) -> Unit) {
+private fun MscsCoverBrowser(rows: List<MscsMenuRow>, index: Int, style: MscsMenuList, modifier: Modifier, select: (Int) -> Unit) {
     val center by animateFloatAsState(index.toFloat(), musicMotion(230), label = "封面浏览")
-    BoxWithConstraints(Modifier.fillMaxSize().background(Color(0xff101114)).clipToBounds()) {
+    BoxWithConstraints(modifier.background(style.background ?: Color(0xff101114)).clipToBounds()) {
         val side = minOf(maxHeight * .68f, maxWidth * .46f)
         val position = center.coerceIn(0f, rows.lastIndex.toFloat())
         val at = position.roundToInt()
@@ -140,10 +185,10 @@ private fun MscsCoverBrowser(rows: List<MscsMenuRow>, index: Int, select: (Int) 
                     val tilt = delta.coerceIn(-1f, 1f)
                     val card = Modifier.align(Alignment.Center).offset(y = (-12).dp).size(side)
                         .zIndex(-abs(delta)).graphicsLayer {
-                            translationX = size.width * (.59f * tilt + .29f * delta)
-                            rotationY = -tilt * 61f
+                            translationX = size.width * (.59f * tilt + style.spacing * delta)
+                            rotationY = -tilt * style.tilt
                             cameraDistance = 12f * density
-                            scaleX = 1f - abs(tilt) * .18f
+                            scaleX = 1f - abs(tilt) * style.shrink
                             scaleY = scaleX
                         }.clickable { select(i) }
                     // 冷缓存时用暗色唱片占位，原图就绪后直接绘制，不经过亮色占位或交叉淡化。

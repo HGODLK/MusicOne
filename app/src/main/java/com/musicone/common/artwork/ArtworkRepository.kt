@@ -78,6 +78,26 @@ internal object ArtworkRepository {
         }
     }
 
+    /**
+     * 取图片原始字节，不解码、不进内存缓存：给需要自己压缩和长期保存的调用方（如回顾图片库）。
+     * 先读本地文件或磁盘缓存，没有再按与封面相同的请求头下载，下载成功顺手写入磁盘缓存。
+     */
+    suspend fun fetchBytes(imageUrl: String?): ByteArray? {
+        val source = imageUrl.normalizedArtworkUrl() ?: return null
+        return withContext(Dispatchers.IO) {
+            if (source.startsWith("file:")) return@withContext runCatchingCancellable { File(URI.create(source)).readBytes() }.getOrNull()
+            MusicDiskCache.available()?.read("artwork:$source")?.let { return@withContext it }
+            (artworkDownloadCandidates(source) + listOfNotNull(artworkPlainHttpFallback(imageUrl, source))).distinct().forEach { candidate ->
+                val bytes = runCatchingCancellable { downloadBytes(candidate) }.getOrNull()
+                if (bytes != null && bytes.isNotEmpty()) {
+                    MusicDiskCache.available()?.write("artwork:$source", bytes)
+                    return@withContext bytes
+                }
+            }
+            null
+        }
+    }
+
     private fun loadLocalFile(imageUrl: String, maxSide: Int): Bitmap? = runCatchingCancellable {
         val uri = URI.create(imageUrl)
         decodeArtwork(File(uri).readBytes(), maxSide)
@@ -101,6 +121,11 @@ internal object ArtworkRepository {
 
     /** 备用地址下载的图片也按原始键写入磁盘缓存，下次直接命中。 */
     private fun downloadCandidate(imageUrl: String, maxSide: Int, cacheUrl: String): Bitmap? {
+        val bytes = downloadBytes(imageUrl)
+        return decodeArtwork(bytes, maxSide)?.also { MusicDiskCache.available()?.write("artwork:$cacheUrl", bytes) }
+    }
+
+    private fun downloadBytes(imageUrl: String): ByteArray {
         val uri = URI.create(imageUrl)
         return uri.toURL().openConnection().apply {
             connectTimeout = 8_000
@@ -115,10 +140,7 @@ internal object ArtworkRepository {
             }
             // 自建服务器音源（如反向代理后的 Subsonic）可能要求封面请求也带鉴权头。
             com.musicone.sourceintegration.sourceRequestHeaders(imageUrl).forEach { (name, value) -> setRequestProperty(name, value) }
-        }.getInputStream().use { input ->
-            val bytes = input.readBytes()
-            decodeArtwork(bytes, maxSide)?.also { MusicDiskCache.available()?.write("artwork:$cacheUrl", bytes) }
-        }
+        }.getInputStream().use { it.readBytes() }
     }
 
     private fun decodeArtwork(bytes: ByteArray, maxSide: Int): Bitmap? {

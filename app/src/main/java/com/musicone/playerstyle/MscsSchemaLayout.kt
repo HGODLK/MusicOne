@@ -97,6 +97,7 @@ internal fun validateMscsLayout(
         }
     }
     validateMscsControls(layout)
+    validateMscsIdleActions(layout, label, settings)
     validateMscsDrag(layout, label, scope)
     require(hasMscsValue(layout, "elements")) { "$label 缺少 elements" }
     val elements = layout.get("elements")

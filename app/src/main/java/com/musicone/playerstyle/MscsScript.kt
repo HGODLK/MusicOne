@@ -10,7 +10,7 @@ internal fun requireDefaultLayout(layout: JSONObject, label: String) {
             throw IllegalArgumentException("$label.$error 需要进阶能力，请用 set_manifest 设置 capability=croissant")
         }
     }
-    check(layout, listOf("hostGestures", "variables", "commands", "retainOnClose", "systemBars", "automixColor"))
+    check(layout, listOf("hostGestures", "variables", "commands", "retainOnClose", "systemBars", "automixColor", "onIdle"))
     val fields = listOf("gestures", "draw", "minWidthDp", "maxWidthDp", "minHeightDp", "maxHeightDp")
     fun children(root: JSONObject) {
         val elements = root.optJSONArray("elements") ?: return

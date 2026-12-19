@@ -56,6 +56,8 @@ internal fun RowScope.MiniPlayerInformation(track: MusicTrack, favorite: Boolean
                     incomingArtwork,
                     MINI_SWIPE_ARTWORK_FADE_MILLIS,
                     Modifier.fillMaxSize(),
+                    // 邻曲命中缓存时也从原封面开始淡入，松手和中途反向时沿用当前混合比例。
+                    initialBlend = remember { listOf(ArtworkBlendSnapshot(outgoingArtwork, 1f)) },
                     displayKey = Triple(target.source, target.id, swipe.settling),
                     onDisplayed = { swipe.onTargetOverlayArtworkDrawn(target, it) },
                 ) { MiniArtworkFrame(it) }

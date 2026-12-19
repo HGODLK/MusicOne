@@ -66,14 +66,46 @@ class LyricTurnProgressTest {
         assertEquals(1_032L, clock.sample(1_032, 1_248_000_000, false, 1))
     }
 
-    @Test fun 超出容差的回退和应用内跳转仍直接回退() {
+    @Test fun 正常播放跨过换句点后采样校正不会退回上一句() {
+        val lines = listOf(TimedLyric(0, "第一句"), TimedLyric(10_000, "第二句"), TimedLyric(15_000, "第三句"))
+        for (gap in listOf(200L, 500L, 501L, 650L, 990L)) {
+            val clock = LyricTurnProgress()
+            val shown = (1000L..3100L step 10).map { now ->
+                val sample = if (now < 2000) 1000L else 2000L
+                val raw = if (now < 2000) 9210L else 10_200L - gap
+                val predicted = continuousLyricPosition(raw, sample, now, true, false, 180_000)
+                clock.sample(predicted, now * 1_000_000, false, 1)
+            }
+            val indices = shown.map { activeLyric(lines, it) }
+            assertEquals(listOf(0 to 1), indices.zipWithNext().filter { (a, b) -> a != b })
+            assertTrue(shown.zipWithNext().all { (a, b) -> b >= a })
+            assertEquals(11_300L - gap, shown.last())
+        }
+    }
+
+    @Test fun 系统跳转按提交序号复位且后续普通报时仍不倒走() {
+        val window = LyricWindowPlayback("song")
+        val clock = LyricTurnProgress()
+        fun display(snapshot: PlaybackProgressSnapshot): Long {
+            window.update(snapshot)
+            return clock.sample(window.positionMs, snapshot.sampledAtMs * 1_000_000, false,
+                listOf(window.generation, window.seekRevision))
+        }
+        val start = PlaybackProgressSnapshot("song", 30_000, 1, 1000)
+        assertEquals(30_000L, display(start))
+        assertEquals(30_000L, display(start.copy(positionMs = 27_000, sampledAtMs = 2000)))
+        val seek = start.copy(positionMs = 5000, sampledAtMs = 2100, seekRevision = 1)
+        assertEquals(5000L, display(seek))
+        assertEquals(5000L, display(seek.copy(positionMs = 4300, sampledAtMs = 2200)))
+        assertEquals(4900L, display(seek.copy(positionMs = 4900, sampledAtMs = 2300, seekRevision = 2)))
+        window.rebind(start.copy(positionMs = 0, generation = 2, seekRevision = 2))
+        assertEquals(0L, display(start.copy(positionMs = 0, generation = 2, seekRevision = 2)))
+    }
+
+    @Test fun 取消向前拖动预览后立即回到原进度() {
         val clock = LyricTurnProgress()
         clock.sample(10_000, 0, false, 1)
-        assertEquals(10_000L - LYRIC_CLOCK_BACKWARD_TOLERANCE_MS - 1,
-            clock.sample(10_000L - LYRIC_CLOCK_BACKWARD_TOLERANCE_MS - 1, 16_000_000, false, 1))
-        clock.sample(20_000, 32_000_000, false, 1)
-        assertEquals(19_900L, clock.sample(19_900, 48_000_000, false, 1, seeking = true))
-        clock.sample(30_000, 64_000_000, false, 1)
-        assertEquals(29_900L, clock.sample(29_900, 80_000_000, false, 2))
+        assertEquals(60_000L, clock.sample(60_000, 16_000_000, false, 1, seeking = true))
+        assertEquals(10_032L, clock.sample(10_032, 32_000_000, false, 1))
     }
 }

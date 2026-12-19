@@ -107,7 +107,7 @@ class MusicPlaybackRuntime(private val application: Application) : PlayerPlaybac
         { SourceRadioQueueSnapshot(_state.value.queue, _state.value.currentTrack) }, ::onRadioEvent)
     private val recentPlayReporter = SourceRecentPlayReporter(application, scope)
     private val playedDuration = PlaybackPlayedDuration()
-    private val sourcePlaybackSessions = SourcePlaybackSessionReporter(application)
+    private val sourcePlaybackSessions = PlaybackSessionTimers(application) { _state.value.activeQuality }
     private val autoMix = AutoMixController(application, scope, object : AutoMixHost {
         private val cachedNext = AutoMixCachedNext(application)
         override val state get() = _state.value
@@ -758,7 +758,7 @@ class MusicPlaybackRuntime(private val application: Application) : PlayerPlaybac
     private fun seekToPosition(positionMs: Long) {
         val current = _state.value.currentTrack ?: return
         val progress = positionMs.coerceAtLeast(0L)
-        updateProgress(progress, current.id)
+        updateProgress(progress, current.id, seek = true)
         seekPreview.completeProgressCommit(_playbackProgress.value)
         playbackSession.seek(PlaybackRequestKey(current.id, playbackRequestGeneration), progress, ::isCurrentRequest)
         playbackSession.save(_state.value, progress)
@@ -1131,11 +1131,12 @@ class MusicPlaybackRuntime(private val application: Application) : PlayerPlaybac
             effective, position, shouldPlay, lyricsHandedOff = true)
     }
 
-    private fun updateProgress(positionMs: Long, trackId: String? = _state.value.currentTrack?.id) {
+    private fun updateProgress(positionMs: Long, trackId: String? = _state.value.currentTrack?.id, seek: Boolean = false) {
         val position = positionMs.coerceAtLeast(0L)
         _progressMs.value = position
+        val revision = _playbackProgress.value.seekRevision
         _playbackProgress.value = PlaybackProgressSnapshot(trackId, position, playbackRequestGeneration,
-            android.os.SystemClock.elapsedRealtime())
+            android.os.SystemClock.elapsedRealtime(), if (seek) revision + 1 else revision)
     }
 
     /** 自然过渡交接点：播放器其实已经在播下一首了，这里只把界面状态、队列位置和播放记录切过去，不重新加载音频。 */
@@ -1143,6 +1144,7 @@ class MusicPlaybackRuntime(private val application: Application) : PlayerPlaybac
         val snapshot = _state.value
         val from = snapshot.currentTrack ?: return
         sourcePlaybackSessions.finish(SourcePlaybackSessionEndReason.COMPLETED, currentPlaybackPosition())
+        sourcePlaybackSessions.markAutoMix()
         val preferred = qualityPreferences.read(prepared.track.source)
         val effective = PlaybackOptions.effective(application, preferred, prepared.track.source).playbackEquivalent()
         val resolved = nextAudioPreloader.take(prepared.track, preferred)?.takeIf { it.source.url == prepared.source.url } ?: prepared

@@ -26,6 +26,12 @@ internal fun aiToolSchema(configuration: AiConfiguration): JSONArray {
         "operation" to string("intersection/difference/union"), "leftHandles" to strings("左侧完整集合的全部结果句柄"),
         "rightHandles" to strings("右侧完整集合的全部结果句柄")), listOf("operation", "leftHandles", "rightHandles"))
     tool("read_playback_queue", "只读获取当前歌曲、播放/暂停、循环/随机/电台状态，以及实际顺序的播放队列第一页。playback是capturedAt时刻快照，currentPosition和条目position从1开始；长队列用返回handle及cursor调用read_result翻页，cursor为空才读完。电台只含已加载曲目。再次调用获取最新快照，不改变播放。")
+    tool("listening_stats", "只读查询用户在本机的听歌统计（从开始记录起，只存本机）。用户问最近听什么、听得最多、某首歌播了几次、什么时候爱听时按需调用，不要预先读取。view：overview总览（时长、次数、天数、音源）、top排行（歌曲/歌手/专辑）、track按歌名或歌手查某首歌累计次数与各音源次数、pattern每小时与周一到周日的分布。单曲听满65%记一次播放，同名同歌手跨音源合并。", mapOf(
+        "view" to string("overview/top/track/pattern，默认overview"),
+        "range" to string("week本周/month本月/year今年/all全部，默认month；track固定查全部"),
+        "by" to string("top时：plays按次数（默认）/time按时长"),
+        "query" to string("track时必填：歌名或歌手关键词"),
+        "limit" to number("返回条数，默认10，最多50")))
     tool("list_sources", "读取当前启用音源和搜索、远端歌单读取能力。")
     tool("remote_playlists", "只读分页获取音源账号的远端歌单。", mapOf("sourceId" to string("音源ID"),
         "section" to string("CREATED_COLLECTIONS、SAVED_COLLECTIONS、SAVED_ALBUMS或FAVORITE_TRACKS"), "cursor" to string("分页游标")), listOf("sourceId", "section"))

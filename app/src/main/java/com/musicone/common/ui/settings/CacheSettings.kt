@@ -64,6 +64,7 @@ internal fun CacheUsageSettings(state: MusicCacheState, onClear: (CacheClearMode
             color = MaterialTheme.colorScheme.onSurfaceVariant)
         Text("其中受保护 ${if (state.initialized) cacheSizeLabel(state.usage.protected) else "—"}", style = MaterialTheme.typography.bodyMedium)
         Text("未受保护 ${if (state.initialized) cacheSizeLabel(state.usage.ordinary) else "—"}", style = MaterialTheme.typography.bodyMedium)
+        com.musicone.stats.RecapImageUsageText()
         PlaybackSettingsMenuButton("清理缓存", "清理缓存", CacheClearMode.entries.map { mode ->
             PlaybackSettingsMenuOption(mode.title, false) { onClear(mode) }
         })

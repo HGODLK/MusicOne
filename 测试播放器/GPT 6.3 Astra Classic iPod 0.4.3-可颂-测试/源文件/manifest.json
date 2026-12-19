@@ -378,8 +378,13 @@
                   "detail": "收起播放页，音乐继续播放"
                 }
               ],
-              "sharedArtwork": true,
-              "split": true
+              "preview": true,
+              "artworkSlot": {
+                "x": 0.785,
+                "y": 0.412,
+                "width": 0.3,
+                "height": 0.41
+              }
             },
             "music": {
               "title": "音乐",
@@ -420,8 +425,13 @@
                   "detail": ""
                 }
               ],
-              "sharedArtwork": true,
-              "split": true
+              "preview": true,
+              "artworkSlot": {
+                "x": 0.785,
+                "y": 0.412,
+                "width": 0.3,
+                "height": 0.41
+              }
             },
             "settings": {
               "title": "设置",
@@ -447,8 +457,13 @@
                   "detail": ""
                 }
               ],
-              "sharedArtwork": true,
-              "split": true
+              "preview": true,
+              "artworkSlot": {
+                "x": 0.785,
+                "y": 0.412,
+                "width": 0.3,
+                "height": 0.41
+              }
             },
             "about": {
               "title": "关于",
@@ -469,8 +484,13 @@
                   "detail": ""
                 }
               ],
-              "sharedArtwork": true,
-              "split": true
+              "preview": true,
+              "artworkSlot": {
+                "x": 0.785,
+                "y": 0.412,
+                "width": 0.3,
+                "height": 0.41
+              }
             },
             "help": {
               "title": "操作帮助",
@@ -496,57 +516,59 @@
                   "detail": "也可用系统返回"
                 }
               ],
-              "sharedArtwork": true,
-              "split": true
+              "preview": true,
+              "artworkSlot": {
+                "x": 0.785,
+                "y": 0.412,
+                "width": 0.3,
+                "height": 0.41
+              }
             },
             "artists": {
               "title": "歌手",
               "source": "artists",
-              "split": true
+              "preview": true
             },
             "albums": {
               "title": "专辑",
               "source": "albums",
-              "split": true
+              "preview": true
             },
             "songs": {
               "title": "歌曲",
-              "source": "songs",
-              "split": false
+              "source": "songs"
             },
             "favorites": {
               "title": "我的喜欢",
-              "source": "favorites",
-              "split": false
+              "source": "favorites"
             },
             "savedAlbums": {
               "title": "收藏的专辑",
               "source": "savedAlbums",
-              "split": true
+              "preview": true
             },
             "queue": {
               "title": "播放队列",
-              "source": "queue",
-              "split": false
+              "source": "queue"
             },
             "playlists": {
               "title": "播放列表",
               "source": "playlists",
-              "split": true
+              "preview": true
             },
             "local": {
               "title": "本地音乐",
-              "source": "local",
-              "split": false
+              "source": "local"
             },
             "flow": {
               "title": "Cover Flow",
               "source": "albums",
-              "coverFlow": true
+              "list": {
+                "layout": "carousel"
+              }
             },
             "games": {
               "title": "游戏",
-              "split": true,
               "items": [
                 {
                   "label": "打砖块",
@@ -583,7 +605,8 @@
                   "detail": "滚轮移动，中心键射击",
                   "action": "event:space"
                 }
-              ]
+              ],
+              "preview": true
             }
           },
           "paper": "$paper",
@@ -791,16 +814,34 @@
               "step": "$step",
               "clockwise": "nav:next",
               "counterclockwise": "nav:previous",
-              "top": "nav:menu",
-              "topHold": "nav:home",
-              "left": "previous",
-              "right": "next",
-              "bottom": "playPause",
-              "leftRepeat": "seek:-3",
-              "rightRepeat": "seek:3",
               "interval": 230,
               "acceleration": true,
-              "haptic": "tick"
+              "haptic": "tick",
+              "sectors": [
+                {
+                  "from": -45,
+                  "to": 45,
+                  "tap": "nav:menu",
+                  "hold": "nav:home"
+                },
+                {
+                  "from": 45,
+                  "to": 135,
+                  "tap": "next",
+                  "repeat": "seek:3"
+                },
+                {
+                  "from": 135,
+                  "to": 225,
+                  "tap": "playPause"
+                },
+                {
+                  "from": 225,
+                  "to": 315,
+                  "tap": "previous",
+                  "repeat": "seek:-3"
+                }
+              ]
             }
           }
         },

@@ -182,6 +182,9 @@ class PlaylistInteractionTest {
         assertTrue(swipe.active)
         swipe.onTargetBaseArtworkDrawn(second, PlayerArtworkFrame(second.artworkIdentity(), null))
         assertTrue(swipe.active)
+        // 快滑时底层可能已换歌，预览层刚画出淡入的第一帧，仍须等目标封面画完。
+        swipe.onTargetOverlayArtworkDrawn(second, PlayerArtworkFrame(first.artworkIdentity(), null))
+        assertTrue(swipe.active)
         swipe.onTargetOverlayArtworkDrawn(second, PlayerArtworkFrame(second.artworkIdentity(), null))
         assertFalse(swipe.active)
         coroutineContext.cancelChildren()

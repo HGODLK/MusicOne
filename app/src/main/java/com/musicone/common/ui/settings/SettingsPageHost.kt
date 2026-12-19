@@ -73,7 +73,8 @@ internal fun SettingsPageHost(navigation: SettingsNavigation, state: PlatformSet
                         SettingsDestination.SETTINGS -> SettingsHomeScreen(state,
                             navigation::back, navigation::openSources, bottomInset, navigation::openCachedMusic,
                             navigation::openLibrary, navigation::openSupplemental, navigation::openAiAssistant,
-                            navigation::openCustomFonts, navigation::openAudioEffects, navigation::openPlayerManager, managerStyles)
+                            navigation::openCustomFonts, navigation::openAudioEffects, navigation::openPlayerManager, managerStyles,
+                            navigation::openListeningStats)
                         SettingsDestination.PLAYER_MANAGER -> com.musicone.playerstyle.PlayerManagerScreen(
                             state.selectedSource.id, managerStyles, navigation::backPage, navigation::openPlayerSettings, bottomInset)
                         SettingsDestination.PLAYER_SETTINGS -> page.player?.let { style ->
@@ -83,6 +84,7 @@ internal fun SettingsPageHost(navigation: SettingsNavigation, state: PlatformSet
                         }
                         SettingsDestination.CUSTOM_FONTS -> CustomFontSettingsScreen(navigation::backPage, bottomInset)
                         SettingsDestination.AUDIO_EFFECTS -> AudioEffectSettingsScreen(navigation::backPage, bottomInset)
+                        SettingsDestination.LISTENING_STATS -> com.musicone.stats.ListeningStatsScreen(navigation::backPage, bottomInset)
                         SettingsDestination.AI_ASSISTANT -> aiController?.let {
                             AiAssistantRoute(it, navigation::backPage, bottomInset)
                         }

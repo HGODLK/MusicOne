@@ -9,6 +9,9 @@ import com.musicone.playerstyle.MscsPackage
 import com.musicone.playerstyle.MscsStore
 import com.musicone.playerstyle.PlayerChoices
 import com.musicone.playerstyle.declaredForms
+import com.musicone.playerstyle.forPlayerImport
+import com.musicone.playerstyle.isMscsPreset
+import com.musicone.playerstyle.MscsPresetStore
 import com.musicone.playerstyle.listPlayerStyles
 import com.musicone.playerstyle.playerSlot
 import com.musicone.playerstyle.playerSupports
@@ -17,6 +20,13 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
+
+/** 预设库变动信号，供播放器管理页刷新预设列表。 */
+internal object PlayerPresetSignal {
+    private val mutable = MutableStateFlow(0)
+    val revision = mutable.asStateFlow()
+    fun bump() { mutable.value = mutable.value + 1 }
+}
 
 /** 草稿工作区变动信号，供播放器管理页实时刷新草稿列表。 */
 internal object PlayerDraftStoreSignal {
@@ -74,7 +84,9 @@ internal suspend fun installPlayerDraft(
         val workspace = PlayerWorkspace.get(app)
         val draft = workspace.load(draftId) ?: throw IllegalArgumentException("找不到草稿 $draftId")
         val check = checkDraft(workspace.pack(draft))
-        check.pack ?: throw IllegalArgumentException("草稿还有 ${check.errors.size} 处错误，修复通过后才能导入")
+        val pack = check.pack ?: throw IllegalArgumentException("草稿还有 ${check.errors.size} 处错误，修复通过后才能导入")
+        require(!isMscsPreset(pack.manifest)) { "这是预设草稿，不能当播放器导入；请保存到预设库后在播放器里引用" }
+        pack.forPlayerImport()
     }
     val forms = ready.manifest.declaredForms()
     val validSlots = slots.distinct().filter { it in setOf("phone", "tabletPortrait", "tabletLandscape", "global") }
@@ -143,4 +155,17 @@ internal suspend fun exportPlayerDraftToUri(context: Context, draftId: String, u
     val out = app.contentResolver.openOutputStream(uri) ?: throw IllegalArgumentException("无法写入目标文件")
     out.use { MscsArchive.write(ready, it) }
     draft.title.ifBlank { draft.id }
+}
+
+/** 把通过检查的预设草稿存进预设库，同 id 覆盖。 */
+internal suspend fun savePresetDraft(context: Context, draftId: String): String = withContext(Dispatchers.IO) {
+    val app = context.applicationContext
+    val workspace = PlayerWorkspace.get(app)
+    val draft = workspace.load(draftId) ?: throw IllegalArgumentException("找不到草稿 $draftId")
+    require(isMscsPreset(draft.manifest)) { "这份草稿是播放器，不是预设" }
+    val check = checkDraft(workspace.pack(draft))
+    val ready = check.pack ?: throw IllegalArgumentException("预设还有错误：${check.errors.firstOrNull()?.text.orEmpty()}")
+    MscsPresetStore(app).save(ready)
+    PlayerPresetSignal.bump()
+    ready.manifest.optString("name").ifBlank { draft.id }
 }

@@ -69,7 +69,9 @@ internal fun PlayerMotionHost(
         }
         if (phone && presentation != null) presentation.requestDismiss(close) else close()
     }
-    BackHandler(enabled = motion.mounted, onBack = dismiss)
+    // 返回回调按注册先后排优先级：播放页每次挂载时重新注册，才能压过展开前已打开的 Mio、设置等页面；
+    // 播放页内后弹出的队列、菜单仍在其后注册，继续优先处理。
+    if (motion.mounted) BackHandler(onBack = dismiss)
     // 播放页（含音源自绘播放器）内不能出现下层页面残留焦点弹出的输入法
     PlayerImeGuard(motion.mounted)
     if (sourcePlayer != null) {

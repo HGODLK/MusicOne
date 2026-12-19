@@ -11,11 +11,33 @@ import kotlinx.coroutines.*
 import org.json.JSONObject
 import kotlin.math.*
 
+/**
+ * 转盘上的一块点按区：角度以正上方为 0、顺时针增大，可跨过 0 度（如 from 315 到 45）；
+ * 半径比例 inner～outer 之外不命中。扇区数量、大小和操作全由作品决定。
+ */
+internal data class MscsSector(val from: Float, val to: Float, val inner: Float, val outer: Float,
+    val tap: MscsAction?, val hold: MscsAction?, val repeat: MscsAction?) {
+    fun contains(angle: Float, radius: Float): Boolean {
+        if (radius < inner || radius > outer) return false
+        val span = ((to - from) % 360f + 360f) % 360f
+        val offset = ((angle - from) % 360f + 360f) % 360f
+        return if (span == 0f) true else offset < span
+    }
+}
+
 internal data class MscsInteraction(
     val kind: String, val step: Float, val inner: Float, val friction: Float, val snap: Float,
     val interval: Long, val haptic: String, val actions: Map<String, MscsAction>,
-    val min: Float, val max: Float, val bounce: Float, val acceleration: Boolean
-)
+    val min: Float, val max: Float, val bounce: Float, val acceleration: Boolean,
+    val sectors: List<MscsSector> = emptyList()
+) {
+    fun sectorAt(angle: Float, radius: Float) = sectors.firstOrNull { it.contains(angle, radius) }
+}
+
+/** 旧版四方向写法（top、topHold、leftRepeat…）只做兼容，统一翻译成四个 90 度扇区。 */
+private val legacySectors = listOf("top" to -45f, "right" to 45f, "bottom" to 135f, "left" to 225f)
+private const val MAX_SECTORS = 16
+private val sectorKeys = setOf("from", "to", "inner", "outer", "tap", "hold", "repeat")
 private val triggers = setOf("topHold", "leftHold", "rightHold", "bottomHold",
     "leftRepeat", "rightRepeat", "topRepeat", "bottomRepeat", "clockwise", "counterclockwise", "start", "move", "release", "cancel",
     "hold", "repeat", "tap", "top", "bottom", "left", "right", "positive", "negative", "fling")
@@ -37,6 +59,21 @@ internal fun validateMscsInteraction(element: JSONObject, type: String, scope: M
             "step", "inner", "friction", "snap", "interval", "min", "max", "bounce" ->
                 require(obj.opt(key) is Number || obj.optString(key).removePrefix("$") in scope.settings)
             "acceleration" -> require(obj.get(key) is Boolean)
+            "sectors" -> {
+                require(g.keys().next() == "rotate") { "$label 只有 rotate 支持 sectors" }
+                val list = obj.getJSONArray(key)
+                require(list.length() in 1..MAX_SECTORS) { "$label.sectors 需要 1～$MAX_SECTORS 个扇区" }
+                repeat(list.length()) { index ->
+                    val sector = list.getJSONObject(index)
+                    sector.keys().forEach { require(it in sectorKeys) { "$label.sectors 不支持 $it" } }
+                    for (edge in listOf("from", "to")) require(sector.opt(edge) is Number) { "$label.sectors[$index] 需要 from 和 to" }
+                    for (edge in listOf("inner", "outer")) sector.opt(edge)?.let { require(it is Number && it.toDouble() in 0.0..1.0) }
+                    for (name in listOf("tap", "hold", "repeat")) if (sector.has(name)) {
+                        val action = requireNotNull(parseMscsAction(sector.getString(name))) { "$label.sectors[$index].$name 操作无效" }
+                        require(action.state == null || action.state in scope.switches)
+                    }
+                }
+            }
             "mode" -> require(obj.getString(key) == "relative")
             "haptic" -> require("haptic:" + obj.getString(key) in MSCS_CUSTOM_ACTIONS)
             else -> {
@@ -53,11 +90,26 @@ internal fun parseInteraction(g: JSONObject, values: Map<String, Any>): MscsInte
     val obj = g.getJSONObject(kind)
     fun n(key: String, default: Float) = resolveMscsFloat(obj.opt(key), values)?.takeIf { it.isFinite() } ?: default
     val low = n("min", -1000000f)
+    fun action(source: JSONObject, key: String) = parseMscsAction(source.optString(key))
+    val declared = obj.optJSONArray("sectors")?.let { list ->
+        List(list.length()) { list.getJSONObject(it) }.map { sector ->
+            MscsSector(sector.optDouble("from").toFloat(), sector.optDouble("to").toFloat(),
+                sector.optDouble("inner", 0.0).toFloat(), sector.optDouble("outer", 1.0).toFloat(),
+                action(sector, "tap"), action(sector, "hold"), action(sector, "repeat"))
+        }
+    }
+    val sectors = declared ?: legacySectors.mapNotNull { (name, start) ->
+        val tap = action(obj, name)
+        val hold = action(obj, name + "Hold")
+        val repeat = action(obj, name + "Repeat")
+        if (tap == null && hold == null && repeat == null) null else MscsSector(start, start + 90f, 0f, 1f, tap, hold, repeat)
+    }
     return MscsInteraction(kind, n("step", 15f).coerceIn(1f, 1000f), n("inner", 0f).coerceIn(0f, .95f),
         n("friction", 0f).coerceIn(0f, .995f), n("snap", 0f).coerceIn(0f, 360f),
         n("interval", 160f).toLong().coerceIn(80, 5000), obj.optString("haptic"),
         triggers.mapNotNull { key -> parseMscsAction(obj.optString(key))?.let { key to it } }.toMap(),
-        low, max(low, n("max", 1000000f)), n("bounce", 0f).coerceIn(0f, .9f), obj.optBoolean("acceleration"))
+        low, max(low, n("max", 1000000f)), n("bounce", 0f).coerceIn(0f, .9f), obj.optBoolean("acceleration"),
+        if (kind == "rotate") sectors else emptyList())
 }
 
 internal fun mscsTurnDelta(from: Float, to: Float) = (to - from + 540f) % 360f - 180f
@@ -93,9 +145,10 @@ internal fun mscsContinuous(spec: MscsInteraction?, env: MscsEnvironment): Modif
                 val initial = timeline.positionMs
                 fun active() = controls.owner === token && env.shown && !env.router.blocked &&
                     env.context.timeline.trackId == track && env.context.timeline.generation == generation
-                fun fire(key: String) {
-                    if (active()) spec.actions[key]?.let { env.perform(listOf(it), anchor[0]) }
+                fun fire(action: MscsAction?) {
+                    if (active()) action?.let { env.perform(listOf(it), anchor[0]) }
                 }
+                fun fire(key: String) = fire(spec.actions[key])
                 var angle = origin.angle()
                 var last = down.position
                 var time = down.uptimeMillis
@@ -143,21 +196,20 @@ internal fun mscsContinuous(spec: MscsInteraction?, env: MscsEnvironment): Modif
                 controls.write("pressed", 1f)
                 coordinates(last)
                 fire("start")
-                val sector = listOf("top", "right", "bottom", "left")[((angle + 45f) / 90f).toInt() % 4]
-                val holdKey = if (wheel && sector + "Hold" in spec.actions) sector + "Hold" else "hold"
-                val repeatKey = if (wheel && sector + "Repeat" in spec.actions) sector + "Repeat" else "repeat"
-                val timer = if (holdKey in spec.actions || repeatKey in spec.actions) launch {
+                val sector = if (wheel) spec.sectorAt(angle, origin.getDistance() / radius) else null
+                val holdAction = sector?.hold ?: spec.actions["hold"]
+                val repeatAction = sector?.repeat ?: spec.actions["repeat"]
+                val timer = if (holdAction != null || repeatAction != null) launch {
                     delay(viewConfiguration.longPressTimeoutMillis)
                     if (!active() || moved) return@launch
                     held = true
-                    fire(holdKey)
+                    fire(holdAction)
                     var position = initial
-                    while (repeatKey in spec.actions && active() && !moved) {
-                        val action = spec.actions.getValue(repeatKey)
-                        if (action.name == "seek" && duration > 0) {
-                            position = (position + action.seekMs).coerceIn(0, duration)
+                    while (repeatAction != null && active() && !moved) {
+                        if (repeatAction.name == "seek" && duration > 0) {
+                            position = (position + repeatAction.seekMs).coerceIn(0, duration)
                             runCatching { env.context.actions.seekTo(track, generation, position) }
-                        } else fire(repeatKey)
+                        } else fire(repeatAction)
                         delay(spec.interval)
                     }
                 } else null
@@ -209,7 +261,7 @@ internal fun mscsContinuous(spec: MscsInteraction?, env: MscsEnvironment): Modif
                 }
                 if (!finished || !active()) return@awaitEachGesture
                 if (!moved && !held) {
-                    fire(if (wheel && sector in spec.actions) sector else "tap")
+                    fire(sector?.tap ?: spec.actions["tap"])
                 }
                 if (moved && spec.kind == "scrub" && duration > 0) {
                     val progress = controls.read("@gesture.progress") ?: 0f

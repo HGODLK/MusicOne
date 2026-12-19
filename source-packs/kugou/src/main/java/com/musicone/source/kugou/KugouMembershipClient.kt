@@ -302,7 +302,7 @@ internal fun kugouMembershipBody(session: KugouSession, seconds: Long): JSONObje
     .put("p", KugouLoginCrypto.rawRsaEncrypt(JSONObject().put("token", session.token).put("clienttime", seconds).toString()))
     .put("userid", session.userId.toLong())
 
-private fun loadKugouMembership(cookie: String): JSONObject {
+internal fun loadKugouMembership(cookie: String): JSONObject {
     val session = cookie.requiredKugouSession()
     val seconds = System.currentTimeMillis() / 1_000
     val params = linkedMapOf(

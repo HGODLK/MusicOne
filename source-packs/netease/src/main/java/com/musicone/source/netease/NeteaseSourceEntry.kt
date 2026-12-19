@@ -10,7 +10,7 @@ internal val NETEASE_RADIO_PALETTE_LIGHT = listOf(0xFFB3282BL, 0xFFFFF5F4L, 0xFF
 internal val NETEASE_RADIO_PALETTE_DARK = listOf(0xFFC9363AL, 0xFFFFF6F4L, 0xFFFFC0BCL, 0xFFFFEDEBL, 0xFF6D2124L)
 
 /** 网易云音乐主音源，业务页面复用宿主公共模板，不自绘播放页。 */
-class NeteaseSourceEntry : SourceEntry, SourceMembershipProvider {
+class NeteaseSourceEntry : SourceEntry, SourceMembershipProvider, SourceArtworkSizing, SourceAccountBirthdayProvider {
     override val descriptor = SourceDescriptor(NETEASE_SOURCE_ID, "网易云音乐", SourceKind.MAIN, 3, "1.0",
         setOf(SourceCapability.HOME, SourceCapability.SEARCH, SourceCapability.ACCOUNT, SourceCapability.PLAYBACK,
             SourceCapability.PLAYLIST, SourceCapability.ARTIST, SourceCapability.ALBUM, SourceCapability.RADIO,
@@ -43,6 +43,9 @@ class NeteaseSourceEntry : SourceEntry, SourceMembershipProvider {
     override val radio: SourceRadio get() = services
     override val lyricProvider: SourceLyricProvider get() = services
     override val trackTheme: SourceTrackTheme get() = services
+    override suspend fun artwork(request: SourceArtworkRequest): SourceArtwork? = NeteaseArtworkSizing.artwork(request)
+    override suspend fun birthday(): SourceBirthday? =
+        if (::session.isInitialized) NeteaseAccountBirthday.birthday(session) else null
 
     override fun initialize(environment: SourceEnvironment) {
         check(!::session.isInitialized)

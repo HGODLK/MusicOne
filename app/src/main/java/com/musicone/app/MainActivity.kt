@@ -48,6 +48,9 @@ class MainActivity : ComponentActivity() {
             isAppearanceLightNavigationBars = true
         }
         ExperiencePreferences.initialize(this)
+        if (savedInstanceState == null && com.musicone.stats.ListeningPreferences.needsOnboarding(this)) {
+            com.musicone.stats.ListeningOverlays.showOnboarding()
+        }
         launchWindow.prepare()
         PhonePlayerPreferences.initialize(this)
         AutoMixPreferences.initialize(this)
@@ -70,7 +73,7 @@ class MainActivity : ComponentActivity() {
                 LocalPlayerFrameRatePolicy provides playerFrameRate) {
                 // 界面大小放在最外层，主题、播放页和音源页面都按同一密度排版。
                 ProvideUiScale {
-                    MusicOneTheme { AppUpdateHost(updates) { com.musicone.sourceintegration.SourceBootstrap { MusicOneApp() } } }
+                    MusicOneTheme { com.musicone.stats.ListeningOverlayHost { AppUpdateHost(updates) { com.musicone.sourceintegration.SourceBootstrap { MusicOneApp() } } } }
                 }
             }
         }

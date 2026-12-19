@@ -4,6 +4,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 
@@ -117,14 +119,19 @@ private fun usbOutputDescription(enabled: Boolean, status: UsbAudioOutputSnapsho
 
 /** 一级分组“关于”：版本信息、开发者与版本更新。 */
 @Composable
-internal fun AboutSettings() {
+internal fun AboutSettings(onOpenListeningStats: () -> Unit = {}) {
     val context = LocalContext.current
     val version = remember { context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty() }
     SettingsSection("关于") {
+        com.musicone.stats.ListeningSummaryCard(onOpenListeningStats)
         SettingsCard {
             Column(Modifier.padding(horizontal = SettingsRowInset, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("MusicOne · $version", style = MaterialTheme.typography.titleMedium)
+                // 双击版本号重新播放首次启动介绍。
+                Text("MusicOne · $version", style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.pointerInput(Unit) {
+                        detectTapGestures(onDoubleTap = { com.musicone.stats.ListeningOverlays.showOnboarding() })
+                    })
                 SettingsOptimizationNotice()
             }
         }

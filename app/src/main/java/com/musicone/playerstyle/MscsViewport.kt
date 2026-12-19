@@ -169,7 +169,9 @@ internal fun MscsViewport(spec: MscsViewportSpec, env: MscsEnvironment, modifier
         nav.dispatch = { action ->
             if (enabled && frame === nav.top && env.shown && !env.router.blocked) {
                 nav.touch()
-                val mapped = page?.bindings?.get(action.removePrefix("nav:")) ?: action
+                val button = action.removePrefix("nav:")
+                // 菜单页按页面重映射；播放界面按当前显示模式重映射，转轮在各模式做什么由作品决定。
+                val mapped = (if (frame != null) page?.bindings?.get(button) else spec.modeBindings[nav.mode]?.get(button)) ?: action
                 if (script != null) script.input(mapped)
                 else if (mapped == "nav:select" && frame != null) select(frame.cursor) else execute(mapped)
             }
@@ -208,10 +210,11 @@ internal fun MscsViewport(spec: MscsViewportSpec, env: MscsEnvironment, modifier
                             if (script != null) script.input("nav:select") else select(index)
                         }
                     }
-                    if (spec.snapArtwork && config.sharedArtwork) {
+                    val slot = config.artworkSlot
+                    if (spec.snapArtwork && slot != null) {
                         val marks = if (target === frame) drawing else target.lastDrawing
                         if (marks.isNotEmpty()) ScriptCanvas(marks) { if (target === frame) script?.input(it) }
-                        if (interactive) MscsPageArtwork(env)
+                        if (interactive) MscsPageArtwork(env, slot)
                     }
                 }
             } else if (frame == null && nav.mode != "playing") MscsDisplayMode(spec, env)

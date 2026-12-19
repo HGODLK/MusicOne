@@ -386,11 +386,14 @@ internal fun mscsRenderElements(
     elements: List<MscsElementSpec>,
     values: Map<String, Any>,
     active: Set<String>? = null,
+    rootArtworkOnly: Boolean = true,
 ): List<MscsRenderElement> {
     val result = ArrayList<MscsRenderElement>(elements.size)
     val wrapped = HashSet<PlayerSharedElement>()
     for (spec in mscsVisibleSpecs(elements, values, active)) {
-        val shared = mscsSharedElementOf(spec.type)?.takeIf { wrapped.add(it) }
+        val shared = mscsSharedElementOf(spec.type)?.takeIf {
+            (!rootArtworkOnly || it != PlayerSharedElement.ARTWORK || spec.acceptsArtworkFlight()) && wrapped.add(it)
+        }
         result += MscsRenderElement(spec, shared)
     }
     return result

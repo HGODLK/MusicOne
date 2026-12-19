@@ -49,13 +49,14 @@ import androidx.compose.ui.draw.drawBehind
 internal class MscsParsedScene(val layout: MscsLayoutSpec, val elements: List<MscsRenderElement>)
 
 /** 同一份布局、同一套取值下，各组状态的解析结果；组合线程与后台预热共用。 */
-internal class MscsLayoutCache(private val json: JSONObject, val values: Map<String, Any>, private val form: String) {
+internal class MscsLayoutCache(private val json: JSONObject, val values: Map<String, Any>, private val form: String,
+    private val rootArtworkOnly: Boolean = true) {
     private val entries = ConcurrentHashMap<Set<String>, MscsParsedScene>()
 
     fun of(active: Set<String>): MscsParsedScene {
         entries[active]?.let { return it }
         val layout = parseMscsLayout(json, values, active)
-        val scene = MscsParsedScene(layout, mscsSceneElements(layout.elements, values, active, form))
+        val scene = MscsParsedScene(layout, mscsSceneElements(layout.elements, values, active, form, rootArtworkOnly))
         // 两边同时算出来时统一用先放进去的那份，实例不变页面就不重排。
         return entries.putIfAbsent(active, scene) ?: scene
     }
@@ -71,7 +72,7 @@ internal class MscsLayoutCache(private val json: JSONObject, val values: Map<Str
 private fun rememberMscsLayouts(preset: PreparedPreset, json: JSONObject, form: String, settings: Map<String, Any>,
     cover: Map<String, Any>, dark: Boolean, states: Set<String>): MscsLayoutCache {
     fun build() = MscsLayoutCache(json, (if (cover.isEmpty()) settings else settings + cover)
-        .let { it + mscsColorValues(preset.pack.manifest, it, dark) }, form)
+        .let { it + mscsColorValues(preset.pack.manifest, it, dark) }, form, preset.pack.manifest.optBoolean(ROOT_ARTWORK_ONLY, false))
     val holder = remember(json, form, settings, dark) { mutableStateOf(cover to build()) }
     val latestStates by rememberUpdatedState(states)
     LaunchedEffect(holder, cover) {
@@ -154,7 +155,7 @@ internal fun rememberMscsScene(
             (layoutJson.optJSONArray("background")?.length() ?: 1), layoutJson, active, runtime,
             mscsBaseColor(parsed.baseColor),
             mscsPageDrag(layoutJson), preset.images, parsed.automixColor,
-            resolveMscsFloat(layoutJson.opt("retainOnClose"), values) == 1f)
+            resolveMscsFloat(layoutJson.opt("retainOnClose"), values) == 1f, parseMscsIdleActions(layoutJson, values))
     }
 }
 
@@ -254,6 +255,7 @@ private fun MscsPageBehavior(env: MscsEnvironment, overlayOpen: Boolean, scene: 
     }
     LaunchedEffect(covered, interactive, travel) { if (covered || !interactive) travel?.finish(0f, true) }
     page.DriveIdle(interactive && !covered && travel == null)
+    MscsIdleActionsDriver(env, scene.idleActions, interactive && !covered && travel == null)
     val retain = rememberUpdatedState(scene.retainOnClose)
     val currentLayout = rememberUpdatedState(scene.layout as? org.json.JSONObject)
     fun onClosed() {

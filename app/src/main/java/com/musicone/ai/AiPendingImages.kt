@@ -61,7 +61,7 @@ internal class AiPendingImages(
                 if (added.isNotEmpty()) withContext(Dispatchers.IO) { PlayerWorkspace.get(app).deleteUploads(added) }
                 throw cancelled
             } catch (full: PlayerWorkspaceFullException) {
-                failure = full.message ?: "工作区空间不足（上限 100MB），请清理旧对话或草稿后重试。"
+                failure = full.message ?: "工作区空间不足（上限 1GB），请清理旧对话或草稿后重试。"
             } catch (error: Exception) {
                 failure = error.message ?: "处理所选图片失败，请重试。"
             }

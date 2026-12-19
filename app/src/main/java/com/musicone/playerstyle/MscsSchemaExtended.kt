@@ -12,7 +12,7 @@ internal const val MSCS_MAX_KEYFRAMES = 32
 internal const val MSCS_MAX_PAGE_STATES = 16
 internal const val MSCS_MAX_QUEUE_ITEMS = 50
 /** 中日韩字体单个常在 10～20 MB，因此字体单独放宽。 */
-internal const val MSCS_MAX_FONT_BYTES = 32L * 1024L * 1024L
+internal const val MSCS_MAX_FONT_BYTES = 64L * 1024L * 1024L
 
 internal val MSCS_FITS = listOf("cover", "contain", "fill")
 internal val MSCS_SHAPES = listOf("rect", "circle", "line", "ring")

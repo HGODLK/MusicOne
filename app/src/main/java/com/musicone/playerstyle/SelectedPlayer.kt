@@ -140,7 +140,9 @@ internal class MscsScene(val background: MscsBackgroundSpec?, val elements: List
     val runtime: MscsRuntime? = null, val baseColor: Color = Color.Black, val drag: MscsDragSpec? = null,
     /** 背景图缓存，由选中的播放器持有，提前解好供页面直接用。 */
     val images: MscsRenderImageCache = MscsRenderImageCache(),
-    val automixColor: Boolean = false, val retainOnClose: Boolean = false) {
+    val automixColor: Boolean = false, val retainOnClose: Boolean = false,
+    /** 布局级闲置触发，已按设置解析好时长。 */
+    val idleActions: List<MscsIdleAction> = emptyList()) {
     private val shared = elements.mapNotNullTo(mutableSetOf()) { it.shared }
     /** 飞入途中的圆角与静止时一致；圆形由飞行层按封面实际大小收到半径。 */
     private val artworkCorner = elements.firstOrNull { it.shared == PlayerSharedElement.ARTWORK }?.spec?.style

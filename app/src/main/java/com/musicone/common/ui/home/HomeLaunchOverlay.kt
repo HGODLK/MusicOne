@@ -42,7 +42,7 @@ internal fun HomeLaunchOverlay(
         repeat(2) { withFrameNanos { } }
         launch.covering = false
     }
-    val animated = remember { HomeLaunchGate.process.takeAnimation() }
+    val animated = remember { HomeLaunchGate.process.takeAnimation() && !com.musicone.stats.ListeningOverlays.onboarding }
     if (animated) HomeLaunchAnimation()
     else if (launch.covering) Box(
         Modifier

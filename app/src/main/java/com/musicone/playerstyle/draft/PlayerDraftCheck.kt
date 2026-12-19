@@ -2,6 +2,8 @@ package com.musicone.playerstyle.draft
 
 import com.musicone.playerstyle.MscsPackage
 import com.musicone.playerstyle.collectMscsIssues
+import com.musicone.playerstyle.isMscsPreset
+import com.musicone.playerstyle.validateMscsPreset
 import com.musicone.playerstyle.mscsGuard
 import com.musicone.playerstyle.validateMscs
 import org.json.JSONArray
@@ -22,6 +24,12 @@ internal class DraftCheck(val errors: List<DraftIssue>, val fixes: List<DraftIss
 
 /** 按导入规则检查草稿；通过时 [DraftCheck.pack] 是规范化好的包，可以直接渲染。会改写 [pack]，传副本进来。 */
 internal fun checkDraft(pack: MscsPackage): DraftCheck {
+    if (isMscsPreset(pack.manifest)) {
+        // 预设草稿只查预设清单，组件在被播放器引用后随布局一起检查。
+        val error = runCatching { validateMscsPreset(pack) }.exceptionOrNull()
+        return DraftCheck(listOfNotNull(error?.let { DraftIssue(null, null, null, it.message ?: "预设无效") }), emptyList(),
+            pack.takeIf { error == null })
+    }
     val written = JSONObject(pack.manifest.toString())
     val log = collectMscsIssues { mscsGuard { validateMscs(pack) } }
     return DraftCheck(log.errors.map { locateIssue(written, it) }, log.fixes.map { locateIssue(written, it) }, pack.takeIf { log.errors.isEmpty() })

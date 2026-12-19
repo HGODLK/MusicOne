@@ -32,7 +32,7 @@
 | --- | --- |
 | SourceEntry、SourceEnvironment、SourceRoute、SourcePageState | [主页面组织](#main-source)、[生命周期](#lifecycle) |
 | SourceDiscovery、SourceSearch、SourceEntities、SourceCollectionEditing；collections、favorites、radio 服务 | [主业务对照](#main-source)、[能力与模板限制](#capabilities) |
-| SourceDailyRecommendations、SourceHomeSectionPresentation、SourceHomePresentation、SourceMySectionPresentation、SourceEntityArtwork、SourceHomeContinuation、SourceRemoteCollectionArtwork | [能力与可选扩展](#capabilities) |
+| SourceDailyRecommendations、SourceHomeSectionPresentation、SourceHomePresentation、SourceMySectionPresentation、SourceEntityArtwork、SourceArtworkSizing、SourceAccountBirthdayProvider、SourceBirthday、SourceHomeContinuation、SourceRemoteCollectionArtwork | [能力与可选扩展](#capabilities) |
 | SourceCollectionFavoritePolicy、SourceLibraryChanges、SourceCollectionDetailsEditing、SourceCollectionRemoteOrder、SourceCollectionMembership、SourceEntityFollowing、SourceHotSearch、SourceCollectionDetailsEdit | [资料库可选扩展](#library-extensions) |
 | SourceContents、SourceContent、SourceChildItems、SourceChildItem、SourceRemoteCollections、SourceImporting、SourceSubscriptions、SourceSubscriptionItem、SourceSubscriptionIdentity | [补充业务与订阅](#supplemental-source) |
 | SimpleSupplementalSourceEntry、SimpleSupplementalSourceInfo、SourceSupplementalPageProvider、SourceSupplementalPagePolicy、SourceSupplementalPageContext、SourceSupplementalPageActions | [简化接入与逐页接管](#simple-supplemental) |
@@ -551,6 +551,8 @@ favorites、collectionEditing、trackTheme、visuals和pageState没有额外能�
 - `SourceDailyRecommendations.dailyRecommendations(policy: SourceFetchPolicy): List<SourceTrackDetails>` 由 discovery 服务按需实现；policy 为 CACHE_FIRST 或 REFRESH。每日推荐是独立的服务端数据集，不能用首页普通推荐的任意前几首冒充。公共主模板固定显示每日推荐卡片，不按此接口是否存在隐藏；返回空列表或请求失败时，已有推荐数据保留并仍可打开，无已有数据时卡片显示“轻触重试”，点击后重新请求。未实现此接口时的兼容取数规则见下方 layout 说明。 返回列表的数量由音源决定，公共每日推荐卡片按实际数量展示并打开完整列表，不额外截断为30首；QQ参考包在自身请求与缓存链路保持最多30首，其他音源不受QQ数量规则限制。
 - `SourceHomeSectionPresentation.homePresentation(section): SourceHomePresentation` 由 discovery 服务按需实现。`SourceHomePresentation(stableId, mergePages=false, recommendation=false, groupId=null, groupLimit=null)` 声明公共容器的稳定身份、是否跨页合并、是否属于推荐区、可选分组及分组数量约束；编号和实际业务仍由包解释。不能把包私有货架键写死到宿主；同一货架的不同主题应有可区分的稳定身份。
 - `SourceEntityArtwork.artwork(reference: SourceEntityRef): SourceArtwork` 由 entities 服务按需实现，只取得歌手／专辑等的轻量图片。公开扩展 `SourceEntities.artwork(reference)` 优先调用该接口，未实现时使用 `entity(reference).artwork`。
+- `SourceArtworkSizing.artwork(request: SourceArtworkRequest): SourceArtwork?` 由 **SourceEntry 本身**按需实现，用于按目标尺寸取图（歌曲、专辑、歌手通用）。`SourceArtworkRequest(kind, url, reference, minSide)` 中 kind 取 `SourceArtworkKind.TRACK／ALBUM／ARTIST`，url 是包此前返回过的原图地址，reference 是对应实体（歌曲图可为空），minSide 是期望的最短边像素。包只做地址换算或轻量查询，不下载图片；返回能满足 minSide 的最小可用尺寸，达不到时返回平台最大尺寸，无法识别的地址返回 null。宿主不拼接任何平台参数：未实现或返回 null 时直接使用原图。当前宿主只在月度／年度回顾保存图片时使用（目标长边 1600），其他页面仍用原图。
+- `SourceAccountBirthdayProvider.birthday(): SourceBirthday?` 由 **SourceEntry 本身**按需实现，只读取当前已登录账号的生日，不修改账号资料，也不给 `SourceEntry`／`SourceAuthentication` 增加成员。`SourceBirthday(year, month, day)` 中 month 取 1..12，day 必须是当月真实存在的日期（含闰年校验），year 可为 null（平台隐藏年份或只公开月日时）。宿主运行时以 `entry as? SourceAccountBirthdayProvider` 判断，未实现时视为未知；账号未登录、平台未设置或隐藏生日、请求失败或日期非法时返回 null。实现使用音源自己的网络请求与缓存，取消时照常抛出 CancellationException，不要吞掉。
 
 主音源可按需使用三类接口。补充源只有实际提供对应 discovery／entities 服务及该业务时才使用，不要求为了接入补齐主音源目录。
 
@@ -1298,6 +1300,8 @@ remove(id)立即关闭实例和任务租约，删除active/pending/rollback代�
 | --- | --- |
 | [SimpleSupplementalContents.kt](#sdk-simplesupplementalcontents) | SimpleSupplementalContents |
 | [SimpleSupplementalSourceEntry.kt](#sdk-simplesupplementalsourceentry) | SimpleSupplementalSourceInfo、SimpleSupplementalSourceEntry |
+| [SourceAccountBirthday.kt](#sdk-sourceaccountbirthday) | SourceBirthday、SourceAccountBirthdayProvider |
+| [SourceArtworkSizing.kt](#sdk-sourceartworksizing) | SourceArtworkKind、SourceArtworkRequest、SourceArtworkSizing |
 | [SourceAuthentication.kt](#sdk-sourceauthentication) | SourceAccount、SourceSessionStatus、SourceAccountState、SourceSessionSnapshot、SourceLegacySession、SourceMigrationStatus、SourceMigrationReceipt、SourceLoginMethod、SourceAuthChallenge、SourceAuthProgress、SourceAuthResult、SourceAuthentication |
 | [SourceBasicComponents.kt](#sdk-sourcebasiccomponents) | SourceBackdropState、SourceBasicComponents |
 | [SourceBehavior.kt](#sdk-sourcebehavior) | SourcePlaybackBehavior、SourceLyricBehavior |
@@ -1473,6 +1477,78 @@ abstract class SimpleSupplementalSourceEntry(info: SimpleSupplementalSourceInfo)
     final override fun close() { try { onClose() } finally { resolvedInputs.clear() } }
     @Composable override fun Content(route: SourceRoute) {}
     @Composable override fun SupplementalPage(context: SourceSupplementalPageContext) { context.PublicContent() }
+}
+```
+
+<a id="sdk-sourceaccountbirthday"></a>
+
+### SourceAccountBirthday.kt
+
+对应源码：[SourceAccountBirthday.kt](../source-sdk/src/main/java/com/musicone/source/sdk/SourceAccountBirthday.kt)
+
+```kotlin
+package com.musicone.source.sdk
+
+/**
+ * 当前登录账号的生日，供宿主展示或计算生日相关提醒。
+ * year 允许为 null：平台隐藏年份或只公开月日时只填 month 与 day。
+ * month 取 1..12，day 必须是当月真实存在的日期（含闰年校验）；无法给出有效月日时提供方应整体返回 null。
+ */
+data class SourceBirthday(
+    val year: Int?,
+    val month: Int,
+    val day: Int,
+)
+
+/**
+ * 可选能力：由 SourceEntry 本身实现，宿主运行时通过 `entry as? SourceAccountBirthdayProvider` 判断。
+ * 只新增此数据类与接口，不给 SourceEntry、SourceAuthentication 等现有类型增加成员，保证旧音源包二进制兼容。
+ * 语义：
+ * - 只读能力：只读取当前已登录账号的生日，不修改任何账号资料；
+ * - 使用音源自己的网络请求与缓存，不要求宿主代发请求或猜测平台字段；
+ * - 账号未登录、平台未设置或隐藏生日、请求失败或日期非法时返回 null；
+ * - 协程取消时照常抛出 CancellationException，不要吞掉。
+ */
+interface SourceAccountBirthdayProvider {
+    suspend fun birthday(): SourceBirthday?
+}
+```
+
+<a id="sdk-sourceartworksizing"></a>
+
+### SourceArtworkSizing.kt
+
+对应源码：[SourceArtworkSizing.kt](../source-sdk/src/main/java/com/musicone/source/sdk/SourceArtworkSizing.kt)
+
+```kotlin
+package com.musicone.source.sdk
+
+/** 图片所属的实体种类。 */
+object SourceArtworkKind {
+    const val TRACK = "track"
+    const val ALBUM = "album"
+    const val ARTIST = "artist"
+}
+
+/**
+ * 按目标尺寸取图的请求：宿主只说明要多大，地址怎么改由音源自己决定。
+ * url 是音源之前给过的原图地址；reference 是对应实体（歌曲图可能为空）。
+ * minSide 是期望的最短边像素，音源给不到就给它能给的最大尺寸。
+ */
+data class SourceArtworkRequest(
+    val kind: String,
+    val url: String?,
+    val reference: SourceEntityRef? = null,
+    val minSide: Int,
+)
+
+/**
+ * 可选能力：由 SourceEntry 实现。宿主运行时检查入口是否实现此接口，旧音源包不实现时直接使用原图。
+ * 只新增此接口，不给 SourceEntry 增加抽象方法，保证旧音源包二进制兼容。
+ * 实现应当只做地址换算或轻量查询，不要下载图片；给不出更合适的图时返回 null。
+ */
+interface SourceArtworkSizing {
+    suspend fun artwork(request: SourceArtworkRequest): SourceArtwork?
 }
 ```
 

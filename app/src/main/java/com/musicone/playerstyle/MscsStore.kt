@@ -203,7 +203,8 @@ internal class MscsStore private constructor(
                 error("方案包超过 ${formatFontFileSize(MSCS_MAX_ARCHIVE_BYTES)} 上限")
             }
             val pack = try {
-                FileInputStream(file).buffered().use { input -> MscsArchive.read(input) }
+                // 下载的也可能是预设，交给调用方分流。
+                FileInputStream(file).buffered().use { input -> MscsArchive.readAny(input) }
             } catch (error: Exception) {
                 throw IllegalStateException("下载的方案包无法解析：${error.message ?: "格式错误"}", error)
             }

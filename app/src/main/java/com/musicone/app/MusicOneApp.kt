@@ -69,6 +69,7 @@ private fun MusicOneContent(viewModel: MusicPlaybackRuntime) {
     val catalogState by catalogViewModel.state.collectAsStateWithLifecycle()
     val favoriteState by favoriteViewModel.state.collectAsStateWithLifecycle()
     val mainLibraryState by mainLibraryViewModel.state.collectAsStateWithLifecycle()
+    com.musicone.stats.BirthdayObserver(platformState.selectedSource, platformState.sessionRevision, mainLibraryState.favoritePlaylist)
     val sourceBackdrop = rememberSourceBackdropUiController(platformState.selectedSource)
     val sourceVisual = sourceBackdrop.visual
     val globalSourceBackground = sourceBackdrop.hasCustomGlobal

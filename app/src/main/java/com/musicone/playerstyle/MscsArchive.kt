@@ -17,10 +17,10 @@ internal data class MscsPackage(
 )
 
 /** 输入归档（含 ZIP 结构）大小上限。 */
-internal const val MSCS_MAX_ARCHIVE_BYTES = 72L * 1024L * 1024L
+internal const val MSCS_MAX_ARCHIVE_BYTES = 136L * 1024L * 1024L
 
 /** 解压后 manifest 与全部资源的总大小上限。 */
-internal const val MSCS_MAX_TOTAL_BYTES = 64L * 1024L * 1024L
+internal const val MSCS_MAX_TOTAL_BYTES = 128L * 1024L * 1024L
 
 /** manifest.json 或裸 JSON 的大小上限。 */
 internal const val MSCS_MAX_MANIFEST_BYTES = 1L * 1024L * 1024L
@@ -51,6 +51,16 @@ internal object MscsArchive {
         require(bytes.isNotEmpty()) { "样式包为空" }
         val pack = if (isZipHeader(bytes)) readZip(bytes) else readRawJson(bytes)
         try { validateMscs(pack) }
+        catch (error: IllegalArgumentException) { throw MscsContentException(error.message ?: "内容校验失败", error) }
+        return pack
+    }
+
+    /** 预设包与播放器包共用归档格式，按清单的 format 分别校验。 */
+    fun readAny(input: InputStream): MscsPackage {
+        val bytes = readInputBounded(input)
+        require(bytes.isNotEmpty()) { "样式包为空" }
+        val pack = if (isZipHeader(bytes)) readZip(bytes) else readRawJson(bytes)
+        try { if (isMscsPreset(pack.manifest)) validateMscsPreset(pack) else validateMscs(pack) }
         catch (error: IllegalArgumentException) { throw MscsContentException(error.message ?: "内容校验失败", error) }
         return pack
     }

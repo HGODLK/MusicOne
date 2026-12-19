@@ -17,6 +17,7 @@ internal fun draftOverview(draft: PlayerDraft): JSONObject {
 internal fun draftSummary(draft: PlayerDraft): JSONObject = JSONObject().put("draftId", draft.id).put("title", draft.title)
     .put("origin", draft.origin ?: "空白").put("revision", draft.revision).put("updatedAt", draft.updatedAt)
     .put("forms", JSONArray(draftForms(draft.manifest)))
+    .put("kind", if (draft.manifest.optString("format") == com.musicone.playerstyle.MSCS_PRESET_FORMAT) "preset" else "player")
 
 internal fun draftPart(draft: PlayerDraft, form: String, element: String?): JSONObject {
     val layout = draftLayout(draft.manifest, form)

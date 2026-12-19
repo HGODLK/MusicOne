@@ -42,6 +42,7 @@ internal class SettingsNavigation {
 
     fun openCustomFonts() { forward = true; destination = SettingsDestination.CUSTOM_FONTS }
     fun openAudioEffects() { forward = true; destination = SettingsDestination.AUDIO_EFFECTS }
+    fun openListeningStats() { forward = true; destination = SettingsDestination.LISTENING_STATS }
     fun openSupplemental() { forward = true; supplementalEntryRevision++; supplementalSourceId = null; supplementalReturn = SettingsDestination.SETTINGS; destination = SettingsDestination.SUPPLEMENTAL }
     fun openSupplementalSource(sourceId: String) {
         forward = true
@@ -81,6 +82,7 @@ internal class SettingsNavigation {
             SettingsDestination.PLAYER_MANAGER -> SettingsDestination.SETTINGS
             SettingsDestination.CUSTOM_FONTS -> SettingsDestination.SETTINGS
             SettingsDestination.AUDIO_EFFECTS -> SettingsDestination.SETTINGS
+            SettingsDestination.LISTENING_STATS -> SettingsDestination.SETTINGS
             SettingsDestination.SUPPLEMENTAL -> supplementalReturn
             SettingsDestination.SOURCE_MANAGEMENT -> managementReturn
             SettingsDestination.PLATFORM_LOGIN -> loginReturn

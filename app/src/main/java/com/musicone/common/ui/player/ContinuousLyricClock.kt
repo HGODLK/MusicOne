@@ -34,20 +34,19 @@ internal fun rememberContinuousLyricClock(
     val latestEnabled by rememberUpdatedState(enabled)
     val frameClock = LocalLyricAnimationClock.current
     val position = remember { mutableLongStateOf(Snapshot.withoutReadObservation { readPosition() }) }
-    val live = remember { mutableStateOf(false) }
     // 出声与否、播放器报时都在这里订阅，只重启时钟，不让整块歌词跟着重组。
     LaunchedEffect(enabled, turnHeld, resetKey) {
-        snapshotFlow { (latestAdvancing() && !latestSeeking()) to latestSample() }.collectLatest { (running, _) ->
+        snapshotFlow { Triple(latestAdvancing(), latestSeeking(), latestSample()) }.collectLatest { (playing, preview, _) ->
+            val running = playing && !preview
             fun sample() = presentation.sample(readPosition(), SystemClock.elapsedRealtimeNanos(), turnHeld,
                 resetKey, latestSeeking(), ExperiencePreferences.options.reduceMotion)
             position.longValue = sample()
-            live.value = running
             if (enabled && running || presentation.catchingUp) withContext(frameClock ?: EmptyCoroutineContext) {
                 while (isActive && (enabled && running || presentation.catchingUp)) withFrameNanos { position.longValue = sample() }
             }
         }
     }
     return remember(position) {
-        { if (latestHeld || presentation.presenting || latestEnabled && live.value) position.longValue else readPosition() }
+        { if (latestHeld || presentation.presenting || latestEnabled && !latestSeeking()) position.longValue else readPosition() }
     }
 }

@@ -7,8 +7,8 @@ private data class PlaySlot(val spec: MscsElementSpec, val group: MscsElementSpe
 
 /** 在建立开合目标之前补齐播放键，正常布局和拖动两端走同一条路径。 */
 internal fun mscsSceneElements(elements: List<MscsElementSpec>, values: Map<String, Any>,
-    active: Set<String>?, form: String): List<MscsRenderElement> {
-    val visible = mscsRenderElements(elements, values, active)
+    active: Set<String>?, form: String, rootArtworkOnly: Boolean = true): List<MscsRenderElement> {
+    val visible = mscsRenderElements(elements, values, active, rootArtworkOnly)
     val shared = PlayerSharedElement.PLAY_PAUSE
     if (visible.any { it.shared == shared }) return visible
 

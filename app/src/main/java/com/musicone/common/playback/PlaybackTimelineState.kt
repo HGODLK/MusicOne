@@ -6,6 +6,8 @@ internal data class PlaybackProgressSnapshot(
     val positionMs: Long = 0L,
     val generation: Long = 0L,
     val sampledAtMs: Long = 0L,
+    // 应用内或系统主动跳转时递增，普通报时保留，避免合并采样时丢掉跳转。
+    val seekRevision: Long = 0L,
 )
 
 /** 记录播放器底层是否真正在出声播放，不直接复用界面上的按钮状态。 */

@@ -69,6 +69,11 @@ internal class NeteaseApiClient(
         }.getOrDefault(summary)
     }
 
+    fun userDetail(userId: String, cookie: String): JSONObject {
+        requireNumericId(userId, "用户")
+        return getJson("$USER_DETAIL_API/$userId", cookie)
+    }
+
     fun createQrCode(cookie: String = ""): NeteaseQrCode {
         val response = postForm(
             url = QR_KEY_API,

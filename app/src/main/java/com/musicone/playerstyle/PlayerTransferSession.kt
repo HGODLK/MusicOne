@@ -1,5 +1,7 @@
 package com.musicone.playerstyle
 
+import com.musicone.playerstyle.draft.PlayerPresetSignal
+
 import android.content.Context
 import android.net.Uri
 import androidx.compose.runtime.getValue
@@ -195,10 +197,19 @@ internal object PlayerTransferSession {
     }
 
     private suspend fun store(app: Context, pack: MscsPackage) {
-        val id = pack.manifest.getString("id")
+        if (isMscsPreset(pack.manifest)) {
+            // 预设不是播放器：进预设库，供 Mio 和作者在播放器里引用。
+            cancellable = false
+            withContext(NonCancellable + Dispatchers.IO) { MscsPresetStore(app).save(pack) }
+            PlayerPresetSignal.bump()
+            postNotice("已导入预设「${pack.displayName()}」，可让 Mio 在播放器里引用")
+            return
+        }
+        val ready = withContext(Dispatchers.Default) { pack.forPlayerImport() }
+        val id = ready.manifest.getString("id")
         val exists = withContext(Dispatchers.IO) { MscsStore(app).list().any { it.optString("id") == id } }
-        if (exists) duplicate = PlayerDuplicate(pack, id, pack.displayName())
-        else imported = save(app, pack, asCopy = false)
+        if (exists) duplicate = PlayerDuplicate(ready, id, ready.displayName())
+        else imported = save(app, ready, asCopy = false)
     }
 
     private suspend fun save(app: Context, pack: MscsPackage, asCopy: Boolean): ImportedPlayer {
@@ -258,4 +269,4 @@ internal object PlayerTransferSession {
 private fun MscsPackage.displayName(): String = manifest.optString("name").trim().ifBlank { "播放器" }
 
 private fun readPlayerPackage(context: Context, uri: Uri): MscsPackage =
-    context.contentResolver.openInputStream(uri)?.use(MscsArchive::read) ?: error("无法读取所选文件")
+    context.contentResolver.openInputStream(uri)?.use(MscsArchive::readAny) ?: error("无法读取所选文件")

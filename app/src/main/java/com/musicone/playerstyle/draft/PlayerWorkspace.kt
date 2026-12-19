@@ -158,7 +158,7 @@ internal class PlayerWorkspace(private val root: File, private val limit: Long =
     private fun files(directory: File) = directory.listFiles { file -> file.isFile && !file.name.endsWith(TEMPORARY) }?.toList().orEmpty()
 
     companion object {
-        const val LIMIT_BYTES = 100L * 1024 * 1024
+        const val LIMIT_BYTES = 1024L * 1024 * 1024
         private const val TEMPORARY = ".tmp"
         private val SAFE_NAME = Regex("[0-9A-Za-z-]{1,64}")
         @Volatile private var shared: PlayerWorkspace? = null

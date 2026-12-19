@@ -196,6 +196,7 @@ internal class AiConversationRunner(
         "remote_tracks", "read_playlist", "read_result" -> "正在读取这一页歌曲…"
         "compare_results" -> "正在核对完整歌曲集合…"
         "read_playback_queue" -> "正在读取当前播放与队列…"
+        "listening_stats" -> "正在查看听歌统计…"
         "prepare_rename", "prepare_add", "prepare_remove", "prepare_undo" -> "正在生成待确认的操作明细…"
         "read_lyrics" -> "正在读取歌词…"
         "prepare_lyric_annotations", "prepare_write_lyrics", "prepare_remove_lyrics" -> "正在整理歌词…"

@@ -51,6 +51,7 @@ import com.musicone.playerstyle.draft.draftForms
 import com.musicone.playerstyle.draft.exportPlayerDraftToUri
 import com.musicone.playerstyle.draft.installPlayerDraft
 import com.musicone.playerstyle.draft.playerSlotDisplayName
+import com.musicone.playerstyle.draft.savePresetDraft
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -63,6 +64,9 @@ internal data class PlayerManagerDraftItem(
     val forms: Set<String>,
     val checkOk: Boolean,
     val errorCount: Int,
+    /** 预设草稿：不能试用或当播放器导入，只能存进预设库或导出。 */
+    val preset: Boolean = false,
+    val componentCount: Int = 0,
 )
 
 private data class DraftWorkspaceSnapshot(
@@ -117,6 +121,8 @@ internal fun PlayerManagerDraftsSection(
                     forms = draftForms(draft.manifest).toSet(),
                     checkOk = check.errors.isEmpty(),
                     errorCount = check.errors.size,
+                    preset = isMscsPreset(draft.manifest),
+                    componentCount = draft.manifest.optJSONObject("components")?.length() ?: 0,
                 )
             }
             DraftWorkspaceSnapshot(list, workspace.usedBytes())
@@ -171,6 +177,21 @@ internal fun PlayerManagerDraftsSection(
                         exporter.launch(draftExportFileName(item.title))
                     },
                     onRequestDelete = { onRequestDelete(item) },
+                    onSavePreset = {
+                        if (busyDraftId != null) return@PlayerManagerDraftRow
+                        scope.launch {
+                            busyDraftId = item.id
+                            try {
+                                onNotice("已保存预设「${savePresetDraft(context, item.id)}」到预设库", false)
+                            } catch (cancelled: CancellationException) {
+                                throw cancelled
+                            } catch (error: Throwable) {
+                                onNotice(error.message?.takeIf { it.isNotBlank() } ?: "保存预设失败", true)
+                            } finally {
+                                busyDraftId = null
+                            }
+                        }
+                    },
                 )
             }
         }
@@ -186,19 +207,20 @@ private fun PlayerManagerDraftRow(
     onInstall: (applyToSlot: Boolean) -> Unit,
     onExport: () -> Unit,
     onRequestDelete: () -> Unit,
+    onSavePreset: () -> Unit,
 ) {
     val menu = LocalPlaybackSettingsMenu.current
     var origin by remember { mutableStateOf(Offset.Zero) }
     val supportsSlot = playerSupports(item.forms, slot)
     val subtitle = buildString {
-        append(playerStyleFormsLabel(item.forms))
+        append(if (item.preset) "预设 · ${item.componentCount} 个组件" else playerStyleFormsLabel(item.forms))
         append(" · ")
         append(if (item.checkOk) "检查通过" else "${item.errorCount} 处待修复")
     }
 
     Row(
         Modifier.fillMaxWidth().heightIn(min = 56.dp)
-            .clickable(enabled = !busy, onClick = onTrial)
+            .clickable(enabled = !busy, onClick = if (item.preset) onSavePreset else onTrial)
             .padding(horizontal = SettingsRowInset, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -220,7 +242,7 @@ private fun PlayerManagerDraftRow(
         if (busy) {
             CircularProgressIndicator(Modifier.padding(end = 8.dp).size(18.dp), strokeWidth = 2.dp)
         } else {
-            if (item.checkOk) {
+            if (item.checkOk && !item.preset) {
                 IconButton(onClick = onTrial) {
                     Icon(Icons.Rounded.PlayArrow, contentDescription = "试用「${item.title}」")
                 }
@@ -229,7 +251,10 @@ private fun PlayerManagerDraftRow(
                 modifier = Modifier.onGloballyPositioned { origin = it.boundsInRoot().center },
                 onClick = {
                     val options = buildList {
-                        if (item.checkOk) {
+                        if (item.checkOk && item.preset) {
+                            add(PlaybackSettingsMenuOption("保存到预设库", false, select = onSavePreset))
+                            add(PlaybackSettingsMenuOption("导出 .mscs 文件", false, select = onExport))
+                        } else if (item.checkOk) {
                             add(PlaybackSettingsMenuOption("试用预览", false, select = onTrial))
                             if (supportsSlot) {
                                 add(PlaybackSettingsMenuOption("导入并用于${playerSlotDisplayName(slot)}", false) { onInstall(true) })

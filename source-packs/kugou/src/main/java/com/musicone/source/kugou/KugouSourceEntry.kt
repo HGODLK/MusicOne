@@ -5,8 +5,8 @@ import com.musicone.source.sdk.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
-class KugouSourceEntry : SourceEntry, SourceMembershipProvider {
-    override val descriptor = SourceDescriptor(KUGOU_SOURCE_ID, "酷狗音乐", SourceKind.MAIN, 5, "1.4",
+class KugouSourceEntry : SourceEntry, SourceMembershipProvider, SourceArtworkSizing, SourceAccountBirthdayProvider {
+    override val descriptor = SourceDescriptor(KUGOU_SOURCE_ID, "酷狗音乐", SourceKind.MAIN, 6, "1.5",
         setOf(SourceCapability.PLAYBACK, SourceCapability.HOME, SourceCapability.SEARCH, SourceCapability.ACCOUNT,
             SourceCapability.PLAYLIST, SourceCapability.ARTIST, SourceCapability.ALBUM, SourceCapability.RADIO,
             SourceCapability.LYRICS, SourceCapability.SETTINGS),
@@ -67,6 +67,9 @@ class KugouSourceEntry : SourceEntry, SourceMembershipProvider {
     override val mediaPlayback: SourceMediaPlayback = playbackService
     override val lyricProvider: SourceLyricProvider = playbackService
     override val trackTheme: SourceTrackTheme = object : SourceTrackTheme { override suspend fun colorArgb(track: SourceTrackDetails): Long? = KUGOU_PAGE_COLOR }
+    override suspend fun artwork(request: SourceArtworkRequest): SourceArtwork? = KugouArtworkSizing.artwork(request)
+    override suspend fun birthday(): SourceBirthday? =
+        if (::state.isInitialized) KugouAccountBirthday.birthday(state) else null
     override fun initialize(environment: SourceEnvironment) {
         check(!::state.isInitialized)
         state = KugouPackageState(environment) {

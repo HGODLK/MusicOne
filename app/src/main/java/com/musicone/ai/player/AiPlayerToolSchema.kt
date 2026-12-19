@@ -7,7 +7,7 @@ import org.json.JSONObject
 /** 只读不写的播放器工具；重新生成回复时也能用。 */
 internal val AI_PLAYER_READS = setOf(
     "player_list", "player_read", "player_guide", "player_draft_check", "player_snapshot",
-    "show_player_draft", "show_images",
+    "show_player_draft", "show_images", "preset_list",
 )
 
 private val FORMS = "形态：${MSCS_LAYOUT_FORMS.joinToString("/")}"
@@ -20,7 +20,8 @@ internal fun aiPlayerToolSchema(): List<JSONObject> {
         JSONObject().put("type", "function").put("function", JSONObject().put("name", name).put("description", description)
             .put("parameters", JSONObject().put("type", "object").put("properties", JSONObject(properties)).put("required", JSONArray(required))))
     val operation = JSONObject().put("type", "object").put("properties", JSONObject()
-        .put("op", string("put_element新增或整个替换/update_element改部分字段/remove_element/move_element/set_layout改背景等整页字段/put_form写整张布局/copy_form/remove_form/set_manifest改名称、设置、状态等清单字段/put_asset把用户图片编号存入草稿素材/remove_asset移除草稿素材/put_luau写入进阶脚本并启用可颂"))
+        .put("op", string("put_element新增或整个替换/update_element改部分字段/remove_element/move_element/set_layout改背景等整页字段/put_form写整张布局/copy_form/remove_form/set_manifest改名称、设置、状态等清单字段/put_asset把用户图片编号存入草稿素材/remove_asset移除草稿素材/put_luau写入进阶脚本并启用可颂/use_preset把预设整份复制进播放器"))
+        .put("preset", string("use_preset的预设库id或预设草稿id")).put("as", string("use_preset的引用名，组件写成“引用名.组件名”，同名再引用即更新"))
         .put("source", string("put_luau的完整Luau源码，先查可颂脚本规范"))
         .put("form", JSONObject().put("description", "$FORMS；写数组可同时改几个").put("anyOf", JSONArray()
             .put(JSONObject().put("type", "string")).put(JSONObject().put("type", "array").put("items", JSONObject().put("type", "string")))))
@@ -36,8 +37,12 @@ internal fun aiPlayerToolSchema(): List<JSONObject> {
             "target" to string("draftId，或player_list返回的播放器key"), "form" to string(FORMS), "element" to string("元素id")), listOf("target")),
         tool("player_guide", "默认使用杨枝甘露能力。复杂交互再查可颂进阶章节。读播放器接入规范的一节。不写section返回目录；不确定字段怎么写时先查再写。", mapOf(
             "section" to string("目录里的标题"), "cursor" to string("上一页nextCursor"))),
-        tool("player_draft_create", "新建播放器草稿。写from则复制现有播放器，原件不变；不写则从一张基础布局开始。", mapOf(
-            "from" to string("播放器key"), "name" to string("播放器名称"), "form" to string("空白草稿的第一个形态，默认phonePortrait"))),
+        tool("player_draft_create", "新建播放器草稿。写from则复制现有播放器，原件不变；不写则从一张基础布局开始。kind=preset时新建只含组件的预设草稿。", mapOf(
+            "from" to string("播放器key"), "name" to string("播放器或预设名称"), "form" to string("空白草稿的第一个形态，默认phonePortrait"),
+            "kind" to string("player（默认）或preset"))),
+        tool("preset_list", "列出预设库里的预设（组件和主题变量名）。预设是可复用的组件包，播放器用use_preset整份复制后引用。"),
+        tool("preset_save", "把检查通过的预设草稿存进预设库，同id覆盖更新。", mapOf("draftId" to string("预设草稿id")), listOf("draftId")),
+        tool("preset_delete", "从预设库删除一个预设，已引用它的播放器不受影响；只在用户明确要求时调用。", mapOf("presetId" to string("预设id")), listOf("presetId")),
         tool("player_draft_edit", "按顺序修改草稿并立即保存，返回检查结果。按元素改，不要整份重写；任何一条写错则整批不生效。", mapOf(
             "draftId" to string("草稿id"), "operations" to JSONObject().put("type", "array").put("items", operation)), listOf("draftId", "operations")),
         tool("player_draft_check", "按导入规则检查草稿，一次列出全部错误和被自动收到范围内的数值。", mapOf("draftId" to string("草稿id")), listOf("draftId")),
@@ -77,6 +82,9 @@ internal fun aiPlayerToolProgress(name: String): String? = when (name) {
     "player_draft_check" -> "正在检查播放器草稿…"
     "player_snapshot" -> "正在查看播放器画面…"
     "player_draft_delete" -> "正在删除播放器草稿…"
+    "preset_list" -> "正在查看预设库…"
+    "preset_save" -> "正在保存预设…"
+    "preset_delete" -> "正在删除预设…"
     "show_player_draft" -> "正在准备草稿展示卡片…"
     "show_images" -> "正在准备图片预览…"
     "prepare_player_install" -> "正在准备导入播放器草稿…"

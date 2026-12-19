@@ -174,6 +174,7 @@ internal fun PlayerManagerScreen(
                             onRequestDelete = { deleteDraftTarget = it; deleteDraftError = null },
                             onNotice = { message, isError -> session.postNotice(message, isError) },
                         )
+                        PlayerManagerPresetsSection { message, isError -> session.postNotice(message, isError) }
                     }
                     PlayerImportButton(Modifier.align(Alignment.CenterHorizontally)
                         .padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = bottomInset + 12.dp))

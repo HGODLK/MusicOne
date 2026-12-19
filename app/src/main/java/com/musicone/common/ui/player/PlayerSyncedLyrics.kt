@@ -466,7 +466,7 @@ internal fun PlayerSyncedLyricsContent(
                     { window.playback.wordSnapshot(playbackProgress.value, if (old) null else preview.value).sampledAtMs },
                     advancing, windowSeeking, shown.durationMs,
                     continuousPlayback,
-                    resetKey = listOf(window.playback.generation,
+                    resetKey = listOf(window.playback.generation, window.playback.seekRevision,
                         lyricSeek.value?.takeIf { it.trackId == shown.id }?.revision,
                         progressLyricSeek.value?.takeIf { it.trackId == shown.id }?.revision,
                         progressCommit.value?.takeIf { it.trackId == shown.id }?.revision))
