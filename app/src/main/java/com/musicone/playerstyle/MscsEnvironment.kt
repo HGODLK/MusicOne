@@ -25,9 +25,15 @@ import com.musicone.sourceintegration.collectPlaybackState
 /** 播放器的运行状态：跟随当前播放器，不随转屏、切歌重建。 */
 @Stable
 internal class MscsRuntime(val assets: MscsAssets, val page: MscsPageState, val signals: Set<String>,
-    val mentioned: Set<String> = (MSCS_HOST_STATES + MSCS_HOST_FLAGS).toSet(), val program: ScriptProgram? = null) {
+    val mentioned: Set<String> = (MSCS_HOST_STATES + MSCS_HOST_FLAGS).toSet(), val program: ScriptProgram? = null,
+    val formSignals: Map<String, Set<String>> = emptyMap()) {
     /** 手指正在拖进度；直条与环形共用。 */
     var seeking by mutableStateOf(false)
+    var simulatedSeek: Long? = null
+    var simulatedTime: Long? = null
+    var inspect = false
+    var probe: (() -> org.json.JSONObject)? = null
+    var scriptDrag by mutableStateOf<ScriptDrag?>(null)
     /** 手指按住或拖动音量条。 */
     var volumeChanging by mutableStateOf(false)
     /** 当前自然过渡宿主状态（仅清单提及 automix* 时更新）。 */
@@ -56,6 +62,7 @@ internal class MscsRuntime(val assets: MscsAssets, val page: MscsPageState, val 
 @Stable
 internal class MscsEnvironment(val context: PlayerPageContext, val playback: PlayerPlayback,
     val runtime: MscsRuntime, val signals: MscsSignals) {
+    var live: MscsLiveInputs? = null
     val assets get() = runtime.assets
     val router = MscsDragRouter()
     var active by mutableStateOf(emptySet<String>())
@@ -124,8 +131,9 @@ internal fun rememberMscsEnvironment(scene: MscsScene, context: PlayerPageContex
     val menu = LocalSourcePlayerQualityMenu.current
     val pageVisible by remember(context) { derivedStateOf { context.transition.progress > 0f } }
     val stageStyle = scene.elements.firstNotNullOfOrNull { it.spec.extras?.lyricStage }
-    val signals = rememberMscsSignals(runtime.signals, context, playback, pageVisible, stageStyle)
-    val env = remember(runtime, context, playback, signals) {
+    val used = runtime.formSignals[scene.form] ?: runtime.signals
+    val signals = rememberMscsSignals(used, context, playback, pageVisible, stageStyle)
+    val env = remember(runtime, context, playback, signals, used) {
         MscsEnvironment(context, playback, runtime, signals).also { it.active = scene.active; it.trackKey = playback.rapidTrackSwitch.presentation.value?.track?.id ?: playback.state.value.currentTrack?.id }
     }
     SideEffect {
@@ -133,6 +141,20 @@ internal fun rememberMscsEnvironment(scene: MscsScene, context: PlayerPageContex
         env.qualityMenu = menu
         env.toPage = toPage
     }
+    if (remember(used) { used.any(::isMscsLiveSignal) }) BindMscsLiveInputs(env, used, pageVisible, scene.layout)
+    if ("@cover.luminance" in used || "@cover.contrast" in used) {
+        val color = scene.coverValues["@cover.average"] as? Int
+        val foreground = scene.coverValues["@cover.onAverage"] as? Int
+        SideEffect {
+            env.live?.coverLuminance = if (color == null) 0f else (mscsContrast(color, -16777216) - 1f) * .05f
+            env.live?.coverContrast = if (color != null && foreground != null) mscsContrast(color, foreground) else 0f
+        }
+    }
+    if (runtime.inspect) androidx.compose.runtime.DisposableEffect(env) {
+        runtime.probe = { mscsProbe(env, used) }
+        onDispose { runtime.probe = null }
+    }
+    if (runtime.program?.logic == true) MscsLogicHost(env, runtime.program)
     MscsTrackKey(env)
     return env
 }

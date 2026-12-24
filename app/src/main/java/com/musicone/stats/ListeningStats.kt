@@ -29,6 +29,8 @@ internal data class ListeningSummary(
     val sources: Map<String, Long> = emptyMap(),
     val losslessMs: Long = 0, val hiResMs: Long = 0, val usbMs: Long = 0, val autoMixCount: Int = 0,
     val peakDay: Int? = null, val peakDayMs: Long = 0,
+    /** 统计页选中的范围；随数据一起到达，界面不会先换版式后换数据。 */
+    val range: ListeningRange? = null,
 ) {
     val empty get() = playedMs <= 0
 }

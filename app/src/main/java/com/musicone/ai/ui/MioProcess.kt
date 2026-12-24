@@ -35,7 +35,7 @@ internal fun MioTranscript(message: AiChatMessageUi, streaming: Boolean, preview
             if (first.kind == "text") MioPartEntrance(range.first, "text-${range.first}") {
                 AiMarkdown(first.body,streaming=live,onPreviewImage=preview)
             } else {
-                val group = blocks.slice(range)
+                val group = blocks.subList(range.first, range.last + 1)
                 val tools = group.count { it.kind == "tool" }
                 val thoughts = group.count { it.kind == "reasoning" }
                 var overrideOpen by rememberSaveable { mutableStateOf<Boolean?>(null) }
@@ -54,19 +54,17 @@ internal fun MioTranscript(message: AiChatMessageUi, streaming: Boolean, preview
                     }
                     MioReveal(open) {
                         MioBranch {
-                            var index = range.first
-                            while (index <= range.last) {
-                                val position = index
-                                if (blocks[position].kind == "reasoning") {
-                                    val block = blocks[position]
-                                    key(position) { MioPartEntrance(position, "thought-$position") {
-                                        MioReasoning(block,live && message.isThinking && position == range.last,live)
-                                    } }
-                                    index++
+                            val parts = remember(blocks, range) { mioProcessParts(blocks, range) }
+                            MioProcessItems(parts.size, live, { parts[it].first }) { index ->
+                                val part = parts[index]
+                                val position = part.first
+                                val block = blocks[position]
+                                if (block.kind == "tool") {
+                                    MioToolGroup(position, blocks.subList(position, part.last + 1), live, preview)
                                 } else {
-                                    while (index <= range.last && blocks[index].kind == "tool") index++
-                                    val calls = blocks.subList(position,index)
-                                    key(position) { MioToolGroup(position,calls,live,preview) }
+                                    MioPartEntrance(position, "thought-$position") {
+                                        MioReasoning(block, live && message.isThinking && position == range.last, live)
+                                    }
                                 }
                             }
                         }
@@ -127,7 +125,8 @@ private fun MioToolGroup(start: Int, calls: List<MioBlock>, streaming: Boolean, 
         }
         MioReveal(open) {
             MioBranch {
-                calls.forEachIndexed { i, block -> key(start+i) {
+                MioProcessItems(calls.size, streaming, { start + it }, inlineShort = false) { i ->
+                    val block = calls[i]
                     MioPartEntrance(start+i, "call-${start+i}") {
                         val active = streaming && block.started > 0
                         var details by rememberSaveable { mutableStateOf(false) }
@@ -152,7 +151,7 @@ private fun MioToolGroup(start: Int, calls: List<MioBlock>, streaming: Boolean, 
                             }
                         }
                     }
-                } }
+                }
             }
         }
     }
@@ -174,6 +173,7 @@ private fun MioProcessRow(icon: ImageVector, label: String, expanded: Boolean,
     major: Boolean=false, busy: Boolean=false, failed: Boolean=false, elapsed: Long=0L, started: Long=0L,
     summary: String="", hideSummary: Boolean=false, onClick: () -> Unit) {
     val motion = LocalMioMotion.current
+    val pauseProcess = LocalMioPauseProcess.current
     val palette = MaterialTheme.colorScheme
     val ink = if (failed) palette.error else if (major) palette.onPrimaryContainer else palette.onSurfaceVariant
     val muted = ink.copy(alpha=.72f)
@@ -181,7 +181,7 @@ private fun MioProcessRow(icon: ImageVector, label: String, expanded: Boolean,
     val reduce = ExperiencePreferences.options.reduceMotion
     Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(9.dp))
         .background(if (major) palette.primaryContainer.copy(alpha=.67f) else Color.Transparent)
-        .clickable(onClickLabel=if(expanded) "收起$label" else "展开$label") { motion?.onToggle?.invoke(); onClick() }
+        .clickable(onClickLabel=if(expanded) "收起$label" else "展开$label") { pauseProcess?.invoke(); motion?.onToggle?.invoke(); onClick() }
         .heightIn(min=36.dp).padding(horizontal=4.dp),verticalAlignment=Alignment.CenterVertically,
         horizontalArrangement=Arrangement.spacedBy(5.dp)) {
         Box(Modifier.size(15.dp),contentAlignment=Alignment.Center) {

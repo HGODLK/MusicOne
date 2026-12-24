@@ -22,8 +22,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.offset
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import io.noties.markwon.Markwon
@@ -123,7 +125,8 @@ internal class AiMarkdownPreparer internal constructor(
                 while (cell != null) { count++; cell = cell.next }
                 count.coerceAtLeast(1)
             } else 0
-            result += AiMarkdownBlock(markwon.render(current), columns)
+            val rendered = markwon.render(current)
+            result += AiMarkdownBlock(if (columns > 0) rendered else rendered.trimEndNewlines(), columns)
         }
         aiMarkdownBlocks.put(key, result)
         return result
@@ -143,7 +146,7 @@ internal class AiMarkdownPreparer internal constructor(
         fun flushText() {
             if (buffer.firstChild == null) return
             val doc = Document().apply { appendChild(buffer) }
-            val rendered = markwon.render(doc)
+            val rendered = markwon.render(doc).trimEndNewlines()
             if (rendered.isNotBlank()) output += AiMarkdownBlock(rendered)
             buffer = Paragraph()
         }
@@ -171,6 +174,13 @@ internal class AiMarkdownPreparer internal constructor(
         }
         visit(root)
     }
+}
+
+/** 块间距由外层统一控制，去掉 Markwon 在每块末尾补的空行；只去换行，行内代码末尾的不换行空格要保留。 */
+private fun CharSequence.trimEndNewlines(): CharSequence {
+    var end = length
+    while (end > 0 && this[end - 1] == '\n') end--
+    return if (end == length) this else subSequence(0, end)
 }
 
 @Composable
@@ -217,7 +227,7 @@ internal fun AiMarkdown(
             } else if (block.columns > 0) BoxWithConstraints(Modifier.fillMaxWidth()) {
                 val tableWidth = maxOf(maxWidth, (block.columns * 128).dp)
                 Box(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
-                    AiMarkdownText(block.text, markwon, ink, link, size, Modifier.width(tableWidth))
+                    AiMarkdownText(block.text, markwon, ink, link, size, Modifier.width(tableWidth), codeBleed = false)
                 }
             } else AiMarkdownText(block.text, markwon, ink, link, size, Modifier.fillMaxWidth())
         }
@@ -296,13 +306,21 @@ private fun AiMarkdownCodeBlock(code: String, language: String) {
 }
 
 @Composable
-private fun AiMarkdownText(text: CharSequence, markwon: Markwon, ink: Int, link: Int, size: Float, modifier: Modifier) {
+private fun AiMarkdownText(text: CharSequence, markwon: Markwon, ink: Int, link: Int, size: Float, modifier: Modifier,
+    codeBleed: Boolean = true) {
     // 原生 TextView 只认系统密度，字号先按 Compose 当前（含界面大小缩放）的密度换成像素。
     val sizePx = with(androidx.compose.ui.platform.LocalDensity.current) { size.sp.toPx() }
-    AndroidView(modifier = modifier, factory = { context -> TextView(context).apply {
-        setPadding(0, 0, 0, 0)
+    // 行首、行尾的代码底色要比文字宽一点：控件两侧各外扩并补同样的内边距，文字位置不变。表格宽度由插件计算，不外扩。
+    val bleed = if (codeBleed) with(androidx.compose.ui.platform.LocalDensity.current) { AI_INLINE_CODE_PAD_X_DP.dp.roundToPx() + 1 } else 0
+    AndroidView(modifier = modifier.layout { measurable, constraints ->
+        val placeable = measurable.measure(constraints.offset(horizontal = bleed * 2))
+        layout(placeable.width - bleed * 2, placeable.height) { placeable.place(-bleed, 0) }
+    }, factory = { context -> TextView(context).apply {
+        setPadding(bleed, 0, bleed, 0)
+        // TextView 会按内边距裁剪，透明阴影只用来把裁剪范围放宽到底色边缘。
+        if (bleed > 0) setShadowLayer(bleed.toFloat(), 0f, 0f, android.graphics.Color.TRANSPARENT)
         includeFontPadding = false
-        setLineSpacing(0f, 1.12f)
+        setLineSpacing(0f, 1.3f)
         setTextIsSelectable(true)
         movementMethod = TableAwareMovementMethod.create()
     } }, update = { view ->

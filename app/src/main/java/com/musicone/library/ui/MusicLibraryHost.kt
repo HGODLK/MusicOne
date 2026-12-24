@@ -31,7 +31,7 @@ internal fun MusicLibraryHost(playback: MusicPlaybackRuntime, content: @Composab
     var relinkTarget by remember { mutableStateOf<MusicTrack?>(null) }
     var cropUri by remember { mutableStateOf<Uri?>(null) }
     var relink by remember { mutableStateOf<LibraryFolder?>(null) }
-    var exportAudio by remember { mutableStateOf(false) }
+    var exportOptions by remember { mutableStateOf(ArchiveOptions()) }
     val backdrop = rememberGraphicsLayer()
     var bounds by remember { mutableStateOf(Rect.Zero) }
     LaunchedEffect(ui) { ui.store.refresh() }
@@ -62,10 +62,10 @@ internal fun MusicLibraryHost(playback: MusicPlaybackRuntime, content: @Composab
         if (uri == null) coverTarget = null else cropUri = uri
     }
     val archive = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) ui.work("正在读取归档…") { ui.preview = ui.archive.preview(uri) }
+        if (uri != null) ui.work("正在读取归档…") { ui.deleteArchive = false; ui.reuseAudio = true; ui.preview = ui.archive.preview(uri) }
     }
     val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
-        if (uri != null) ui.work("正在导出归档…") { ui.archive.export(uri, exportAudio); ui.message = "归档已导出" }
+        if (uri != null) ui.work("正在导出归档…") { ui.archive.export(uri, exportOptions); ui.message = "归档已导出" }
     }
     val archiveDirectory = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) {
@@ -82,7 +82,7 @@ internal fun MusicLibraryHost(playback: MusicPlaybackRuntime, content: @Composab
         ui.chooseCover = { coverTarget = it; cover.launch(arrayOf("image/*")) }
         ui.chooseRelinkFile = { relinkTarget = it; relinkFile.launch(arrayOf("audio/*", "application/octet-stream")) }
         ui.chooseArchive = { archive.launch(arrayOf("application/zip", "application/octet-stream", "*/*")) }
-        ui.exportArchive = { exportAudio = it; export.launch("MusicOne-${System.currentTimeMillis()}.msco") }
+        ui.exportArchive = { exportOptions = it; export.launch("MusicOne-${System.currentTimeMillis()}.msco") }
         ui.chooseArchiveDirectory = { archiveDirectory.launch(null) }
         ui.removeFromQueue = playback::removeTracksFromQueue
     }
@@ -94,7 +94,7 @@ internal fun MusicLibraryHost(playback: MusicPlaybackRuntime, content: @Composab
         PlaybackSettingsMenuHost {
             Box(Modifier.fillMaxSize().onGloballyPositioned { bounds = it.boundsInRoot() }) {
                 Box(Modifier.fillMaxSize().playerQualityBackdropSnapshot(backdrop, ui.form != null || cropUri != null ||
-                    ui.preview != null || selectionBar.confirm != null)) { content() }
+                    ui.exportDialog || ui.preview != null || selectionBar.confirm != null)) { content() }
                 LibraryFormsOverlay(ui, backdrop, bounds)
                 // 歌单卡片批量操作的确认框，与上面的编辑弹窗共用同一张背景快照。
                 PlaylistBatchConfirmOverlay(selectionBar, backdrop, bounds)
@@ -121,5 +121,5 @@ internal fun MusicLibraryHost(playback: MusicPlaybackRuntime, content: @Composab
             }
         }
     }
-    DisposableEffect(ui) { onDispose { ui.preview?.folder?.deleteRecursively() } }
+
 }

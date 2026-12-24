@@ -42,10 +42,10 @@ class NeteaseSourceManifestTest {
 
     @Test fun lyricLeadOffsetsKeepTheAgreedShift() {
         val presentation = NeteaseSourceEntry().descriptor.presentation
-        // 整行在旧包 565ms 基础上再提前 180ms；逐字在 0ms 基础上延后 100ms。
-        assertEquals(745L, presentation.lineLeadMs)
-        assertEquals(-100L, presentation.wordLeadMs)
-        assertEquals(745L, NETEASE_LINE_LEAD_MS)
-        assertEquals(-100L, NETEASE_WORD_LEAD_MS)
+        // 相对上一包统一延后 600ms，保持整行与逐字之间的时间差。
+        assertEquals(745L - 600L, presentation.lineLeadMs)
+        assertEquals(-100L - 600L, presentation.wordLeadMs)
+        assertEquals(745L - 600L, NETEASE_LINE_LEAD_MS)
+        assertEquals(-100L - 600L, NETEASE_WORD_LEAD_MS)
     }
 }

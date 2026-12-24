@@ -53,7 +53,7 @@ internal class ListeningRecorder(context: Context, private val quality: () -> Au
         newId = { UUID.randomUUID().toString() },
         dispatch = { observer, event ->
             writer.execute {
-                try { (observer as Recording).handle(event) }
+                try { (observer as Recording).handle(event()) }
                 catch (failure: Exception) { Log.w("ListeningRecorder", "写入听歌记录失败：${failure.javaClass.simpleName}") }
             }
         },

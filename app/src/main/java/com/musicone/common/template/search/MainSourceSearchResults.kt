@@ -75,7 +75,9 @@ internal fun MainSourceSearchResults(
                 var displayed by remember { mutableStateOf(incoming) }
                 if (!motion.fullMoving) SideEffect { displayed = incoming }
                 key(state.revision) { SearchResultList(displayed, tab, scrolls.getValue(tab),
-                    player, bottomInset, onTrack, onCollection, { entities?.open(EntityTarget.Artist(it), sourceKey = "search:${it.id}") },
+                    player, bottomInset, onTrack, onCollection, { singer, avatar ->
+                        entities?.open(EntityTarget.Artist(singer), sourceKey = "search:${tab.name}:${singer.id}", sourceAvatar = avatar)
+                    },
                     onMore = { model.load(tab, more = true) }, onRetry = {
                         val page = state.pages[tab]
                         model.load(tab, more = page?.page != null && page.page > 0, retry = true)
@@ -108,7 +110,7 @@ internal fun MainSourceSearchResults(
 @Composable
 private fun SearchResultList(
     page: MainSourceSearchPage, tab: MainSourceSearchTab, scroll: LazyListState, player: MusicOneUiState, bottomInset: Dp,
-    onTrack: (MusicTrack) -> Unit, onCollection: (MusicPlaylist) -> Unit, onSinger: (MainSourceArtist) -> Unit,
+    onTrack: (MusicTrack) -> Unit, onCollection: (MusicPlaylist) -> Unit, onSinger: (MainSourceArtist, ArtistAvatarPresentation) -> Unit,
     onMore: () -> Unit, onRetry: () -> Unit,
 ) {
     val favorites = LocalMusicFavorites.current
@@ -132,7 +134,11 @@ private fun SearchResultList(
             searchFoldButton("songs", page.songs.size, 12, all, folds)
             if (tab == MainSourceSearchTab.ALL && page.singers.isNotEmpty()) item("heading-singers") { Box(Modifier.animateItem(placementSpec = musicMotion(320))) { SearchGroupTitle("歌手") } }
             searchResultItems("singers", page.singers, 5, all, folds, key = { "singer-${it.id}" }) { singer ->
-                Box(Modifier.animateItem(fadeInSpec = musicMotion(260), placementSpec = musicMotion(320), fadeOutSpec = musicMotion(220))) { SearchResultEntrance { SearchEntityRow(singer.name, "歌手", singer.artwork, singer.id, true) { onSinger(singer) } } }
+                Box(Modifier.animateItem(fadeInSpec = musicMotion(260), placementSpec = musicMotion(320), fadeOutSpec = musicMotion(220))) { SearchResultEntrance {
+                    val avatar = rememberArtistAvatar(singer.artwork, search = true)
+                    SearchEntityRow(singer.name, "歌手", singer.artwork, "${tab.name}:${singer.id}", true,
+                        avatar = avatar) { onSinger(singer, avatar) }
+                } }
             }
             searchFoldButton("singers", page.singers.size, 5, all, folds)
             if (tab == MainSourceSearchTab.ALL && page.albums.isNotEmpty()) item("heading-albums") { Box(Modifier.animateItem(placementSpec = musicMotion(320))) { SearchGroupTitle("专辑") } }
@@ -174,9 +180,9 @@ private fun SearchCollectionRow(playlist: MusicPlaylist, onClick: (MusicPlaylist
 @Composable
 internal fun SearchEntityRow(
     title: String, subtitle: String, artworkUrl: String?, id: String, round: Boolean,
-    playlist: MusicPlaylist? = null, onClick: () -> Unit,
+    playlist: MusicPlaylist? = null, avatar: ArtistAvatarPresentation? = null, onClick: () -> Unit,
 ) {
-    val artwork by rememberArtworkBitmap(artworkUrl)
+    val artwork = if (avatar == null) rememberArtworkBitmap(artworkUrl).value else null
     val transition = LocalPlaylistCardTransition.current
     val motion = LocalPlaylistMotion.current
     val shape = if (round) CircleShape else RoundedCornerShape(12.dp)
@@ -190,7 +196,9 @@ internal fun SearchEntityRow(
         else transition.open(id, artwork, {}, onClick)
     }.semantics { contentDescription = "打开$type：$title" }
         .padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-        CrossfadingArtworkBitmapOrPlaceholder(artwork, artwork == null,
+        if (avatar != null) {
+            ArtistAvatar(avatar, title.take(1), Modifier.size(64.dp).entityArtworkAnchor("search:$id", 32f), 24.sp)
+        } else CrossfadingArtworkBitmapOrPlaceholder(artwork, artwork == null,
             playlist?.artworkStart ?: 0xFF7BAA9B, playlist?.artworkEnd ?: 0xFF374A43,
             title.take(1), Modifier.size(64.dp).then(if (playlist != null)
                 Modifier.motionAnchor(motion, id, false, partial = true, corner = 12f, markSize = 24f, markX = 0f, markY = 0f)

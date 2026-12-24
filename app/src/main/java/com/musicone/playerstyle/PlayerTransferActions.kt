@@ -39,7 +39,6 @@ internal fun PlayerImportButton(modifier: Modifier) {
         menu?.open("导入播放器", origin, listOf(
             PlaybackSettingsMenuOption("从本地导入", false) { picker.launch(arrayOf("*/*")) },
             PlaybackSettingsMenuOption("从 GitHub 导入", false) { PlayerTransferSession.openGitHubForm() },
-            PlaybackSettingsMenuOption("测试", false) { PlayerTransferSession.openSamples() },
         ))
     }, modifier.widthIn(max = 480.dp).fillMaxWidth().heightIn(min = 56.dp).onGloballyPositioned {
         origin = it.boundsInRoot().topCenter

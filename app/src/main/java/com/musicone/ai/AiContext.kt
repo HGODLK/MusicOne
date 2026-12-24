@@ -10,7 +10,8 @@ internal object AiContext {
 
     fun messages(provider: AiProvider, history: List<JSONObject>, checkpoint: JSONObject,
         contextTokens: Int?, toolSchema: JSONArray, personality: String = "", personalityEnabled: Boolean = false, forceCompact: Boolean = false, outputReserve: Int = aiDefaultOutputTokens(provider)): JSONArray {
-        val prefix = message("system", aiSystemPrompt(provider, personality, personalityEnabled))
+        val design = if (mioDesignTask(history)) "\n" + MIO_DESIGN_RULES else ""
+        val prefix = message("system", aiSystemPrompt(provider, personality, personalityEnabled) + design)
         if (!forceCompact) return JSONArray().put(prefix).also { output -> history.forEach(output::put) }
         val capacity = contextTokens ?: aiDefaultContextTokens(provider)
         val budget = capacity - outputReserve - tokens(prefix.toString()) - tokens(toolSchema.toString()) - 64

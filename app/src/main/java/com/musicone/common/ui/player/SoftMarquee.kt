@@ -71,6 +71,24 @@ internal fun softMarqueeTurnWindow(source: SoftMarqueeTurnSnapshot?, content: In
     return motionLerp(from, window.toFloat(), progress.coerceIn(0f, 1f)).coerceAtLeast(1f)
 }
 
+internal fun marqueeVisibleWidth(source: SoftMarqueeTurnSnapshot, content: Int, window: Int, progress: Float): Float =
+    if (source.window >= source.content && window < content)
+        motionLerp(content.toFloat(), window.toFloat(), progress.coerceIn(0f, 1f))
+    else softMarqueeTurnWindow(source, content, window, progress)
+
+/** 用同一个转屏进度衔接窗口和滚动位置，靠近下一遍开头时沿最近方向归位。 */
+internal fun marqueeTurnOffset(source: SoftMarqueeTurnSnapshot, content: Int, window: Int,
+    drawnWidth: Float, progress: Float): Float {
+    if (source.content <= 0 || source.offset <= 0f || content <= 0) return 0f
+    val start = source.offset * content / source.content
+    val cycle = content + (drawnWidth / 3f).roundToInt()
+    val fromEnd = source.offset > (source.content + source.window / 3f) / 2f
+    val remaining = (source.content + (source.window / 3f).roundToInt() - source.offset) * content / source.content
+    val anchor = if (fromEnd) (cycle - remaining).coerceAtLeast(0f) else start
+    if (content > window) return anchor
+    return motionLerp(anchor, if (fromEnd) cycle.toFloat() else 0f, progress.coerceIn(0f, 1f))
+}
+
 /** 滚到哪里、文字和窗口各多宽；窗口宽度变化时不从头再来。 */
 @Stable
 internal class SoftMarqueeState(private val keeps: Boolean, handWindow: State<Int>? = null) : LayoutModifier {
@@ -116,6 +134,11 @@ internal class SoftMarqueeState(private val keeps: Boolean, handWindow: State<In
     fun reset() {
         offset = 0f
         pendingRestore = null
+    }
+
+    fun finishTurn(source: SoftMarqueeTurnSnapshot) {
+        if (content <= 0 || effectiveWindow <= 0) return
+        offset = if (overflows) marqueeTurnOffset(source, content, effectiveWindow, effectiveWindow.toFloat(), 1f) else 0f
     }
 
     /** 往前滚；到头换下一遍时返回 true。 */
@@ -188,7 +211,12 @@ internal fun Modifier.softMarquee(running: Boolean = true, text: String? = null,
             val listener = {
                 val width = state.effectiveWindow
                 if (state.content > 0 && width > 0) {
-                    val snapshot = SoftMarqueeTurnSnapshot(text, state.offset, state.content, width)
+                    // 连续转屏时从屏幕上这一帧接力，不能重新用第一次转屏的起点。
+                    val previous = turnSource?.takeIf { turn.isTurning && turn.orientationChanging }
+                    val progress = if (previous == null) 1f else turn.drawingProgress(turnKey)
+                    val shown = previous?.let { marqueeVisibleWidth(it, state.content, width, progress) } ?: width.toFloat()
+                    val offset = previous?.let { marqueeTurnOffset(it, state.content, width, shown, progress) } ?: state.offset
+                    val snapshot = SoftMarqueeTurnSnapshot(text, offset, state.content, shown.roundToInt())
                     turn.marqueeSnapshots[turnKey] = snapshot
                     turnSource = snapshot
                 }
@@ -199,6 +227,7 @@ internal fun Modifier.softMarquee(running: Boolean = true, text: String? = null,
         LaunchedEffect(turn, turnKey, text) {
             snapshotFlow { turn.isTurning && turn.orientationChanging }.collect { turning ->
                 if (!turning) {
+                    turnSource?.let(state::finishTurn)
                     turnSource = null
                     if (turn.marqueeSnapshots[turnKey]?.text == text) turn.marqueeSnapshots.remove(turnKey)
                 } else if (turnSource == null) {
@@ -237,7 +266,7 @@ internal fun Modifier.softMarquee(running: Boolean = true, text: String? = null,
     fun turningClipNow(): Boolean {
         val src = turnSource ?: return false
         return turn != null && turnKey != null && turn.isTurning && turn.orientationChanging &&
-            (src.window < src.content || src.offset > 0f)
+            (src.window < src.content || src.offset > 0f || state.overflows)
     }
     val layerPaint = remember { Paint() }
     // 柔化用绘制时的临时图层，不用常驻离屏缓存：转屏准备帧里封面的圆角裁剪会漏进新建的缓存，
@@ -247,13 +276,15 @@ internal fun Modifier.softMarquee(running: Boolean = true, text: String? = null,
         val turning = turningClipNow()
         val hand = handWindow?.value?.takeIf { it >= 0 }
         if (!state.layered && !turning) { drawContent(); return@drawWithContent }
+        val progress = if (turning) turn!!.drawingProgress(turnKey!!) else 1f
         val drawnWidth = when {
-            turning -> softMarqueeTurnWindow(turnSource, state.content, state.window, turn!!.drawingProgress(turnKey!!))
+            turning -> marqueeVisibleWidth(turnSource!!, state.content, state.effectiveWindow, progress)
             hand != null -> hand.toFloat()
             else -> size.width
-        }.coerceAtMost(size.width.coerceAtLeast(1f))
+        }.coerceIn(1f, if (turning) Float.MAX_VALUE else size.width.coerceAtLeast(1f))
         val drawnWindowInt = drawnWidth.roundToInt().coerceAtLeast(1)
-        val scrolled = state.offset
+        val scrolled = if (turning) marqueeTurnOffset(turnSource!!, state.content, state.effectiveWindow,
+            drawnWidth, progress) else state.offset
         val distance = (state.content + (drawnWidth / 3f)).roundToInt().coerceAtLeast(1)
         val start = if (rtl) drawnWidth - state.content + scrolled else -scrolled
         val next = if (rtl) start - distance else start + distance

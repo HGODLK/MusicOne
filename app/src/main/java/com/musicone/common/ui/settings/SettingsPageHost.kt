@@ -76,7 +76,10 @@ internal fun SettingsPageHost(navigation: SettingsNavigation, state: PlatformSet
                             navigation::openCustomFonts, navigation::openAudioEffects, navigation::openPlayerManager, managerStyles,
                             navigation::openListeningStats)
                         SettingsDestination.PLAYER_MANAGER -> com.musicone.playerstyle.PlayerManagerScreen(
-                            state.selectedSource.id, managerStyles, navigation::backPage, navigation::openPlayerSettings, bottomInset)
+                            state.selectedSource.id, managerStyles, navigation::backPage, navigation::openPlayerSettings,
+                            navigation::openPlayerMarket, bottomInset)
+                        SettingsDestination.PLAYER_MARKET -> com.musicone.playerstyle.market.ThemeMarketScreen(
+                            managerStyles, navigation::backPage, bottomInset)
                         SettingsDestination.PLAYER_SETTINGS -> page.player?.let { style ->
                             com.musicone.playerstyle.PlayerStyleSettings(style, bottomInset) {
                                 if (navigation.settingsPlayer === style) navigation.backPage()

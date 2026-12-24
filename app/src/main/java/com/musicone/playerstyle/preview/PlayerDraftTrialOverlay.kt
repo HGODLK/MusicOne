@@ -52,6 +52,27 @@ internal fun PlayerDraftTrialOverlay(
 ) {
     if (draftId == null) return
     val context = LocalContext.current.applicationContext
+    PlayerTrialOverlay(draftId, playbackState, onDismiss) {
+        val workspace = PlayerWorkspace.get(context)
+        val draft = workspace.load(draftId) ?: throw IllegalArgumentException("找不到这份草稿")
+        val check = checkDraft(workspace.pack(draft))
+        val ready = check.pack ?: throw IllegalArgumentException("草稿还有 ${check.errors.size} 处错误，修复通过后再试玩")
+        draft.title.ifBlank { draft.id } to ready
+    }
+}
+
+/**
+ * 试用任意已校验的播放器包，草稿与主题市场共用。[load] 在 IO 线程执行，返回标题和可直接渲染的包；
+ * [key] 变化时重新加载。
+ */
+@Composable
+internal fun PlayerTrialOverlay(
+    key: Any,
+    playbackState: MusicOneUiState?,
+    onDismiss: () -> Unit,
+    load: suspend () -> Pair<String, MscsPackage>,
+) {
+    val context = LocalContext.current.applicationContext
     val configuration = LocalConfiguration.current
     val dark = MaterialTheme.colorScheme.background.luminance() < .5f
     val currentForm = remember(configuration) {
@@ -59,18 +80,15 @@ internal fun PlayerDraftTrialOverlay(
         if (isPhonePlayerConfiguration(configuration)) if (landscape) "phoneLandscape" else "phonePortrait"
         else if (landscape) "tabletLandscape" else "tabletPortrait"
     }
-    var loaded by remember(draftId, currentForm) { mutableStateOf<DraftTrialLoaded?>(null) }
-    var error by remember(draftId, currentForm) { mutableStateOf<String?>(null) }
+    var loaded by remember(key, currentForm) { mutableStateOf<DraftTrialLoaded?>(null) }
+    var error by remember(key, currentForm) { mutableStateOf<String?>(null) }
 
-    LaunchedEffect(draftId, currentForm) {
+    LaunchedEffect(key, currentForm) {
         loaded = null
         error = null
         try {
             val result = withContext(Dispatchers.IO) {
-                val workspace = PlayerWorkspace.get(context)
-                val draft = workspace.load(draftId) ?: throw IllegalArgumentException("找不到这份草稿")
-                val check = checkDraft(workspace.pack(draft))
-                val ready = check.pack ?: throw IllegalArgumentException("草稿还有 ${check.errors.size} 处错误，修复通过后再试玩")
+                val (title, ready) = load()
                 val forms = draftForms(ready.manifest)
                 val matched = when {
                     currentForm in forms -> currentForm
@@ -90,7 +108,7 @@ internal fun PlayerDraftTrialOverlay(
                     createMscsRuntime(context, pack, PREVIEW_STYLE_KEY,
                         MscsPageState(parseMscsStateDefinitions(pack.manifest), null, { null }, {}))
                 }
-                DraftTrialLoaded(draft.title.ifBlank { draft.id }, preset, matched, formNote, song, lyrics)
+                DraftTrialLoaded(title, preset, matched, formNote, song, lyrics)
             }
             loaded = result
         } catch (failure: Exception) {
@@ -98,7 +116,7 @@ internal fun PlayerDraftTrialOverlay(
         }
     }
 
-    val exit = remember(draftId) { PreviewRecording() }
+    val exit = remember(key) { PreviewRecording() }
     val back: () -> Unit = { exit.actions?.close() ?: onDismiss() }
     Dialog(
         onDismissRequest = back,

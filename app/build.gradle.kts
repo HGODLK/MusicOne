@@ -129,6 +129,8 @@ android {
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
+        // 听歌统计、回顾与生日故事使用 java.time；保留 minSdk 23，由核心库脱糖在 Android 6/7 上补齐。
+        isCoreLibraryDesugaringEnabled = true
     }
 
     buildFeatures { compose = true; buildConfig = true }
@@ -151,7 +153,7 @@ android {
         getByName("release") {
             isMinifyEnabled = true
             isShrinkResources = true
-            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             if (hasReleaseSigning) {
                 signingConfig = signingConfigs.getByName("release")
             }
@@ -233,6 +235,7 @@ listOf("debug", "sourceDebug", "debugRelease", "release").forEach { variant ->
 }
 
 dependencies {
+    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
     implementation(project(":third-party:torph"))
     // 与独立音源编译契约一致，避免传递依赖选择旧协程 ABI。
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")

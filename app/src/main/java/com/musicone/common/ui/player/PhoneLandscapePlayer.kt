@@ -60,8 +60,9 @@ internal fun PhoneLandscapePlayer(state: MusicOneUiState, track: MusicTrack, vis
     // 横屏复用逐行边缘渐隐逻辑，但没有顶部页眉扩展和额外的窗口位移。
     val lyricBoundary = remember { LyricBoundaryWindow(topBuffer = 0f, offset = { 0f }, partialTop = true) }
     DisposableEffect(presentation) { onDispose { presentation?.additionalMotion("landscapeLyrics", false) } }
-    LaunchedEffect(showLyrics, preparingTurn, fadingTurn) {
-        if (preparingTurn) return@LaunchedEffect
+    // 隐藏时共享进度会归零，即使歌词开关未变，重新显示也必须接续入场。
+    LaunchedEffect(showLyrics, visible, retainedLyrics, preparingTurn, fadingTurn) {
+        if (!visible || preparingTurn) return@LaunchedEffect
         val velocity = panel.velocity
         val target = if (showLyrics) 1f else 0f
         if (retainedLyrics == null && panel.value != target)

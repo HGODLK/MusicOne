@@ -452,6 +452,10 @@ internal fun MscsElementCanvas(stage: MscsTurnStage, rotation: Int, input: MscsC
                         index in deferred && kind != MscsHandKind.ARTWORK -> targetSize.height.roundToInt()
                         else -> placeable.height
                     }
+                    if (!nested && node.departure == null) env?.live?.boxes?.get(node.element.spec.id)?.let { slot ->
+                        slot.value = Rect(lefts[index] / density, tops[index] / density,
+                            (lefts[index] + placeable.width) / density, (tops[index] + placeable.height) / density)
+                    }
                     if (node.departure == null) stage.record(node.key, MscsPlacement(lefts[index], tops[index],
                         recordWidth, recordHeight, frameWidth.toFloat(), frameHeight.toFloat(), rotation))
                     lineWindows[node.key]?.intValue = lineWindow ?: -1
@@ -503,6 +507,10 @@ internal fun MscsElementCanvas(stage: MscsTurnStage, rotation: Int, input: MscsC
                 } else {
                     lineWindows[node.key]?.intValue = -1
                     val fading = stage.fading(node.key)
+                    if (!nested && node.departure == null) env?.live?.boxes?.get(node.element.spec.id)?.let { slot ->
+                        slot.value = Rect(lefts[index] / density, tops[index] / density,
+                            (lefts[index] + placeable.width) / density, (tops[index] + placeable.height) / density)
+                    }
                     if (node.departure == null) stage.record(node.key, MscsPlacement(lefts[index], tops[index],
                         placeable.width, placeable.height, frameWidth.toFloat(), frameHeight.toFloat(), rotation))
                     if (node.departure == null && !fading && scale == 1f && window == null) placeable.place(x, y)

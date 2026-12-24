@@ -3,9 +3,9 @@ package com.musicone.source.netease
 import androidx.compose.runtime.Composable
 import com.musicone.source.sdk.*
 
-/** 整行歌词在当前基础上再提前 180ms（565 -> 745），逐字歌词延后 100ms（0 -> -100）。 */
-internal const val NETEASE_LINE_LEAD_MS = 745L
-internal const val NETEASE_WORD_LEAD_MS = -100L
+/** 整行提前 145ms，逐字延后 700ms，两者相对原始进度独立计算。 */
+internal const val NETEASE_LINE_LEAD_MS = 145L
+internal const val NETEASE_WORD_LEAD_MS = -700L
 internal val NETEASE_RADIO_PALETTE_LIGHT = listOf(0xFFB3282BL, 0xFFFFF5F4L, 0xFFFFB5B2L, 0xFFFFF8F7L, 0xFF5E1215L)
 internal val NETEASE_RADIO_PALETTE_DARK = listOf(0xFFC9363AL, 0xFFFFF6F4L, 0xFFFFC0BCL, 0xFFFFEDEBL, 0xFF6D2124L)
 

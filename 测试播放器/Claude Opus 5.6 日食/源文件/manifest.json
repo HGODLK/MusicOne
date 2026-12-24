@@ -1,0 +1,42 @@
+{
+  "format": "musicone-player",
+  "schemaVersion": 2,
+  "capability": "croissant",
+  "id": "eclipse.claude-opus-5.6",
+  "name": "Claude Opus 5.6 日食",
+  "author": "Claude Opus 5.6",
+  "version": "1",
+  "description": "上滑看日出歌词，长按封面进入全食。",
+  "idleAfter": 6000,
+  "states": [
+    {
+      "key": "total",
+      "default": false
+    }
+  ],
+  "settings": [
+    {
+      "key": "translation",
+      "label": "显示歌词翻译",
+      "type": "switch",
+      "default": true
+    },
+    {
+      "key": "peek",
+      "label": "主页显示当前歌词",
+      "type": "switch",
+      "default": true
+    },
+    {
+      "key": "lyricSize",
+      "label": "歌词字号",
+      "type": "slider",
+      "min": 22,
+      "max": 38,
+      "default": 27
+    }
+  ],
+  "layouts": {
+    "phonePortrait": "layouts/phone_portrait.json"
+  }
+}

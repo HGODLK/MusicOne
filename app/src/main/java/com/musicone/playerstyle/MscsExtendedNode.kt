@@ -88,7 +88,9 @@ internal fun MscsExtendedNode(node: MscsStageNode, stage: MscsTurnStage, ink: Co
     val favoriteState = remember(context) { derivedStateOf { context.favorite } }
     val favorite = spec.type == "favorite" && favoriteState.value
     val only = mscsOnlyColor(spec.type, spec.style, extras, ink, favorite)
-    val rawStyle = rememberMscsElementStyle(spec, extras, env, timing, ink, only != null)
+    val taps = remember { mutableIntStateOf(0) }
+    val motion = rememberMscsMotion(extras, env, taps)
+    val rawStyle = rememberMscsElementStyle(spec, extras, env, timing, ink, only != null, motion)
     val artwork = spec.type == "artwork"
     // 单色文字与图片染色由图层滤镜按进度连续染色，代替逐档重组。
     val fadeColor = if (hand != null && hand.fadeColor) remember(hand) { derivedStateOf { hand.fadeColorAt() } } else null
@@ -141,8 +143,6 @@ internal fun MscsExtendedNode(node: MscsStageNode, stage: MscsTurnStage, ink: Co
         val gap = value(true, signed = true) { cover(it).gapDp }
         remember(scale, opacity, gap) { MscsCoverLook(scale, opacity, gap) }
     }
-    val taps = remember { mutableIntStateOf(0) }
-    val motion = rememberMscsMotion(extras, env, taps)
     // 飞向播放条的途中，自己加的旋转、缩放和阴影按开合进度一起归零。
     val presence: () -> Float = remember(flies, context) {
         if (flies) ({ context.transition.progress.coerceIn(0f, 1f) }) else ({ 1f }) }
@@ -254,7 +254,7 @@ private fun sign(value: Float) = if (value < 0f) -1f else 1f
 
 @Composable
 private fun rememberMscsElementStyle(spec: MscsElementSpec, extras: MscsElementExtras, env: MscsEnvironment,
-    timing: MscsTiming?, ink: Color, tinted: Boolean): HostElementStyle {
+    timing: MscsTiming?, ink: Color, tinted: Boolean, motion: MscsMotionValues): HostElementStyle {
     val base = spec.style
     val font = env.assets.font(extras.font)
     // 列表自己的停靠位置固定，作者写的位置由外面的窗口实现，切换状态时列表不用重新对齐。
@@ -264,8 +264,9 @@ private fun rememberMscsElementStyle(spec: MscsElementSpec, extras: MscsElementE
     val density = LocalDensity.current
     val shadow = extras.shadow?.takeIf { spec.type in MSCS_TEXT_TYPES }?.let {
         with(density) { Shadow(it.color, Offset(it.dxDp.dp.toPx(), it.dyDp.dp.toPx()), it.radiusDp.dp.toPx()) } }
-    val icons = remember(extras.icons, extras.thumb, extras.thumbDp, extras.tint, env) {
-        if (extras.icons == null && extras.thumb == null) null else MscsElementIcons(extras, env) }
+    val thumbAlpha = if (extras.thumb != null) rememberMscsValue(extras.thumbOpacity, extras, timing) else null
+    val icons = remember(extras.icons, extras.thumb, extras.thumbDp, extras.tint, env, motion, thumbAlpha) {
+        if (extras.icons == null && extras.thumb == null) null else MscsElementIcons(extras, env, motion, thumbAlpha) }
     // 方圆之间的变化也要连续，所以写了 states 的元素用同一个可插值的外形。
     // 封面即使没写 states，转屏换布局时圆角也可能不同。
     val artwork = spec.type == "artwork"
@@ -299,10 +300,12 @@ private fun rememberMscsElementStyle(spec: MscsElementSpec, extras: MscsElementE
         val thicknessTarget = base.thickness ?: if (extras.verticalProgress != null) 3f else 5f
         val thickness = rememberMscsValue(thicknessTarget, extras, timing)
         val thumbSize = rememberMscsValue(extras.thumbDp, extras, timing)
+        val played = rememberMscsProgressColor(base.color ?: ink.copy(alpha = .72f), stateful, timing)
+        val rail = rememberMscsProgressColor(base.trackColor ?: ink.copy(alpha = .23f), stateful, timing)
         return base.copy(
             thickness = if (stateful) thicknessTarget else base.thickness,
-            liveColor = rememberMscsProgressColor(base.color ?: ink.copy(alpha = .72f), stateful, timing),
-            liveTrackColor = rememberMscsProgressColor(base.trackColor ?: ink.copy(alpha = .23f), stateful, timing),
+            liveColor = mscsPartColor(played, extras.playedOpacity, MscsProperty.PLAYED_ALPHA, motion, extras, timing),
+            liveTrackColor = mscsPartColor(rail, extras.trackOpacity, MscsProperty.RAIL_ALPHA, motion, extras, timing),
             liveThickness = thickness.takeIf { stateful },
             liveThumbSize = thumbSize.takeIf { stateful },
             fontFamily = font, shape = shape, icons = icons)
@@ -333,9 +336,9 @@ private fun MscsElementContent(type: String, spec: MscsElementSpec, extras: Mscs
     when {
         type == "video" -> MscsVideo(extras.asset, extras.fit, env, filled)
         type == "image" -> MscsImage(extras.asset, extras.fit, extras.tint, env, filled)
-        type == "shape" && extras.drawing.isNotEmpty() -> MscsDrawing(extras.drawing, env, filled)
+        type == "shape" && extras.drawing.isNotEmpty() -> MscsDrawing(extras.drawing, env, filled, spec.id)
         type == "shape" -> MscsShape(extras, filled)
-        type == "text" -> MscsText(extras, env, filled)
+        type == "text" -> MscsText(extras, env, filled, spec.id)
         type == "group" -> CompositionLocalProvider(LocalPhonePlayerTurn provides null) {
             MscsGroup(extras.children, ink, env, components, stage.epochNow, filled, clipContent = extras.clip) }
         type == "viewport" && extras.viewport != null -> MscsViewport(extras.viewport, env, filled)
@@ -370,4 +373,15 @@ private fun mscsHandCorner(hand: MscsPreview): MscsCornerShape {
     val on = requireNotNull(hand.on ?: hand.off).style
     return MscsCornerShape(motionLerp(off.corner ?: 16f, on.corner ?: 16f, hand.progress),
         motionLerp(if (off.circle) 1f else 0f, if (on.circle) 1f else 0f, hand.progress))
+}
+
+@Composable
+private fun mscsPartColor(color: State<Color>, opacity: Float, property: MscsProperty,
+    motion: MscsMotionValues, extras: MscsElementExtras, timing: MscsTiming?): State<Color> {
+    if (opacity == 1f && !extras.stateful && motion.empty) return color
+    val alpha = rememberMscsValue(opacity, extras, timing)
+    return remember(color, motion, alpha, property) { derivedStateOf {
+        val base = color.value
+        base.copy(alpha = (base.alpha * alpha.value * motion.of(property)).coerceIn(0f, 1f))
+    } }
 }

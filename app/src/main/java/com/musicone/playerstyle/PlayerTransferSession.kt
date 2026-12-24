@@ -1,6 +1,7 @@
 package com.musicone.playerstyle
 
 import com.musicone.playerstyle.draft.PlayerPresetSignal
+import com.musicone.playerstyle.market.ThemeMarketStore
 
 import android.content.Context
 import android.net.Uri
@@ -59,9 +60,6 @@ internal object PlayerTransferSession {
         private set
     var githubForm by mutableStateOf<PlayerGitHubForm?>(null)
         private set
-    /** 测试播放器列表；只用到其中的线路、前缀与错误。 */
-    var samples by mutableStateOf<PlayerGitHubForm?>(null)
-        private set
     var releasePicker by mutableStateOf<PlayerReleasePicker?>(null)
         private set
     var duplicate by mutableStateOf<PlayerDuplicate?>(null)
@@ -70,7 +68,7 @@ internal object PlayerTransferSession {
         private set
 
     val busy get() = activeTask != null || githubForm?.busy == true
-    val hasOverlay get() = githubForm != null || samples != null || releasePicker != null || duplicate != null || imported != null
+    val hasOverlay get() = githubForm != null || releasePicker != null || duplicate != null || imported != null
 
     fun postNotice(text: String, isError: Boolean = false) { notice = CustomFontNotice(text, isError) }
 
@@ -79,7 +77,6 @@ internal object PlayerTransferSession {
     fun dismissOverlay() {
         if (busy) return
         githubForm = null
-        samples = null
         releasePicker = null
         duplicate = null
         imported = null
@@ -102,28 +99,6 @@ internal object PlayerTransferSession {
 
     fun updateGitHubForm(transform: (PlayerGitHubForm) -> PlayerGitHubForm) {
         githubForm = githubForm?.let(transform)?.also { lastUrl = it.url }
-    }
-
-    fun openSamples() {
-        if (busy) return
-        val config = CustomFontStore.config
-        samples = PlayerGitHubForm("", config.downloadChannel, config.ghProxyPrefix)
-    }
-
-    fun updateSamples(transform: (PlayerGitHubForm) -> PlayerGitHubForm) { samples = samples?.let(transform) }
-
-    /** 下载失败时回到列表并带上原因，方便换线路重试。 */
-    fun downloadSample(context: Context, sample: PlayerSample) {
-        val form = samples ?: return
-        if (busy) return
-        if (form.channel == CustomFontDownloadChannel.GHPROXY) validateGhProxyPrefix(form.ghProxyPrefix)?.let {
-            samples = form.copy(error = it)
-            return
-        }
-        val ready = form.copy(ghProxyPrefix = normalizeGhProxyPrefix(form.ghProxyPrefix), error = null)
-        CustomFontStore.updateDownloadOptions(ready.channel, ready.ghProxyPrefix)
-        samples = null
-        download(context, sample.url, ready, sample.name) { samples = ready.copy(error = "${sample.name}：$it") }
     }
 
     fun submitGitHubForm(context: Context) {
@@ -172,19 +147,18 @@ internal object PlayerTransferSession {
     }
 
     /** 下载失败时带着原链接和错误重新打开表单，方便直接换线路重试。 */
-    private fun download(context: Context, url: String, form: PlayerGitHubForm, name: String = "播放器",
-        onFailure: (String) -> Unit = { githubForm = form.copy(error = it) }) {
+    private fun download(context: Context, url: String, form: PlayerGitHubForm) {
         val app = context.applicationContext
         githubForm = null
         releasePicker = null
-        run("正在下载$name…", onFailure = onFailure) { id ->
+        run("正在下载播放器…", onFailure = { githubForm = form.copy(error = it) }) { id ->
             var reportedAt = 0L
             val finalUrl = resolveCustomFontDownloadUrl(url, form.channel, form.ghProxyPrefix)
             val pack = MscsStore(app).download(finalUrl) { done, total ->
                 val now = System.nanoTime()
                 if (now - reportedAt >= 80_000_000L || done == total) {
                     reportedAt = now
-                    scope.launch { if (runId == id) activeTask = CustomFontActiveTask("正在下载$name", done, total) }
+                    scope.launch { if (runId == id) activeTask = CustomFontActiveTask("正在下载播放器", done, total) }
                 }
             }
             store(app, pack)
@@ -215,7 +189,9 @@ internal object PlayerTransferSession {
     private suspend fun save(app: Context, pack: MscsPackage, asCopy: Boolean): ImportedPlayer {
         cancellable = false
         activeTask = CustomFontActiveTask("正在保存播放器…")
-        val id = withContext(NonCancellable + Dispatchers.IO) { MscsStore(app).save(pack, asCopy) }
+        val id = withContext(NonCancellable + Dispatchers.IO) {
+            MscsStore(app).save(pack, asCopy).also { saved -> if (!asCopy) ThemeMarketStore(app).forget(saved) }
+        }
         return ImportedPlayer("custom:$id", pack.displayName() + if (asCopy) " 副本" else "", pack.manifest.declaredForms())
     }
 

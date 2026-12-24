@@ -39,7 +39,10 @@ internal class MusicLibraryUiController(val context: Context, private val scope:
     var chooseCover: (MusicTrack) -> Unit = {}
     var chooseRelinkFile: (MusicTrack) -> Unit = {}
     var chooseArchive: () -> Unit = {}
-    var exportArchive: (Boolean) -> Unit = {}
+    var exportDialog by mutableStateOf(false)
+    var reuseAudio by mutableStateOf(true)
+    var deleteArchive by mutableStateOf(false)
+    var exportArchive: (ArchiveOptions) -> Unit = {}
     var chooseArchiveDirectory: () -> Unit = {}
     var removeFromQueue: (List<MusicTrack>) -> Unit = {}
 
@@ -53,6 +56,7 @@ internal class MusicLibraryUiController(val context: Context, private val scope:
                 android.util.Log.e("MusicLibrary", "操作失败: $label", error)
                 val msg = error.message.orEmpty()
                 message = when {
+                    error is ArchivePartialImport -> "音乐库已合并，部分附加内容导入失败，原归档已保留"
                     msg.contains("目录访问已失效") -> "目录访问已失效，请重新关联"
                     msg.contains("未找到有效歌词时间轴") -> "未找到有效歌词时间轴"
                     msg.contains("请输入有效秒数") -> "请输入有效秒数"
@@ -168,7 +172,18 @@ internal class MusicLibraryUiController(val context: Context, private val scope:
     fun refresh(folder: LibraryFolder) = work("正在刷新目录…") { imported(importer.refresh(folder) { progress = it }) }
     fun mergeArchive(directory: Uri? = null) {
         val pending = preview ?: return
-        work("正在合并归档…") { try { archive.merge(pending, directory); message = "音乐库已合并" } finally { preview = null } }
+        val remove = deleteArchive
+        work("正在合并归档…") {
+            try {
+                archive.merge(pending, directory, reuseAudio)
+                message = if (!remove) "音乐库已合并" else withContext(Dispatchers.IO) {
+                    val deleted = runCatching {
+                        android.provider.DocumentsContract.deleteDocument(context.contentResolver, pending.uri)
+                    }.getOrDefault(false)
+                    if (deleted) "音乐库已合并，原归档已删除" else "音乐库已合并，原归档未能删除，可手动清理"
+                }
+            } finally { preview = null }
+        }
     }
 }
 

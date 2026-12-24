@@ -65,12 +65,17 @@ internal fun mscsPairedKeys(previous: List<MscsStageNode>, next: List<MscsRender
         keys[index] = found.key
     }
     next.forEachIndexed { index, item ->
-        claim(index) { it.element.spec.id == item.spec.id && it.element.spec.type == item.spec.type }
+        val nextSpec = item.spec
+        claim(index) {
+            val old = it.element.spec
+            old.type == nextSpec.type && if (nextSpec.sharedId != null) old.sharedId == nextSpec.sharedId
+                else old.sharedId == null && old.id == nextSpec.id
+        }
     }
     if (byType) next.forEachIndexed { index, item ->
         // 正在离场的元素只允许自己回来，不给别的元素接续；装饰元素同类型不代表是同一个东西。
-        if (item.spec.type !in MSCS_EXTENDED_TYPES || item.spec.type == "queueList")
-            claim(index) { it.departure == null && it.element.spec.type == item.spec.type }
+        if (item.spec.sharedId == null && (item.spec.type !in MSCS_EXTENDED_TYPES || item.spec.type == "queueList"))
+            claim(index) { it.departure == null && it.element.spec.sharedId == null && it.element.spec.type == item.spec.type }
     }
     val taken = (previous.map { it.key } + keys.filterNotNull()).toHashSet()
     mscsElementKeys(next).forEachIndexed { index, base ->

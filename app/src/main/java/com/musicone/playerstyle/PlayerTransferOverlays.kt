@@ -19,16 +19,14 @@ import com.musicone.formatFontFileSize
 import com.musicone.readClipboardText
 
 private data class PlayerTransferPrompt(val github: PlayerGitHubForm?, val release: PlayerReleasePicker?,
-    val duplicate: PlayerDuplicate?, val imported: ImportedPlayer?, val samples: PlayerGitHubForm?)
+    val duplicate: PlayerDuplicate?, val imported: ImportedPlayer?)
 
-/** 导入过程中的弹层：链接与线路、测试播放器、附件选择、重复处理、导入后启用。[installed] 为已导入的播放器键。 */
+/** 导入过程中的弹层：链接与线路、附件选择、重复处理、导入后启用。 */
 @Composable
-internal fun PlayerTransferOverlays(backdrop: GraphicsLayer, hostBounds: Rect, phone: Boolean,
-    installed: Set<String>) {
+internal fun PlayerTransferOverlays(backdrop: GraphicsLayer, hostBounds: Rect, phone: Boolean) {
     val session = PlayerTransferSession
     val visible = session.hasOverlay
-    val current = PlayerTransferPrompt(session.githubForm, session.releasePicker, session.duplicate, session.imported,
-        session.samples)
+    val current = PlayerTransferPrompt(session.githubForm, session.releasePicker, session.duplicate, session.imported)
     // 退场动画期间保留最后一份内容，避免弹层先变空再消失。
     var retained by remember { mutableStateOf(current) }
     SideEffect { if (visible) retained = current }
@@ -39,7 +37,6 @@ internal fun PlayerTransferOverlays(backdrop: GraphicsLayer, hostBounds: Rect, p
             shown.duplicate != null -> DuplicateBody(shown.duplicate)
             shown.imported != null -> ImportedBody(shown.imported, phone)
             shown.release != null -> ReleaseBody(shown.release)
-            shown.samples != null -> SamplesBody(shown.samples, installed)
             shown.github != null -> GitHubBody(shown.github)
         }
     }
@@ -66,26 +63,6 @@ private fun GitHubBody(form: PlayerGitHubForm) {
     LibraryActionRow(if (form.busy) "取消当前任务" else "取消") {
         if (form.busy) session.cancelActive() else session.dismissOverlay()
     }
-}
-
-@Composable
-private fun SamplesBody(form: PlayerGitHubForm, installed: Set<String>) {
-    val context = LocalContext.current
-    val session = PlayerTransferSession
-    Text("测试", style = MaterialTheme.typography.titleLarge)
-    Hint("各家模型做的播放器，点一个下载并导入。")
-    form.error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
-    Column {
-        PLAYER_SAMPLES.forEach { sample ->
-            LibraryActionRow(sample.name, if ("custom:${sample.id}" in installed) "已导入" else null) {
-                session.downloadSample(context, sample)
-            }
-        }
-    }
-    GitHubDownloadChannelFields(form.channel, form.ghProxyPrefix, enabled = true,
-        onChannelChange = { next -> session.updateSamples { it.copy(channel = next, error = null) } },
-        onPrefixChange = { next -> session.updateSamples { it.copy(ghProxyPrefix = next, error = null) } })
-    LibraryActionRow("取消", onClick = session::dismissOverlay)
 }
 
 @Composable

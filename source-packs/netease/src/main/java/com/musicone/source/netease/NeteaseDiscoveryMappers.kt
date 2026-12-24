@@ -35,7 +35,7 @@ internal fun JSONObject.parseSearchArtists(): List<NeteaseArtistHit> =
     optJSONObject("result")?.optJSONArray("artists")?.objects().orEmpty().mapNotNull { value ->
         val id = value.optLong("id").takeIf { it > 0 }?.toString() ?: return@mapNotNull null
         NeteaseArtistHit(id, value.optString("name").ifBlank { "未知歌手" },
-            value.optString("picUrl").takeIf(String::isNotBlank)?.asNeteaseHttpsUrl(),
+            value.artistImage("img1v1Url", "picUrl"),
             value.optJSONArray("alias")?.let { array -> (0 until array.length()).mapNotNull { array.optString(it).takeIf(String::isNotBlank) }.joinToString(" / ") }.orEmpty())
     }
 
@@ -64,14 +64,34 @@ internal fun JSONObject.parseRecentSongList(hasVipAccess: Boolean = false): List
     }
 
 internal data class NeteaseArtistProfile(val id: String, val name: String, val picUrl: String?, val description: String,
-    val trackCount: Int, val albumCount: Int)
+    val trackCount: Int, val albumCount: Int, val backgroundUrl: String?)
+
+// 网易云的方形头像与歌手页大图是两个独立资源，缺图时才互相补位。
+internal fun JSONObject.artistImage(vararg keys: String): String? = keys.firstNotNullOfOrNull { key ->
+    val raw = (opt(key) as? String)?.trim().orEmpty()
+    val url = if (raw.startsWith("//")) "https:$raw" else raw.asNeteaseHttpsUrl()
+    url.takeIf { it.startsWith("https://", true) && runCatching { java.net.URI(it).host }.getOrNull() != null }
+}
+
+internal fun NeteaseArtistProfile.toEntity(reference: SourceEntityRef): SourceEntity {
+    val avatar = picUrl ?: runCatching { JSONObject(reference.payload.encoded).artistImage("artworkUrl") }.getOrNull()
+    return SourceEntity(reference, description, SourceArtwork(avatar), mapOf(
+        "trackCount" to trackCount.toString(),
+        "collectionCount" to albumCount.toString(),
+        "albumCount" to albumCount.toString(),
+        "sortOptions" to "popular,latest",
+        "artworkUrl" to avatar.orEmpty(),
+        "backgrounds" to JSONArray(listOfNotNull(backgroundUrl ?: avatar)).toString(),
+    ))
+}
 
 internal fun JSONObject.parseArtistProfile(): NeteaseArtistProfile {
     val artist = optJSONObject("artist") ?: throw NeteaseApiException("网易云没有返回歌手信息")
     return NeteaseArtistProfile(artist.optLong("id").toString(), artist.optString("name").ifBlank { "未知歌手" },
-        artist.optString("picUrl").takeIf(String::isNotBlank)?.asNeteaseHttpsUrl(),
+        artist.artistImage("img1v1Url", "picUrl"),
         artist.optString("briefDesc").takeUnless { it.equals("null", true) }.orEmpty(),
-        artist.optInt("musicSize").coerceAtLeast(0), artist.optInt("albumSize").coerceAtLeast(0))
+        artist.optInt("musicSize").coerceAtLeast(0), artist.optInt("albumSize").coerceAtLeast(0),
+        artist.artistImage("picUrl", "img1v1Url"))
 }
 
 

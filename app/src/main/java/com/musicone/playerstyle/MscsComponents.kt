@@ -19,6 +19,11 @@ internal fun expandMscsLayout(manifest: JSONObject, raw: JSONObject, form: Strin
     fun expand(value: Any, params: Map<String, Any>, trail: List<String>, level: Int): Any {
         require(level <= 48 && ++budget <= 65536) { "组件展开过深或过大：$trail" }
         if (value is String) {
+            if (value.startsWith("@slot.")) {
+                val slot = params[value] ?: throw IllegalArgumentException("组件插槽未填充：$value")
+                require(slot is JSONObject || slot is JSONArray) { "插槽需要元素或元素数组" }
+                return if (slot is JSONObject) deepCopyMscsJson(slot) else JSONArray(slot.toString())
+            }
             if (value.startsWith("@prop.")) return when (val prop = params[value.substringAfter('.')] ?: throw IllegalArgumentException("组件参数不存在：$value")) {
                 is JSONObject -> deepCopyMscsJson(prop)
                 is JSONArray -> JSONArray(prop.toString())
@@ -58,7 +63,8 @@ internal fun expandMscsLayout(manifest: JSONObject, raw: JSONObject, form: Strin
         require(name !in trail && trail.size < 10) { "组件循环或嵌套过深：$trail → $name" }
         val definition = components.optJSONObject(name) ?: throw IllegalArgumentException("组件 $id 引用了未知模板 $name")
         val args = definition.optJSONObject("defaults").fields() + value.optJSONObject("props").fields()
-        val resolved = args.mapValues { expand(it.value, params, trail, level + 1) }
+        val slots = definition.optJSONObject("slots").fields() + value.optJSONObject("slots").fields()
+        val resolved = (args + slots.mapKeys { "@slot." + it.key }).mapValues { expand(it.value, params, trail, level + 1) }
         val locals = definition.optJSONObject("variables").fields()
         val events = definition.optJSONObject("commands").fields()
         fun local(key: String) = (id + "_" + key).also { require(MscsName.matches(it)) { "组件局部名称无效：$it" } }
@@ -85,7 +91,7 @@ internal fun expandMscsLayout(manifest: JSONObject, raw: JSONObject, form: Strin
         }
         val body = scope(definition.getJSONObject("element")) as JSONObject
         val overrides = JSONObject().apply { value.keys().forEach { key ->
-            if (key !in setOf("type", "props", "use")) put(key, value.get(key))
+            if (key !in setOf("type", "props", "use", "slots")) put(key, value.get(key))
         } }
         return expand(merged(body, overrides), resolved + ("id" to id), trail + name, level + 1)
     }

@@ -33,14 +33,15 @@ internal fun AiChatScreen(state: AiAssistantUiState, onAction: (AiUiAction) -> U
     var bounds by remember { mutableStateOf(Rect.Zero) }
     val density = LocalDensity.current
     val bottomClearance = rememberAiBottomClearance(bottomInset)
+    val reading = remember(state.currentConversationId) { MioReadingPosition(state.currentConversationId) }
+    val (history, loadEarlier) = rememberMioHistoryWindow(state, reading, onAction)
     val presentation = remember(state.currentConversationId) { AiVisibleMessagesCache() }
-    val projectedMessages = remember(state.currentConversationId, state.messages) { presentation.update(state.messages) }
+    val projectedMessages = remember(state.currentConversationId, history.messages) { presentation.update(history.messages) }
     val shownCards = remember(state.currentConversationId) {
-        state.messages.filter { it.playlist != null || it.tracks.isNotEmpty() || it.draftCard != null || (it.role != "user" && it.images.isNotEmpty()) }
+        history.messages.filter { it.playlist != null || it.tracks.isNotEmpty() || it.draftCard != null || (it.role != "user" && it.images.isNotEmpty()) }
             .mapTo(mutableSetOf()) { it.id }
     }
     val preparer = rememberAiMarkdownPreparer()
-    val reading = remember(state.currentConversationId) { MioReadingPosition(state.currentConversationId) }
     var initialPrepared by remember(state.currentConversationId, preparer) {
         mutableStateOf(reading.target == null && preparer.ready(projectedMessages.takeLast(6)))
     }
@@ -48,8 +49,7 @@ internal fun AiChatScreen(state: AiAssistantUiState, onAction: (AiUiAction) -> U
         mutableStateOf(if (initialPrepared) projectedMessages else emptyList())
     }
     val listState = remember(state.currentConversationId) {
-        LazyListState(firstVisibleItemIndex = (projectedMessages.lastIndex +
-            if (state.hasEarlierMessages) 1 else 0).coerceAtLeast(0))
+        LazyListState(firstVisibleItemIndex = mioChatTailIndex(history, projectedMessages))
     }
     val intent = reading.intent
     val flight = remember(listState) { MioWelcomeFlight() }
@@ -64,14 +64,14 @@ internal fun AiChatScreen(state: AiAssistantUiState, onAction: (AiUiAction) -> U
             flight.reset()
         }
     }
-    RememberMioBookmark(reading, listState, messages, state.messages.size, initialPrepared)
+    RememberMioBookmark(reading, listState, messages, history.messages.size, initialPrepared)
     val motion = remember(listState) { MioEntranceMemory(projectedMessages, intent::readEarlier) {
         composerBackdrop?.bounds?.top?.takeIf { it > 0f } ?: bounds.bottom
     } }
     val autoFollow = rememberAiChatAutoFollow(
         listState, intent = intent,
-        firstMessageId = state.messages.firstOrNull()?.id,
-        lastUserMessageId = state.messages.lastOrNull { it.role == "user" }?.id,
+        firstMessageId = history.messages.firstOrNull()?.id,
+        lastUserMessageId = history.messages.lastOrNull { it.role == "user" }?.id,
     )
     // 会话 ID 变化会重置 initialPrepared，必须纳入 key 确保预热协程必定重新触发。
     LaunchedEffect(state.currentConversationId, projectedMessages, preparer, state.loadingEarlierMessages, state.error, flying) {
@@ -81,13 +81,14 @@ internal fun AiChatScreen(state: AiAssistantUiState, onAction: (AiUiAction) -> U
             return@LaunchedEffect
         }
         if (!initialPrepared) {
-            if (reading.needPage(state) { onAction(AiUiAction.LoadEarlierMessages) }) return@LaunchedEffect
+            if (reading.needPage(history, loadEarlier)) return@LaunchedEffect
             val index = projectedMessages.indexOfFirst { it.id == reading.target?.id }
             preparer.prepare(if (index < 0) projectedMessages.takeLast(6) else projectedMessages.subList(index, minOf(index + 6, projectedMessages.size)))
             motion.restore(projectedMessages)
             shownCards.addAll(projectedMessages.map { it.id })
             preparedMessages = projectedMessages
-            reading.restore(listState, index, state.hasEarlierMessages)
+            if (index < 0 && (reading.target != null || intent.following)) listState.requestScrollToItem(mioChatTailIndex(history, projectedMessages))
+            reading.restore(listState, index, history.hasEarlierMessages)
             initialPrepared = true
         } else if (preparedMessages.isNotEmpty() && projectedMessages.firstOrNull()?.id != preparedMessages.first().id) {
             val added = projectedMessages.indexOfFirst { it.id == preparedMessages.first().id }
@@ -99,8 +100,8 @@ internal fun AiChatScreen(state: AiAssistantUiState, onAction: (AiUiAction) -> U
         }
         preparedMessages = projectedMessages
     }
-    val pagingState by rememberUpdatedState(state)
-    val pagingAction by rememberUpdatedState(onAction)
+    val pagingState by rememberUpdatedState(history)
+    val pagingAction by rememberUpdatedState(loadEarlier)
     val pagingLayoutReady by rememberUpdatedState(messages.size == projectedMessages.size && initialPrepared)
     LaunchedEffect(listState) {
         var requestedAtSize = -1
@@ -111,7 +112,7 @@ internal fun AiChatScreen(state: AiAssistantUiState, onAction: (AiUiAction) -> U
                 if (scrolling && pagingLayoutReady && first <= 3 && pagingState.hasEarlierMessages &&
                     !pagingState.loadingEarlierMessages && requestedAtSize != size) {
                     requestedAtSize = size
-                    pagingAction(AiUiAction.LoadEarlierMessages)
+                    pagingAction()
                 }
             }
     }
@@ -124,9 +125,7 @@ internal fun AiChatScreen(state: AiAssistantUiState, onAction: (AiUiAction) -> U
         Box(modifier.fillMaxSize())
         return
     }
-    val activeAssistant = if (state.generatingTurnId != null) {
-        messages.lastOrNull { it.role == "assistant" && it.turnId == state.generatingTurnId && !it.isNativeReceipt }?.id
-    } else messages.lastOrNull()?.takeIf { it.role == "assistant" }?.id
+    val activeAssistant = mioActiveAssistant(state, messages)
     val streamingId = activeAssistant.takeIf { state.generatingTurnId != null }
     val rows = mioReplyRows(messages, state.generatingTurnId.takeIf { state.running && !flying }, activeAssistant)
     val viewport = remember(listState) { MioStageViewport(listState, intent) { bounds.top + listState.layoutInfo.beforeContentPadding } }
@@ -149,7 +148,7 @@ internal fun AiChatScreen(state: AiAssistantUiState, onAction: (AiUiAction) -> U
                 Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
                     Box(Modifier.widthIn(max = AiReadingWidth).fillMaxWidth().padding(horizontal = AiReadingMargin)) {
                         AiChatComposer(state, { action ->
-                            if (action == AiUiAction.Send && state.messages.isEmpty() && !flight.flying &&
+                            if (action == AiUiAction.Send && history.messages.isEmpty() && !flight.flying &&
                                 state.pendingPlan == null && !ExperiencePreferences.options.reduceMotion) flight.slideOut()
                             onAction(action)
                         }, samplingLayer, bounds, Modifier.padding(bottom = 8.dp),
@@ -185,9 +184,9 @@ internal fun AiChatScreen(state: AiAssistantUiState, onAction: (AiUiAction) -> U
             contentPadding = PaddingValues(start = readingInset, end = readingInset,
                 top = with(density) { headerHeight.toDp() } + 24.dp,
                 bottom = effectiveComposerHeight + pageBottom + 24.dp)) {
-            if (state.hasEarlierMessages || state.loadingEarlierMessages) item(key = "earlier-messages") {
+            if (history.hasEarlierMessages || state.loadingEarlierMessages) item(key = "earlier-messages") {
                 Box(Modifier.fillMaxWidth().padding(bottom = 24.dp), contentAlignment = Alignment.Center) {
-                    TextButton(onClick = { onAction(AiUiAction.LoadEarlierMessages) }, enabled = !state.loadingEarlierMessages) {
+                    TextButton(onClick = loadEarlier, enabled = !state.loadingEarlierMessages) {
                         Text(if (state.loadingEarlierMessages) "正在加载更早的消息…" else "加载更早的消息")
                     }
                 }

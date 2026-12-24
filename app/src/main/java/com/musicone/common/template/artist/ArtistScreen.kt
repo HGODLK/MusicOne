@@ -33,7 +33,6 @@ internal fun ArtistScreen(singer: MainSourceArtist, player: MusicOneUiState, bot
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val data = remember(singer.source.id, singer.id) { ArtistPageState(singer, MainSourceArtistRepository(context, singer), scope) }
-    LaunchedEffect(data) { data.start() }
     // 播放全部的等待过程不占页面布局；失败只做浮层提示，标签页和列表不会被顶动。
     LaunchedEffect(data.playAllError) {
         val message = data.playAllError ?: return@LaunchedEffect
@@ -42,6 +41,10 @@ internal fun ArtistScreen(singer: MainSourceArtist, player: MusicOneUiState, bot
     }
     val songSearch = rememberPlaylistSearchState("artist:${singer.id}")
     val frame = LocalEntityFrame.current
+    val avatar = frame?.artistAvatar
+    LaunchedEffect(avatar, data.profile.artwork) {
+        avatar?.supplyDetailUrl(data.profile.artwork)
+    }
     val pager = rememberPagerState { 2 }
     val albumSearch = rememberPlaylistSearchState("albums:${singer.id}", albums = true)
     val onAlbums = pager.currentPage == 1
@@ -55,12 +58,15 @@ internal fun ArtistScreen(singer: MainSourceArtist, player: MusicOneUiState, bot
     }
     val favorites = LocalMusicFavorites.current
     val motion = LocalPlaylistMotion.current
-    val activation = motion?.let { rememberPlaylistContentActivation(singer.id, it, EntityContentEarlyProgress) }
+    // 复用歌单的终点后一帧挂载，避免列表测量和写真回填挤占飞入尾段。
+    val activation = motion?.let { rememberPlaylistContentActivation(singer.id, it) }
+    val contentMounted = activation?.mounted != false
+    if (contentMounted) LaunchedEffect(data) { data.start() }
     val songsEntrance = rememberEntityDataEntrance(data.songs.isNotEmpty())
     val tracks = remember(data.songs, data.searchSongs, data.searchResultsQuery, songSearch.query) {
         artistSearchTracks(data.songs, data.searchSongs, data.searchResultsQuery, songSearch.query)
     }
-    LaunchedEffect(songSearch.query, data.songSort, data.supportsSearch) {
+    if (contentMounted) LaunchedEffect(songSearch.query, data.songSort, data.supportsSearch) {
         data.updateSearch(songSearch.query)
     }
     val playlist = MusicPlaylist("${singer.source.name.lowercase()}-artist-${singer.id}", singer.source, data.profile.name, "", "",
@@ -147,7 +153,7 @@ internal fun ArtistScreen(singer: MainSourceArtist, player: MusicOneUiState, bot
             }
             LaunchedEffect(onAlbums) { if (onAlbums) songSearch.close() else albumSearch.close() }
             ArtistPagination(data, songsScroll, albumsScroll, pager.currentPage,
-                LocalEntityActive.current && activation?.mounted != false, hasSearchQuery)
+                LocalEntityActive.current && contentMounted, hasSearchQuery)
             val gesture = Modifier.playlistPullGesture(
                 if (pager.currentPage == 0) songsScroll else albumsScroll,
                 motion.takeIf { LocalEntityActive.current && menu?.expanded != true && !search.expanded },
@@ -157,11 +163,14 @@ internal fun ArtistScreen(singer: MainSourceArtist, player: MusicOneUiState, bot
                 requireScrollAtTop = !wide,
                 canStartAt = { position, size -> artistPullRegionAllowed(wide, position.x, size.width) },
             )
-            val contentMounted = activation?.mounted != false
+            val following: @Composable () -> Unit = {
+                if (contentMounted) Box(Modifier.playlistDetailReveal()) { ArtistFollowButton(singer) }
+            }
             val body: @Composable () -> Unit = {
-                Column(Modifier.fillMaxSize()) {
+                if (contentMounted) Column(Modifier.fillMaxSize()) {
                     ArtistLiveTheme(appearance) {
-                        TabRow(pager.currentPage, containerColor = appearance.value.background) {
+                        TabRow(pager.currentPage, modifier = Modifier.graphicsLayer { alpha = activation?.entrance?.value ?: 1f },
+                            containerColor = appearance.value.background) {
                             listOf("歌曲 ${data.songTotal}", "专辑 ${data.albumTotal}").forEachIndexed { index, title ->
                                 Tab(pager.currentPage == index, onClick = { scope.launch {
                                     pager.animateScrollToPage(index, animationSpec = musicMotion(280))
@@ -172,7 +181,7 @@ internal fun ArtistScreen(singer: MainSourceArtist, player: MusicOneUiState, bot
                     HorizontalPager(pager, Modifier.weight(1f), beyondViewportPageCount = 1) { tab ->
                         if (tab == 0) LazyColumn(state = songsScroll, modifier = Modifier.fillMaxSize(),
                             contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = contentBottomPadding)) {
-                            if (contentMounted) item("song-sort") {
+                            item("song-sort") {
                                 ArtistLiveTheme(appearance) {
                                     ArtistSongSortButton(data.songSort) {
                                         data.toggleSongSort()
@@ -180,7 +189,7 @@ internal fun ArtistScreen(singer: MainSourceArtist, player: MusicOneUiState, bot
                                     }
                                 }
                             }
-                            if (contentMounted) playlistTrackItems(playlist, player, favorites.state.ids,
+                            playlistTrackItems(playlist, player, favorites.state.ids,
                                 { onPlay(tracks, it) }, favorites.toggle,
                                 loading = if (hasSearchQuery) data.searchLoading && tracks.isEmpty()
                                     else data.songLoading && data.songs.isEmpty(),
@@ -189,7 +198,7 @@ internal fun ArtistScreen(singer: MainSourceArtist, player: MusicOneUiState, bot
                                         ?: if (!data.searchLoading && tracks.isEmpty()) "没有找到相关歌曲" else null
                                 } else data.songError ?: "暂无歌曲",
                                 dataEntrance = { songsEntrance.value }, searchResults = searchResults)
-                            if (contentMounted) item {
+                            item {
                                 ArtistLiveTheme(appearance) {
                                     if (hasSearchQuery) ArtistLoadMore(data.searchLoading, data.searchError,
                                         data.searchNext != null, data::loadSearchSongs)
@@ -203,7 +212,7 @@ internal fun ArtistScreen(singer: MainSourceArtist, player: MusicOneUiState, bot
             Box(Modifier.fillMaxSize().then(gesture).playerQualityBackdropSnapshot(backdrop, menu?.expanded == true)) {
                 if (wide) Row(Modifier.fillMaxSize()) {
                     ArtistIntroduction(data.profile, Modifier.weight(.43f).fillMaxHeight().padding(bottom = bottomInset),
-                        !data.playAllLoading, { data.playAll(onPlay) }, coverPager, appearance) { ArtistFollowButton(singer) }
+                        contentMounted && !data.playAllLoading, { data.playAll(onPlay) }, coverPager, appearance, following = following)
                     Box(Modifier.weight(.57f).padding(top = 72.dp + safeTop)) { body() }
                 } else ArtistCollapsingLayout(
                     heroHeight = heroHeight,
@@ -215,11 +224,11 @@ internal fun ArtistScreen(singer: MainSourceArtist, player: MusicOneUiState, bot
                         ArtistIntroduction(
                             data.profile,
                             Modifier.fillMaxSize(),
-                            !data.playAllLoading,
+                            contentMounted && !data.playAllLoading,
                             { data.playAll(onPlay) },
                             coverPager,
                             appearance,
-                            following = { ArtistFollowButton(singer) },
+                            following = following,
                         )
                     },
                     content = body,

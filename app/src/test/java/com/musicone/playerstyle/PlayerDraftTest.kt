@@ -3,6 +3,7 @@ package com.musicone.playerstyle
 import com.musicone.playerstyle.draft.PlayerWorkspace
 import com.musicone.playerstyle.draft.PlayerWorkspaceFullException
 import com.musicone.playerstyle.draft.blankPlayerManifest
+import com.musicone.playerstyle.draft.commitCheckedDraft
 import com.musicone.playerstyle.draft.checkDraft
 import com.musicone.playerstyle.draft.draftLayout
 import com.musicone.playerstyle.draft.editDraft
@@ -18,6 +19,25 @@ import org.junit.rules.TemporaryFolder
 
 class PlayerDraftTest {
     @get:Rule val folder = TemporaryFolder()
+    @Test fun failedBatchPreservesRevisionManifestAndBlobPool() {
+        val workspace = PlayerWorkspace(folder.root)
+        val original = workspace.create(blank(), emptyMap(), null, null)
+        val before = workspace.usedBytes()
+        val bad = blank().put("capability", "croissant").put("schemaVersion", 2)
+        draftLayout(bad, "phonePortrait").getJSONArray("elements").getJSONObject(0)
+            .put("bind", JSONObject("""{"x":{"from":"@playing","range":[0,1]}}"""))
+        val result = workspace.commitCheckedDraft(original, bad, emptyList(),
+            listOf("assets/new.png" to byteArrayOf(1,2,3)), emptyList())
+        assertEquals("error", result.getString("status"))
+        assertEquals(false, result.getJSONObject("check").getBoolean("ok"))
+        assertEquals(before, workspace.usedBytes())
+        assertEquals(original.revision, workspace.load(original.id)?.revision)
+        assertEquals(original.manifest.toString(), workspace.load(original.id)?.manifest.toString())
+        val ok = workspace.commitCheckedDraft(original, blank(), emptyList(), emptyList(), emptyList())
+        assertEquals("saved", ok.getString("status"))
+        assertEquals(original.revision + 1, workspace.load(original.id)?.revision)
+    }
+
     private fun blank() = blankPlayerManifest("mio.test", "测试", "phonePortrait")
     private fun edit(manifest: JSONObject, vararg operations: String) = editDraft(manifest, operations.map(::JSONObject))
     private fun ids(manifest: JSONObject) = draftLayout(manifest, "phonePortrait").getJSONArray("elements").let { array ->
@@ -79,6 +99,19 @@ class PlayerDraftTest {
         assertTrue("nobody" in check.errors.last().text)
         assertEquals(listOf("artist/opacity/3 → 1"), check.fixes.map { "${it.element}/${it.field}/${it.text}" })
         assertTrue(checkDraft(MscsPackage(blank(), emptyMap())).ok)
+    }
+
+    @Test fun `Mio 草稿署名 Mio，模型改不了作者，复制来的保留原作者`() {
+        assertEquals("Mio", blank().getString("author"))
+        val rejected = assertThrows(IllegalArgumentException::class.java) {
+            edit(blank(), """{"op":"set_manifest","changes":{"author":"某模型"}}""")
+        }
+        assertTrue("author" in rejected.message.orEmpty())
+        val workspace = PlayerWorkspace(folder.root)
+        val legacy = workspace.create(blank().apply { remove("author") }, emptyMap(), null, null)
+        assertEquals("Mio", workspace.pack(legacy).manifest.getString("author"))
+        val copied = workspace.create(blank().put("author", "DeepSeek V4.1 Flash 1214"), emptyMap(), "custom:x", null)
+        assertEquals("DeepSeek V4.1 Flash 1214", workspace.pack(copied).manifest.getString("author"))
     }
 
     @Test fun workspaceProtectsUploadsAndContextSnapshotsAndCopiesDraftAsset() {

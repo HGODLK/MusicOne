@@ -184,12 +184,12 @@ class LyricWordLightMotionTest {
         repeat(120) { motion.advance(1f / 60) }
     }
 
-    @Test fun veryShortWordAndReducedMotionDoNotHoldTheTail() {
+    @Test fun shortOverlapIsProtectedUnlessMotionIsReduced() {
         val short = listOf(LyricHighlightRange(0, 1, LyricWord(100, 120, "光")))
         val motion = LyricWordLightMotion()
         motion.configure(short, { 110L }, true, true, true)
         motion.configure(short, { 110L }, true, false, true, allowTail = true)
-        assertFalse(motion.finishingTail)
+        assertTrue(motion.finishingTail)
         motion.configure(ranges, { 200L }, true, true, true)
         motion.configure(ranges, { 200L }, true, false, false, allowTail = true)
         assertFalse(motion.finishingTail)
@@ -210,7 +210,7 @@ class LyricWordLightMotionTest {
         assertEquals(.28f, row.opacity.value, .001f)
     }
 
-    @Test fun longOverlappingWordHasABoundedPlaybackTimeTail() {
+    @Test fun longOverlapFollowsPlaybackThroughPauseAndResume() {
         var position = 100L
         val longWord = listOf(LyricHighlightRange(0, 1, LyricWord(0, 5000, "光")))
         val motion = LyricWordLightMotion()
@@ -218,8 +218,36 @@ class LyricWordLightMotionTest {
         motion.configure(longWord, { position }, true, false, true, allowTail = true)
         assertTrue(motion.finishingTail)
         position = 1400L
-        motion.advance(1f / 60)
+        repeat(120) { motion.advance(1f / 60) }
+        assertTrue(motion.finishingTail)
+        assertFalse(motion.running)
+        position = 5000L
+        assertTrue(motion.running)
+        repeat(120) { motion.advance(1f / 60) }
         assertFalse(motion.finishingTail)
+    }
+
+    @Test fun overlappingWordsKeepSweepingWhileFocusMovesOnSchedule() {
+        val words = listOf(
+            LyricHighlightRange(0, 1, LyricWord(0, 2000, "星")),
+            LyricHighlightRange(1, 2, LyricWord(500, 1000, "光")))
+        var position = 300L
+        val row = LyricPlaybackRowMotion(0, 0, 0f)
+        row.words.configure(words, { position }, true, true, true)
+        row.emphasize(1, animate = true, playback = true)
+        row.words.configure(words, { position }, true, false, true, allowTail = true)
+        position = 750L
+        repeat(120) { row.advance(16_666_667L, false) }
+        assertEquals(0f, row.focus.value, .001f)
+        assertEquals(0f, row.blur.value, .001f)
+        assertEquals(.5f, row.words.sweepProgress(1), .001f)
+        position = 1500L
+        repeat(120) { row.advance(16_666_667L, false) }
+        assertEquals(.75f, row.words.sweepProgress(0), .001f)
+        assertEquals(.72f, row.opacity.value, .001f)
+        position = 2000L
+        repeat(180) { row.advance(16_666_667L, false) }
+        assertEquals(.28f, row.opacity.value, .001f)
     }
 
     @Test fun sharedFrameDriverWakesOnWordClockWithoutReconfiguringTheRow() = runBlocking {
@@ -290,5 +318,24 @@ class LyricWordLightMotionTest {
                 }
             }
         }
+    }
+
+    /** 快轮到的一句逐字画法已经启动、场景还在排队时，整句要按未唱着色；没有时间的标点不能把它带亮。 */
+    @Test fun upcomingLineCountsAsUnplayedWhileItsWordsStart() {
+        var position = 0L
+        val words = listOf(LyricHighlightRange(0, 1, LyricWord(1000, 1400, "光")),
+            LyricHighlightRange(1, 2, null), LyricHighlightRange(2, 3, LyricWord(1400, 1800, "影")))
+        val motion = LyricWordLightMotion()
+        motion.configure(words, { position }, false, false, true)
+        motion.configure(words, { position }, true, false, true)
+        motion.advance(.016f)
+        assertTrue(motion.drawing)
+        assertEquals(0f, motion.lineProgress, 0f)
+        position = 1400L
+        motion.advance(.016f, finish = true)
+        assertEquals(.5f, motion.lineProgress, .001f)
+        position = 1800L
+        motion.advance(.016f, finish = true)
+        assertEquals(1f, motion.lineProgress, 0f)
     }
 }

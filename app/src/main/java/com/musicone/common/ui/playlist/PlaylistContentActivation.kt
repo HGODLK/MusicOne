@@ -19,6 +19,15 @@ internal class PlaylistContentActivation(initiallyActivated: Boolean) {
         private set
     val entrance = Animatable(if (initiallyActivated) 1f else 0f)
 
+    // 只在等待挂载时检查页面阶段，淡入开始后不因返回手势停在半透明状态。
+    suspend fun activateAfterShown(phase: () -> MotionPhase) {
+        if (mounted) return
+        snapshotFlow { phase() }.first { current ->
+            current == MotionPhase.SHOWN && withFrameNanos { phase() == MotionPhase.SHOWN }
+        }
+        activate()
+    }
+
     suspend fun activate() {
         if (mounted) return
         mounted = true
@@ -29,10 +38,10 @@ internal class PlaylistContentActivation(initiallyActivated: Boolean) {
 
 internal val LocalPlaylistContentEntrance = staticCompositionLocalOf<() -> Float> { { 1f } }
 
-/** 歌手、专辑页在展开进度到九成时提前挂载内容；歌单页仍等展开结束。 */
+/** 专辑页在展开进度到九成时提前挂载内容；歌手和歌单页等展开结束。 */
 internal const val EntityContentEarlyProgress = .9f
 
-/** 首次展开期间只挂载转场骨架；请求照常立即执行，终点后一帧再挂载真实列表。 */
+/** 首次展开期间只挂载转场骨架；终点后一帧再挂载真实列表。 */
 @Composable
 internal fun rememberPlaylistContentActivation(playlistId: String, motion: PageMotion,
     earlyProgress: Float? = null): PlaylistContentActivation {
@@ -43,11 +52,8 @@ internal fun rememberPlaylistContentActivation(playlistId: String, motion: PageM
             .first { it }
         activation.activate()
     }
-    LaunchedEffect(playlistId, motion.phase) {
-        if (!activation.mounted && motion.phase == MotionPhase.SHOWN) {
-            withFrameNanos { }
-            if (motion.phase == MotionPhase.SHOWN) activation.activate()
-        }
+    LaunchedEffect(activation, motion) {
+        activation.activateAfterShown { motion.phase }
     }
     return activation
 }

@@ -226,7 +226,7 @@ internal class PhoneLyricsMotion(initiallyVisible: Boolean, private val scope: C
     }
 
     fun settlingGesture(visible: Boolean): Boolean =
-        directGestureRevision == gestureRevision && directGestureTarget == visible
+        directGestureRevision == gestureRevision && directGestureTarget == visible && animationJob?.isActive == true
 
     suspend fun moveTo(visible: Boolean, exitAlignment: Deferred<Unit>? = null,
         prepareOpening: Boolean = false, fromGesture: Boolean = false) = withLyricMotionFrames(frameDriver) {

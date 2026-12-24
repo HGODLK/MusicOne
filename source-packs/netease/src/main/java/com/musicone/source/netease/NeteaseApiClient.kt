@@ -370,12 +370,15 @@ internal class NeteaseApiClient(
             .put("method", "POST")
             .put("url", "http://music.163.com/api/cloudsearch/pc")
             .put("params", JSONObject().put("s", normalized).put("type", type).put("offset", offset.coerceAtLeast(0)).put("limit", limit.coerceIn(1, 100)))
-        val response = postForm(
-            url = SEARCH_API,
-            values = mapOf("eparams" to NeteaseCrypto.encryptLinux(forward.toString())),
-            cookie = cookie,
-        ).body
-        response.requireSuccess("搜索失败")
+        val response = searchWithFallback(primary = {
+            postForm(SEARCH_API, mapOf("eparams" to NeteaseCrypto.encryptLinux(forward.toString())), cookie).body
+                .also { it.requireSuccess("搜索失败") }
+        }, direct = {
+            postForm("https://music.163.com/api/cloudsearch/pc", mapOf(
+                "s" to normalized, "type" to type.toString(), "offset" to offset.coerceAtLeast(0).toString(),
+                "limit" to limit.coerceIn(1, 100).toString()
+            ), cookie).body.also { it.requireSuccess("搜索失败") }
+        })
         return response
     }
 
@@ -724,3 +727,10 @@ internal fun mergeCookies(vararg values: String): String {
     }
     return cookies.entries.joinToString("; ") { (name, value) -> "$name=$value" }
 }
+
+// 转发入口拒绝请求时，使用相同账号和分页参数直接请求搜索服务。
+internal inline fun <T> searchWithFallback(primary: () -> T, direct: () -> T): T =
+    try { primary() } catch (error: NeteaseApiException) {
+        if (error.apiCode != 403) throw error
+        direct()
+    }

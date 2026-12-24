@@ -90,7 +90,7 @@ private fun TabletLyricsEntrance(
     val active = LocalPlayerVisible.current
     val entrance = remember { Animatable(0f) }
     LaunchedEffect(motion.phase, visible) {
-        if (!motion.mounted) entrance.snapTo(0f)
+        if (motion.phase == MotionPhase.HIDDEN || !motion.mounted) entrance.snapTo(0f)
         else if (visible && motion.phase == MotionPhase.SHOWN) entrance.animateTo(1f, musicMotion(360))
     }
     // 歌词列表常驻，仅移动外层；预热时在遮罩后真实绘制，进入时保留原上滑效果；外层隔离避免文字绘制到左栏。

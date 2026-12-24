@@ -1,17 +1,22 @@
 package com.musicone.stats
 
-import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.*
+import androidx.compose.animation.core.FiniteAnimationSpec
+import androidx.compose.animation.core.animate
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.musicone.SettingsCard
 import com.musicone.SettingsHeader
@@ -31,42 +36,55 @@ internal fun ListeningStatsScreen(onBack: () -> Unit, bottomInset: Dp = 0.dp) = 
         BoxWithConstraints(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding(), contentAlignment = Alignment.TopCenter) {
             val wide = maxWidth >= 840.dp
             val gutter = if (maxWidth >= 600.dp) 32.dp else 20.dp
+            val current = summary
+            // 高度逐帧变化时不能给条目位移加动画，否则会一直追赶；只在有无记录互换的那一次打开。
+            val placement = if (rememberEmptyFlip(current?.empty)) musicMotion<IntOffset>(STAT_MOTION_MS) else null
             LazyColumn(Modifier.widthIn(max = 1120.dp).fillMaxSize(),
                 contentPadding = PaddingValues(start = gutter, end = gutter, top = 20.dp, bottom = bottomInset + 24.dp),
                 verticalArrangement = Arrangement.spacedBy(20.dp)) {
-                item { SettingsHeader("听歌统计", onBack) }
-                item {
-                    Row(Modifier.fillMaxWidth(),horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        ListeningRange.entries.forEach { item ->
-                            StatTab(item.label,range == item,Modifier.weight(1f)) { range = item }
-                        }
-                    }
+                item("header") { SettingsHeader("听歌统计", onBack) }
+                item("ranges") {
+                    StatTabs(ListeningRange.entries, range, { it.label }, Modifier.fillMaxWidth(), fill = true) { range = it }
                 }
-                val current = summary
-                if (current == null) item { Box(Modifier.fillMaxWidth().height(160.dp)) }
-                else if (current.empty) item { EmptyStats() }
-                else {
-                    if (wide) item { TwoColumns({ ListeningOverview(current) }, { TrendGroup(current,range) }) }
-                    else {
-                        item { ListeningOverview(current) }
-                        item { TrendGroup(current,range) }
-                    }
-                    if (wide) {
-                        item { TwoColumns({ RankGroup(current) }, { HoursGroup(current); HeatGroup(current) }) }
-                        item { TwoColumns({ SourceGroup(current) }, { QualityGroup(current) }) }
-                    } else {
-                        item { RankGroup(current) }
-                        item { HoursGroup(current) }
-                        item { HeatGroup(current) }
-                        item { SourceGroup(current) }
-                        item { QualityGroup(current) }
-                    }
+                if (current == null) item("loading") { Box(Modifier.fillMaxWidth().height(160.dp)) }
+                else if (current.empty) section("empty", placement) { EmptyStats() }
+                else if (wide) {
+                    section("overview", placement) { TwoColumns({ ListeningOverview(current) }, { TrendGroup(current) }) }
+                    section("rank", placement) { TwoColumns({ RankGroup(current) }, { HoursGroup(current); HeatGroup(current) }) }
+                    section("source", placement) { TwoColumns({ SourceGroup(current) }, { QualityGroup(current) }) }
+                } else {
+                    section("overview", placement) { ListeningOverview(current) }
+                    section("trend", placement) { TrendGroup(current) }
+                    section("rank", placement) { RankGroup(current) }
+                    section("hours", placement) { HoursGroup(current) }
+                    section("heat", placement) { HeatGroup(current) }
+                    section("source", placement) { SourceGroup(current) }
+                    section("quality", placement) { QualityGroup(current) }
                 }
-                if (recaps.isNotEmpty()) item { RecapGroup(recaps) }
-                item { RecordingGroup() }
+                if (recaps.isNotEmpty()) section("recaps", placement) { RecapGroup(recaps) }
+                section("recording", placement) { RecordingGroup() }
             }
         }
     }
+}
+
+private fun LazyListScope.section(key: String, placement: FiniteAnimationSpec<IntOffset>?, content: @Composable () -> Unit) = item(key) {
+    Box(Modifier.animateItem(fadeInSpec = musicMotion(260), placementSpec = placement, fadeOutSpec = musicMotion(180))) { content() }
+}
+
+private class EmptyFlip(running: Boolean) { var running by mutableStateOf(running) }
+
+/** 有记录与无记录互换期间为真；首次加载不算。 */
+@Composable
+private fun rememberEmptyFlip(empty: Boolean?): Boolean {
+    val previous = remember { arrayOfNulls<Boolean>(1) }
+    val flip = remember(empty) { EmptyFlip(previous[0] != null && empty != null) }
+    SideEffect { previous[0] = empty }
+    LaunchedEffect(flip) {
+        if (flip.running) animate(0f, 1f, animationSpec = musicMotion(STAT_MOTION_MS)) { _, _ -> }
+        flip.running = false
+    }
+    return flip.running
 }
 
 @Composable
@@ -92,18 +110,19 @@ private fun EmptyStats() = SettingsCard {
 }
 
 @Composable
-private fun TrendGroup(summary: ListeningSummary, range: ListeningRange) = StatSection(if (summary.trend.size > 62 ||
+private fun TrendGroup(summary: ListeningSummary) = StatSection(if (summary.trend.size > 62 ||
     summary.trend.firstOrNull()?.label?.contains('-') == true) "每月收听" else "每日收听") {
     CardBody {
         val points = summary.trend
         val axis = if (points.isEmpty()) emptyMap() else listOf(0, points.lastIndex).distinct().associateWith { points[it].label }
         ListeningBarChart(points.map { it.playedMs }, points.map { it.label },
             describe = { "${points[it].label} · ${formatListeningDuration(points[it].playedMs)}" },
-            height = if (range == ListeningRange.WEEK) 100.dp else 120.dp, axisLabels = axis)
+            height = if (summary.range == ListeningRange.WEEK) 100.dp else 120.dp, axisLabels = axis)
         summary.peakDay?.let { day ->
             val date = listeningDate(day)
-            Text("收听最长　${date.monthValue} 月 ${date.dayOfMonth} 日，${formatListeningDuration(summary.peakDayMs)}",
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            StatValue("收听最长　${date.monthValue} 月 ${date.dayOfMonth} 日，${formatListeningDuration(summary.peakDayMs)}") {
+                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
         }
     }
 }
@@ -116,42 +135,60 @@ private fun RankGroup(summary: ListeningSummary) = StatSection("排行") {
     var kind by rememberSaveable { mutableStateOf(RankKind.TRACK) }
     var byTime by rememberSaveable { mutableStateOf(false) }
     var expanded by remember(summary) { mutableStateOf<String?>(null) }
+    val travel = with(LocalDensity.current) { 24.dp.roundToPx() }
     CardBody {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            RankKind.entries.forEach { item -> StatTab(item.label,kind == item) { kind = item } }
+        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+            StatTabs(RankKind.entries, kind, { it.label }) { kind = it }
             Spacer(Modifier.weight(1f))
-            if (kind == RankKind.TRACK) TextButton({ byTime = !byTime }) { Text(if (byTime) "按时长" else "按次数") }
-        }
-        val items = when (kind) {
-            RankKind.TRACK -> if (byTime) summary.topTracksByTime else summary.topTracks
-            RankKind.ARTIST -> summary.topArtists
-            RankKind.ALBUM -> summary.topAlbums
-        }
-        Column(Modifier.animateContentSize(musicMotion())) {
-            items.forEachIndexed { index, item ->
-                val open = kind == RankKind.TRACK && expanded == item.key
-                Column(Modifier.fillMaxWidth().clickable(enabled = kind == RankKind.TRACK) {
-                    expanded = if (open) null else item.key
-                }.padding(vertical = 8.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text((index + 1).toString().padStart(2, '0'), Modifier.width(28.dp), style = MaterialTheme.typography.titleSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        RankArtwork(item,kind == RankKind.ARTIST)
-                        Column(Modifier.weight(1f)) {
-                            Text(item.title, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            if (item.subtitle.isNotBlank()) Text(item.subtitle, style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
-                        Text(if (kind == RankKind.TRACK && byTime) formatListeningDuration(item.playedMs) else "${item.plays} 次",
-                            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    if (open) Text(
-                        item.sources.entries.sortedByDescending { it.value }.joinToString("  ·  ") { "${sourceLabel(it.key)} ${it.value} 次" }
-                            .ifEmpty { "还没有听满一次" } + "  ·  共 ${formatListeningDuration(item.playedMs)}",
-                        Modifier.padding(start = 82.dp, top = 4.dp), style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+            AnimatedVisibility(kind == RankKind.TRACK, enter = fadeIn(musicMotion(220)), exit = fadeOut(musicMotion(160))) {
+                TextButton({ byTime = !byTime }) {
+                    StatValue(byTime, alignment = Alignment.Center) { Text(if (it) "按时长" else "按次数") }
                 }
             }
+        }
+        // 换类别时朝标签方向小幅横移；同一类别内换排序或范围由列表自己移动名次。
+        AnimatedContent(kind, Modifier.fillMaxWidth().clipVertically(), transitionSpec = {
+            val side = if (targetState > initialState) travel else -travel
+            (fadeIn(musicMotion(240, 40)) + slideInHorizontally(musicMotion(STAT_MOTION_MS)) { side }) togetherWith
+                (fadeOut(musicMotion(140)) + slideOutHorizontally(musicMotion(STAT_MOTION_MS)) { -side }) using
+                SizeTransform(clip = false) { _, _ -> musicMotion(STAT_MOTION_MS) }
+        }, label = "排行类别") { shown ->
+            val items = when (shown) {
+                RankKind.TRACK -> if (byTime) summary.topTracksByTime else summary.topTracks
+                RankKind.ARTIST -> summary.topArtists
+                RankKind.ALBUM -> summary.topAlbums
+            }
+            StatReorderColumn(items, { it.key }) { index, item ->
+                RankRow(index, item, shown, shown == RankKind.TRACK && byTime, shown == RankKind.TRACK && expanded == item.key) {
+                    expanded = if (expanded == item.key) null else item.key
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RankRow(index: Int, item: ListeningRank, kind: RankKind, byTime: Boolean, open: Boolean, onToggle: () -> Unit) {
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    Column(Modifier.fillMaxWidth().clickable(enabled = kind == RankKind.TRACK, onClick = onToggle).padding(vertical = 8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text((index + 1).toString().padStart(2, '0'), Modifier.width(28.dp), style = MaterialTheme.typography.titleSmall, color = muted)
+            RankArtwork(item, kind == RankKind.ARTIST)
+            Column(Modifier.weight(1f)) {
+                Text(item.title, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (item.subtitle.isNotBlank()) Text(item.subtitle, style = MaterialTheme.typography.bodySmall,
+                    color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            StatValue(if (byTime) formatListeningDuration(item.playedMs) else "${item.plays} 次", alignment = Alignment.CenterEnd) {
+                Text(it, style = MaterialTheme.typography.bodyMedium, color = muted)
+            }
+        }
+        AnimatedVisibility(open, enter = fadeIn(musicMotion(240)) + expandVertically(musicMotion(280)),
+            exit = fadeOut(musicMotion(140)) + shrinkVertically(musicMotion(240))) {
+            Text(
+                item.sources.entries.sortedByDescending { it.value }.joinToString("  ·  ") { "${sourceLabel(it.key)} ${it.value} 次" }
+                    .ifEmpty { "还没有听满一次" } + "  ·  共 ${formatListeningDuration(item.playedMs)}",
+                Modifier.padding(start = 82.dp, top = 4.dp), style = MaterialTheme.typography.bodySmall, color = muted)
         }
     }
 }
@@ -181,8 +218,9 @@ private fun QualityGroup(summary: ListeningSummary) = StatSection("音质与输�
     CardBody {
         ListeningShareRows(listOf("无损及以上" to summary.losslessMs, "Hi-Res" to summary.hiResMs, "USB 直通" to summary.usbMs),
             summary.playedMs)
-        Text("自然过渡接歌 ${summary.autoMixCount} 次", style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant)
+        StatValue("自然过渡接歌 ${summary.autoMixCount} 次") {
+            Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
     }
 }
 

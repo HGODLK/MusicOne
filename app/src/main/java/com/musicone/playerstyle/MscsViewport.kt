@@ -27,7 +27,7 @@ internal fun MscsViewport(spec: MscsViewportSpec, env: MscsEnvironment, modifier
     val page = frame?.let { spec.pages[it.id] }
     val interactive by remember(env) { derivedStateOf { env.shown } }
     val enabled = interactive && !env.router.blocked
-    val script = env.runtime.program?.let { rememberScriptSession(it, enabled) }
+    val script = env.runtime.program?.let { if (it.logic) null else rememberScriptSession(it, enabled) }
     val catalog = if (page != null) rememberMscsMenuCatalog(env) else null
     var retry by remember(frame) { mutableIntStateOf(0) }
     val content = if (page != null && catalog != null) rememberMscsRows(page, frame, catalog, enabled, retry) else null
@@ -118,6 +118,7 @@ internal fun MscsViewport(spec: MscsViewportSpec, env: MscsEnvironment, modifier
             row.action.isNotBlank() -> execute(row.action)
         }
     }
+    if (script != null && env.runtime.program.lyricInputs) BindScriptLyrics(script, env)
     if (script != null) LaunchedEffect(trackId) { script.input("track") }
     DisposableEffect(nav, env) { onDispose { nav.dispatch = {} } }
     SideEffect {
@@ -137,7 +138,7 @@ internal fun MscsViewport(spec: MscsViewportSpec, env: MscsEnvironment, modifier
                     song?.title.orEmpty(), song?.artists.orEmpty(), "playing" in env.active,
                     env.signals.value("@audio.level"), System.currentTimeMillis()) + scriptInputs(env) +
                     env.playback.state.value.let { playerPlaybackMode(it.shuffle, it.repeatMode).name } +
-                    if (env.runtime.program?.stageInputs == true) listOf(env.signals.stage?.singer().orEmpty()) +
+                    if (env.runtime.program.stageInputs) listOf(env.signals.stage?.singer().orEmpty()) +
                         stageSources.map(env.signals::value) else emptyList()
             }
             script.apply = { op, arg ->
@@ -180,7 +181,7 @@ internal fun MscsViewport(spec: MscsViewportSpec, env: MscsEnvironment, modifier
 
     // 共用封面的菜单保持底板，避免开合时透出下层播放信息。
     val sharedMenu = page?.sharedArtwork == true
-    val drawing = if (sharedMenu && env.runtime.program != null) {
+    val drawing = if (sharedMenu && env.runtime.program?.logic == false) {
         when {
             script?.opened == true -> script.marks.also { SideEffect { frame.lastDrawing = it } }
             !enabled || script != null -> frame.lastDrawing

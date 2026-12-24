@@ -36,12 +36,13 @@ internal fun <T> mscsTransition(timing: MscsTiming?, visibilityThreshold: T? = n
     ExperiencePreferences.options.reduceMotion -> snap()
     timing == null -> spring(1f, PHONE_PLAYER_TURN_STIFFNESS, visibilityThreshold)
     timing.spring != null -> spring(timing.spring.damping ?: 1f, timing.spring.stiffness ?: PHONE_PLAYER_TURN_STIFFNESS, visibilityThreshold)
+    timing.bezier != null -> tween(timing.durationMs, timing.delayMs, timing.easing)
     timing.curve == MscsCurve.SPRING -> {
         // 临界阻尼弹簧约 9.2 个时间常数走完，按作者写的时长反推刚度。
         val rate = 9.2f / (timing.durationMs.coerceAtLeast(50) / 1000f)
         spring(1f, rate * rate, visibilityThreshold)
     }
-    else -> tween(timing.durationMs, timing.delayMs, timing.curve.easing())
+    else -> tween(timing.durationMs, timing.delayMs, timing.easing)
 }
 
 /** 这次状态切换对元素而言由哪个条件引起；没有变化返回 null。 */

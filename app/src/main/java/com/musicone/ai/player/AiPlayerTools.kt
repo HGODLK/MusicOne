@@ -14,6 +14,7 @@ import com.musicone.playerstyle.draft.savePresetDraft
 import com.musicone.playerstyle.PlayerChoices
 import com.musicone.playerstyle.PlayerStyle
 import com.musicone.playerstyle.draft.PlayerDraft
+import com.musicone.playerstyle.draft.commitCheckedDraft
 import com.musicone.playerstyle.draft.PlayerDraftStoreSignal
 import com.musicone.playerstyle.draft.PlayerWorkspace
 import com.musicone.playerstyle.draft.PlayerWorkspaceFullException
@@ -176,14 +177,25 @@ internal class AiPlayerTools(context: Context, private val conversation: () -> S
                     manifest = embedMscsPreset(MscsPackage(manifest, emptyMap()), preset, key).manifest
                     val folder = "assets/presets/$key/"
                     presetFolders += folder
+                    assetRemovals.removeAll { it.startsWith(folder) }
                     assetWrites.removeAll { it.first.startsWith(folder) }
                     preset.assets.forEach { (path, bytes) -> assetWrites += folder + path.removePrefix("assets/") to bytes }
                 }
                 "put_luau" -> {
+                    flush()
                     val code = operation.getString("source").encodeToByteArray()
                     require(code.size in 1..com.musicone.playerstyle.SCRIPT_LIMIT && code.none { it == 0.toByte() })
+                    assetRemovals.removeAll { it == "scripts/main.luau" }
                     assetWrites += "scripts/main.luau" to code
-                    val runtime = JSONObject().put("language", "luau").put("apiVersion", 1).put("entry", "scripts/main.luau")
+                    val runtime = JSONObject(manifest.optJSONObject("runtime")?.toString() ?: "{}")
+                        .put("language", "luau").put("entry", "scripts/main.luau")
+                    if (operation.has("mode")) runtime.put("mode", operation.getString("mode"))
+                    if (operation.has("frames")) runtime.put("frames", operation.getBoolean("frames"))
+                    if (runtime.optString("mode") == "logic") runtime.put("apiVersion", 2)
+                    else runtime.remove("frames")
+                    if (operation.has("lyrics")) runtime.put("lyrics", operation.getBoolean("lyrics"))
+                    if (runtime.optBoolean("lyrics")) runtime.put("apiVersion", 2)
+                    else if (!runtime.has("apiVersion")) runtime.put("apiVersion", 1)
                     manifestOps += JSONObject().put("op", "set_manifest").put("changes",
                         JSONObject().put("capability", "croissant").put("runtime", runtime))
                 }
@@ -201,6 +213,7 @@ internal class AiPlayerTools(context: Context, private val conversation: () -> S
                         file.readBytes()
                     }
                         ?: throw IllegalArgumentException("operations[$index]：找不到编号为 $imageId 的素材，可能已被清理")
+                    assetRemovals.removeAll { it == path }
                     assetWrites += path to bytes
                 }
                 "remove_asset" -> {
@@ -215,22 +228,9 @@ internal class AiPlayerTools(context: Context, private val conversation: () -> S
         val nextManifest = manifest
         if (nextManifest.optString("capability") == "croissant")
             nextManifest.put("schemaVersion", com.musicone.playerstyle.MSCS_SCHEMA_VERSION)
-        // 同名引用重新复制时，先清掉上一份预设留下的素材。
-        var current = if (presetFolders.isEmpty()) draft else PlayerDraft(draft.id, draft.title, draft.origin, draft.conversation,
-            draft.createdAt, draft.updatedAt, draft.revision, draft.manifest,
-            draft.assets.filterKeys { path -> presetFolders.none(path::startsWith) })
-        for ((path, bytes) in assetWrites) {
-            val nextAssets = workspace.putAsset(current, path, bytes)
-            current = PlayerDraft(current.id, current.title, current.origin, current.conversation,
-                current.createdAt, current.updatedAt, current.revision, current.manifest, nextAssets)
-        }
-        val finalAssets = current.assets.toMutableMap().apply { assetRemovals.forEach(::remove) }
-        val changed = draft.changed(nextManifest, System.currentTimeMillis(), finalAssets)
-        workspace.save(changed)
-        PlayerDraftStoreSignal.bump()
-        return JSONObject().put("status", "saved").put("draftId", id).put("revision", changed.revision)
-            .put("assets", JSONArray(changed.assets.keys.sorted()))
-            .put("check", checkDraft(workspace.pack(changed)).json())
+        val result = workspace.commitCheckedDraft(draft, nextManifest, presetFolders, assetWrites, assetRemovals)
+        if (result.optString("status") == "saved") PlayerDraftStoreSignal.bump()
+        return result
     }
 
     private fun presentDraft(id: String, rawImages: List<String>, note: String): JSONObject {

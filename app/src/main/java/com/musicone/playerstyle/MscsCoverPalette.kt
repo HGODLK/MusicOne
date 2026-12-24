@@ -25,7 +25,7 @@ internal const val MSCS_COVER_PREFIX = "@cover."
 
 /** 可用的封面颜色；on 开头的用在同名底色上，保证看得清。 */
 internal val MSCS_COVER_COLORS = listOf("average", "onAverage", "accent",
-    "dark", "onDark", "accentOnDark", "light", "onLight", "accentOnLight")
+    "dark", "onDark", "accentOnDark", "light", "onLight", "accentOnLight", "muted") + (0..15).map { "cell$it" }
 
 internal data class MscsCoverToken(val name: String, val alpha: Float)
 
@@ -112,13 +112,16 @@ internal fun mscsCoverPalette(field: IntArray): Map<String, Any> {
         else listOf(WHITE, BLACK).maxBy { pure -> mscsContrast(pure, averageColor) }
     }
     return mapOf(
+        "muted" to tone(average, average[0], .035f),
         "average" to averageColor, "onAverage" to onAverage,
         "accent" to oklabToSrgb(vivid[0], vivid[1], vivid[2], 255),
         "dark" to dark, "onDark" to onDark,
         "accentOnDark" to readable(vivid, dark, maxOf(vivid[0], .7f), .02f, onDark),
         "light" to light, "onLight" to onLight,
         "accentOnLight" to readable(vivid, light, minOf(vivid[0], .58f), -.02f, onLight),
-    ).mapKeys { MSCS_COVER_PREFIX + it.key }
+    ).mapKeys { MSCS_COVER_PREFIX + it.key }.toMutableMap().apply {
+        for (i in 0..15) put("@cover.cell$i", field.getOrNull(i)?.takeIf { it ushr 24 >= 128 } ?: averageColor)
+    }
 }
 
 /** WCAG 正文对比度下限。 */

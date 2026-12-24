@@ -3,8 +3,6 @@ package com.musicone
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material3.*
@@ -97,22 +95,25 @@ internal fun AiExecutionSection(progress: String?, progressSteps: List<String> =
     streaming: Boolean = !progress.isNullOrBlank(), hasDetails: Boolean = false, details: @Composable () -> Unit = {}) {
     var overrideOpen by rememberSaveable(messageId) { mutableStateOf<Boolean?>(null) }
     val stepsExpanded = overrideOpen ?: streaming
-    val sectionHeight = windowHeightDp() * .5f
     Column(Modifier.fillMaxWidth()) {
         if (progressSteps.isNotEmpty() || !progress.isNullOrBlank() || hasDetails) {
             AiDisclosureRow("执行步骤", stepsExpanded, busy = !progress.isNullOrBlank(), onClick = { overrideOpen = !stepsExpanded })
             MioReveal(stepsExpanded) {
-            val scroll = rememberScrollState()
-            val follow = rememberAiScrollAutoFollow(scroll, active = !progress.isNullOrBlank())
-            Column(Modifier.fillMaxWidth().heightIn(max = sectionHeight)
-                .then(follow).verticalScroll(scroll).padding(start = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                progressSteps.filter(String::isNotBlank).forEach { step ->
-                    Text(step, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                val steps = remember(progressSteps) { progressSteps.filter(String::isNotBlank) }
+                val count = steps.size + if (hasDetails || !progress.isNullOrBlank()) 1 else 0
+                MioProcessItems(count, streaming, { it }, inlineShort = false) { index ->
+                    Column(Modifier.padding(start = 12.dp, top = if (index == 0) 0.dp else 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (index < steps.size) {
+                            Text(steps[index], style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        } else {
+                            if (!progress.isNullOrBlank()) Text(progress, style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            if (hasDetails) details()
+                        }
+                    }
                 }
-            progress?.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant) }
-            if (hasDetails) details()
-            }
             }
         }
     }

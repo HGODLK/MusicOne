@@ -237,6 +237,7 @@ private fun DrawScope.drawClippedLyricRaster(
 /** 逐字歌词绘制场景：缓存整句和各词段图层，逐字渐亮限 60fps，不影响其他动效帧率。 */
 internal class LyricWordRenderScene private constructor(
     private val staticLayer: GraphicsLayer,
+    private val tint: ((Float) -> ColorFilter)?,
     private val prepareDynamic: () -> DynamicLyricWordRenderScene,
 ) {
     private var dynamic: DynamicLyricWordRenderScene? = null
@@ -249,9 +250,11 @@ internal class LyricWordRenderScene private constructor(
 
     fun layerFor(motion: LyricWordLightMotion): GraphicsLayer {
         val revision = motion.renderRevision
-        if (!motion.drawing) return staticLayer
+        if (!motion.drawing) return staticLayer.also { if (tint != null) it.colorFilter = null }
         if (dynamic == null && !LyricSceneQueue.Main.admit(motion.rowFocused, queued)) {
             queued = true
+            // 整行着色此时已经让给逐字绘制，排队的整句要自己带上未唱颜色，否则会先全亮一下再变暗。
+            if (tint != null) staticLayer.colorFilter = tint.invoke(motion.lineProgress)
             return staticLayer
         }
         val animated = dynamic ?: playbackTrace("MusicOne:lyric-words-prepare") {
@@ -395,7 +398,7 @@ internal class LyricWordRenderScene private constructor(
                 DynamicLyricWordRenderScene(scene, nodes, base, tint, wave)
             }
             // 所有节点由绘制缓存持有，布局失效或行退出时交回 Compose 的图层池。
-            LyricWordRenderScene(staticLayer, prepareDynamic)
+            LyricWordRenderScene(staticLayer, tint, prepareDynamic)
         }
     }
 }

@@ -10,7 +10,8 @@ import com.musicone.playerpage.PlayerPageInsets
 import androidx.compose.ui.unit.dp
 
 /** 要截的一张图：哪种形态、处在什么状态。[states] 里的键打开，前面加 ! 表示关上。 */
-internal data class PlayerShot(val form: String, val states: Set<String> = emptySet(), val playing: Boolean = true, val dark: Boolean = true)
+internal data class PlayerShot(val form: String, val states: Set<String> = emptySet(), val playing: Boolean = true, val dark: Boolean = true,
+    val positionMs: Long? = null, val seekMs: Long? = null, val elapsedMs: Long? = null, val inspect: Boolean = false, val outline: Boolean = false)
 
 /** 渲染用的屏幕，尺寸以 dp 计，已经转到页面朝向。 */
 internal class PreviewDevice(val form: String, val width: Float, val height: Float, val density: Float, val insets: PlayerPageInsets,

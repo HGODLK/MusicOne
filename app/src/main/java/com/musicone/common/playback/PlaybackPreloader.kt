@@ -4,6 +4,8 @@ import android.content.Context
 import com.musicone.sourceintegration.*
 import androidx.media3.common.Player
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.flowOn
 
 /**
  * 后台预加载：当前歌起播后按 0s／2s／5s 探测后续五首，
@@ -73,9 +75,20 @@ internal class PlaybackPreloader(
     fun observe(state: () -> MusicOneUiState, switching: () -> Boolean, player: () -> Player?,
         qualityQueryWaiting: () -> Boolean = { false }) {
         if (observeJob != null) return
-        val feedback = PlaybackPreloadMonitor(timing, state, switching, context::hasMusicNetwork)
+        // 播放事件与轮询共用网络快照，避免在起播回调同步跨进程查询网络能力。
+        var online = false
+        val feedback = PlaybackPreloadMonitor(timing, state, switching) { online }
         monitor = feedback
         observeJob = scope.launch {
+            launch {
+                musicNetworkChanges(context).catch {
+                    // 系统拒绝注册监听时，沿用原轮询间隔，在后台检查网络。
+                    while (currentCoroutineContext().isActive) {
+                        emit(runCatching { context.hasMusicNetwork() }.getOrDefault(false))
+                        delay(250L)
+                    }
+                }.flowOn(Dispatchers.IO).collect { online = it }
+            }
             try {
                 while (isActive) {
                     feedback.refresh()
@@ -88,7 +101,7 @@ internal class PlaybackPreloader(
                         transport.playWhenReady, transport.playbackState, transport.playerError != null)
                     // 用户正在切音质或等音质列表时，暂停预加载把带宽和请求让出来。
                     val active = current != null && !snapshot.qualityChanging && !qualityQueryWaiting() &&
-                        !switching() && context.hasMusicNetwork()
+                        !switching() && online
                     val canProbe = active && playbackPreloadCanProbe(playing && snapshot.isPlaying, paused)
                     val buffered = transport?.let { (it.bufferedPosition - it.currentPosition).coerceAtLeast(0L) } ?: 0L
                     val local = current?.source == MusicSource.LOCAL
@@ -142,14 +155,20 @@ internal class PlaybackPreloader(
 
     private fun reconcile(snapshot: MusicOneUiState, elapsed: Long, canDownload: Boolean, paused: Boolean) {
         val targets = nextPlaybackPreloadTracks(snapshot, PRELOAD_AUDIO_SOURCES, PLAYBACK_PRELOAD_PROBE_COUNT)
-        val keys = targets.mapTo(hashSetOf(), ::key)
+        // 一轮内同一音源的账号、会员和命名空间只读取一次，异步返回时仍重新校验。
+        val bySource = mutableMapOf<MusicSource, Key>()
+        val targetKeys = targets.map { track ->
+            val first = bySource.getOrPut(track.source) { key(track) }
+            if (first.id == track.id) first else first.copy(id = track.id)
+        }
+        val keys = targetKeys.toHashSet()
         tasks.keys.filter { it !in keys }.forEach { tasks.remove(it)?.cancel() }
         entries.retain(keys)
         val now = ticketNowMs()
         val probeBusy = tasks.values.any { it.probeJob?.isActive == true }
         var probeStarted = false
         targets.forEachIndexed { index, track ->
-            val key = key(track)
+            val key = targetKeys[index]
             // 队列插歌或调整顺序后，歌曲的顺位变了，按新顺位重新安排预加载。
             tasks[key]?.takeIf { it.roleIndex != index }?.let { stale ->
                 stale.cancel()
@@ -213,11 +232,12 @@ internal class PlaybackPreloader(
         val key = task.key
         val now = ticketNowMs()
         entries.work(key, now)
-        val preferred = PlaybackOptions.effective(context, qualities.read(track.source), track.source)
-            .playbackEquivalent()
-        val cached = qualityCache.read(track)
-        val ticket = entries.peek(key, now)
         try {
+            val (preferred, cached) = withContext(Dispatchers.IO) {
+                PlaybackOptions.effective(context, qualities.read(track.source), track.source)
+                    .playbackEquivalent() to qualityCache.read(track)
+            }
+            val ticket = entries.peek(key, ticketNowMs())
             val resolved = resolveTarget(track, preferred, cached, ticket, compare)
             if (resolved == null) {
                 entries.failed(key, ticketNowMs(), retryable = true)

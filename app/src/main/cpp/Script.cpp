@@ -9,6 +9,21 @@
 
 namespace {
 using Clock = std::chrono::steady_clock;
+// 只回传行号。脚本自定义错误可能含有歌词、设置或控制字符。
+thread_local int errorLine = 0;
+int sourceLine(const char* msg) {
+    if (!msg) return 0;
+    for (const char* p = msg; *p; ++p) {
+        if (*p != ':' || p[1] < '0' || p[1] > '9') continue;
+        int n = 0;
+        for (++p; *p >= '0' && *p <= '9'; ++p) {
+            if (n > 1000000) return 0;
+            n = n * 10 + *p - '0';
+        }
+        return *p == ':' ? n : 0;
+    }
+    return 0;
+}
 struct Machine {
     size_t used = 0;
     lua_State* vm = nullptr;
@@ -55,11 +70,16 @@ std::string input(JNIEnv* env, jbyteArray a) {
 }
 }
 extern "C" JNIEXPORT jlong JNICALL Java_com_musicone_playerstyle_ScriptVm_start(JNIEnv* e, jobject, jbyteArray source) {
+    errorLine = 0;
     Machine* m = new Machine();
     try {
         auto bytecode = Luau::compile(input(e, source));
         auto L = m->vm = lua_newstate(budget, m);
-        if (!L || bytecode.empty() || bytecode[0] == 0) { delete m; return 0; }
+        if (!L || bytecode.empty() || bytecode[0] == 0) {
+            if (bytecode.size() > 1 && bytecode[0] == 0) errorLine = sourceLine(bytecode.c_str() + 1);
+            delete m;
+            return 0;
+        }
         luaL_openlibs(L);
         for (auto key : {"os","debug","getfenv","setfenv","collectgarbage","gcinfo","newproxy","print","require","loadstring","coroutine","buffer"}) {
             lua_pushnil(L); lua_setglobal(L, key);
@@ -71,11 +91,13 @@ extern "C" JNIEXPORT jlong JNICALL Java_com_musicone_playerstyle_ScriptVm_start(
         m->deadline = Clock::now() + std::chrono::milliseconds(40);
         if (!luau_load(L, "main", bytecode.data(), bytecode.size(), 0) && !lua_pcall(L, 0, 1, 0) && lua_isfunction(L, -1))
             return reinterpret_cast<jlong>(m);
+        if (lua_type(L, -1) == LUA_TSTRING) errorLine = sourceLine(lua_tostring(L, -1));
     } catch (...) {}
     delete m;
     return 0;
 }
 extern "C" JNIEXPORT jbyteArray JNICALL Java_com_musicone_playerstyle_ScriptVm_step(JNIEnv* e, jobject, jlong handle, jbyteArray data) {
+    errorLine = 0;
     auto& m = *reinterpret_cast<Machine*>(handle);
     try {
         auto L = m.vm;
@@ -84,7 +106,11 @@ extern "C" JNIEXPORT jbyteArray JNICALL Java_com_musicone_playerstyle_ScriptVm_s
         m.output.clear(); m.lines = 0;
         lua_pushvalue(L, 1);
         lua_pushlstring(L, event.data(), event.size());
-        if (lua_pcall(L, 1, 0, 0) || Clock::now() > m.deadline) return nullptr;
+        if (lua_pcall(L, 1, 0, 0)) {
+            if (lua_type(L, -1) == LUA_TSTRING) errorLine = sourceLine(lua_tostring(L, -1));
+            return nullptr;
+        }
+        if (Clock::now() > m.deadline) return nullptr;
         auto result = e->NewByteArray(m.output.size());
         if (result) e->SetByteArrayRegion(result, 0, m.output.size(), reinterpret_cast<const jbyte*>(m.output.data()));
         return result;
@@ -92,4 +118,7 @@ extern "C" JNIEXPORT jbyteArray JNICALL Java_com_musicone_playerstyle_ScriptVm_s
 }
 extern "C" JNIEXPORT void JNICALL Java_com_musicone_playerstyle_ScriptVm_stop(JNIEnv*, jobject, jlong handle) {
     delete reinterpret_cast<Machine*>(handle);
+}
+extern "C" JNIEXPORT jint JNICALL Java_com_musicone_playerstyle_ScriptVm_errorLine(JNIEnv*, jobject) {
+    return errorLine;
 }

@@ -40,6 +40,7 @@ internal class SettingsNavigation {
         destination = SettingsDestination.PLAYER_SETTINGS
     }
 
+    fun openPlayerMarket() { forward = true; destination = SettingsDestination.PLAYER_MARKET }
     fun openCustomFonts() { forward = true; destination = SettingsDestination.CUSTOM_FONTS }
     fun openAudioEffects() { forward = true; destination = SettingsDestination.AUDIO_EFFECTS }
     fun openListeningStats() { forward = true; destination = SettingsDestination.LISTENING_STATS }
@@ -79,6 +80,7 @@ internal class SettingsNavigation {
             SettingsDestination.MUSIC_LIBRARY -> SettingsDestination.SETTINGS
             SettingsDestination.AI_ASSISTANT -> SettingsDestination.SETTINGS
             SettingsDestination.PLAYER_SETTINGS -> SettingsDestination.PLAYER_MANAGER
+            SettingsDestination.PLAYER_MARKET -> SettingsDestination.PLAYER_MANAGER
             SettingsDestination.PLAYER_MANAGER -> SettingsDestination.SETTINGS
             SettingsDestination.CUSTOM_FONTS -> SettingsDestination.SETTINGS
             SettingsDestination.AUDIO_EFFECTS -> SettingsDestination.SETTINGS

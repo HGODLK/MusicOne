@@ -123,49 +123,51 @@ internal class HostPlayerComponents(
             RemoteArtwork(track.artworkUrl, track.artworkStart, track.artworkEnd, track.artworkMark, modifier, 14.sp, shape, maxSide = 256)
             return
         }
-        val frame by rememberPlayerArtwork(track)
+        val preview by rememberPlayerArtwork(track)
         // 开合途中按飞行的圆角裁，圆形封面才能和播放条的方形互相变过去；停稳后用自己的外形。
         val corner = LocalHostElementCorner.current.takeIf { LocalHostElementSelfClip.current }
         val stretch = LocalHostElementStretch.current.takeIf { corner != null }
-        ReadyArtworkCrossfade(
-            frame = frame,
-            durationMillis = 420,
-            modifier = if (corner == null) modifier else modifier.graphicsLayer {
-                this.shape = corner()?.let { radius ->
-                    val round = hostFlightRadius(radius, stretch?.invoke())
-                    if (round.x == round.y) RoundedCornerShape(radius) else GenericShape { area, _ ->
-                        addRoundRect(RoundRect(Rect(Offset.Zero, area), round)) }
-                } ?: (shape as? HostLiveShape)?.now() ?: shape
-                clip = true
-            },
-            modulateAlpha = true,
-            autoMixDriven = item == null,
-        ) { current ->
-            val bitmap = current.bitmap
-            if (bitmap != null && stretch != null) {
-                val image = remember(bitmap) { bitmap.asImageBitmap() }
-                // 共享飞行期间按屏幕实时显示框比例 Crop 绘制，避免非正方形槽位经 hostFlightFill 二次放大并在落地瞬间缩回。
-                androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
-                    drawCoverBitmap(
-                        image,
-                        Rect(Offset.Zero, size),
-                        destinationAspectRatio = hostFlightAspectRatio(size, stretch()),
+        SizedPlayerCover(track, preview, modifier) { frame, measured ->
+            ReadyArtworkCrossfade(
+                frame = frame,
+                durationMillis = 420,
+                modifier = if (corner == null) measured else measured.graphicsLayer {
+                    this.shape = corner()?.let { radius ->
+                        val round = hostFlightRadius(radius, stretch?.invoke())
+                        if (round.x == round.y) RoundedCornerShape(radius) else GenericShape { area, _ ->
+                            addRoundRect(RoundRect(Rect(Offset.Zero, area), round)) }
+                    } ?: (shape as? HostLiveShape)?.now() ?: shape
+                    clip = true
+                },
+                modulateAlpha = true,
+                autoMixDriven = item == null,
+            ) { current ->
+                val bitmap = current.bitmap
+                if (bitmap != null && stretch != null) {
+                    val image = remember(bitmap) { bitmap.asImageBitmap() }
+                    // 共享飞行期间按屏幕实时显示框比例 Crop 绘制，避免非正方形槽位经 hostFlightFill 二次放大并在落地瞬间缩回。
+                    androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
+                        drawCoverBitmap(
+                            image,
+                            Rect(Offset.Zero, size),
+                            destinationAspectRatio = hostFlightAspectRatio(size, stretch()),
+                        )
+                    }
+                } else {
+                    ArtworkBitmapOrPlaceholder(
+                        bitmap = bitmap,
+                        start = current.identity.start,
+                        end = current.identity.end,
+                        mark = current.identity.mark,
+                        modifier = if (stretch == null) Modifier.fillMaxSize() else Modifier.fillMaxSize().graphicsLayer {
+                            val fill = hostFlightFill(stretch())
+                            scaleX = fill.x
+                            scaleY = fill.y
+                        },
+                        markSize = 24.sp,
+                        shape = if (corner == null) shape else RectangleShape,
                     )
                 }
-            } else {
-                ArtworkBitmapOrPlaceholder(
-                    bitmap = bitmap,
-                    start = current.identity.start,
-                    end = current.identity.end,
-                    mark = current.identity.mark,
-                    modifier = if (stretch == null) Modifier.fillMaxSize() else Modifier.fillMaxSize().graphicsLayer {
-                        val fill = hostFlightFill(stretch())
-                        scaleX = fill.x
-                        scaleY = fill.y
-                    },
-                    markSize = 24.sp,
-                    shape = if (corner == null) shape else RectangleShape,
-                )
             }
         }
     }

@@ -24,15 +24,17 @@ import androidx.compose.ui.unit.dp
 internal fun LibraryFormsOverlay(ui: MusicLibraryUiController, backdrop: GraphicsLayer, bounds: Rect) {
     var retainedForm by remember { mutableStateOf<LibraryEditForm?>(null) }
     var retainedPreview by remember { mutableStateOf<MusicArchivePreview?>(null) }
-    val visible = ui.form != null || ui.preview != null
-    SideEffect { if (visible) { retainedForm = ui.form; retainedPreview = ui.preview } }
-    fun dismiss() { if (!ui.busy) { ui.form = null; ui.preview?.folder?.deleteRecursively(); ui.preview = null } }
+    var exporting by remember { mutableStateOf(false) }
+    val visible = ui.exportDialog || ui.form != null || ui.preview != null
+    SideEffect { if (visible) { exporting = ui.exportDialog; retainedForm = ui.form; retainedPreview = ui.preview } }
+    fun dismiss() { if (!ui.busy) { ui.form = null; ui.exportDialog = false; ui.preview = null } }
     AnimatedVisibility(visible, enter = fadeIn(musicMotion(220)) + scaleIn(musicMotion(280), initialScale = .84f),
         exit = fadeOut(musicMotion(180)) + scaleOut(musicMotion(220), targetScale = .92f)) {
         Box(Modifier.fillMaxSize().imePadding().clickable(remember { MutableInteractionSource() }, null) { dismiss() }, contentAlignment = Alignment.Center) {
             MusicOneBackdropGlass(backdrop, bounds, Modifier.padding(24.dp).widthIn(max = 420.dp).fillMaxWidth()
                 .clickable(remember { MutableInteractionSource() }, null) {}, RoundedCornerShape(28.dp), containerColor = playlistMenuContainer) {
                 Column(Modifier.heightIn(max = 600.dp).verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    if (exporting) ArchiveExportChoices(ui)
                     retainedForm?.let { form ->
                         Text(form.title, style = MaterialTheme.typography.titleLarge)
                         form.detail?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
@@ -51,6 +53,7 @@ internal fun LibraryFormsOverlay(ui: MusicLibraryUiController, backdrop: Graphic
                         Text("合并预览：$songConflicts 首已有歌曲、$listConflicts 个已有歌单；其余作为新增内容。", style = MaterialTheme.typography.bodySmall)
                         Text("同身份歌曲与歌单合并，保留已有自定义资料；综合歌单合并到现有唯一歌单。", style = MaterialTheme.typography.bodySmall)
                         if (!preview.containsAudio) Text("本地文件需在此设备重新关联目录，订阅需登录对应账号后刷新。", style = MaterialTheme.typography.bodySmall)
+                        ArchiveImportChoices(ui, preview)
                         LibraryActionRow("确认合并", if (preview.containsAudio) "音频保存到应用音乐库" else null, !ui.busy) { ui.mergeArchive() }
                         if (preview.containsAudio) LibraryActionRow("选择音频保存文件夹", enabled = !ui.busy, onClick = ui.chooseArchiveDirectory)
                     }

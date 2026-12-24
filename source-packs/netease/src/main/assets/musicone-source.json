@@ -33,8 +33,8 @@
     "pageColorArgb": 4293414736,
     "radioColorArgb": 4289931307,
     "radioLabel": "猜你喜欢",
-    "lineLeadMs": 745,
-    "wordLeadMs": -100,
+    "lineLeadMs": 145,
+    "wordLeadMs": -700,
     "radioPaletteLight": [4289931307, 4294964724, 4294948274, 4294965495, 4284355093],
     "radioPaletteDark": [4291376698, 4294964980, 4294951100, 4294962667, 4285341988]
   }

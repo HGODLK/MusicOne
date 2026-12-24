@@ -62,6 +62,7 @@ internal enum class SettingsDestination {
     CUSTOM_FONTS,
     PLAYER_MANAGER,
     PLAYER_SETTINGS,
+    PLAYER_MARKET,
     AUDIO_EFFECTS,
     LISTENING_STATS,
 }

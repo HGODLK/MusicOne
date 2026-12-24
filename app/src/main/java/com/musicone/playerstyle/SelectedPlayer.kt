@@ -117,17 +117,24 @@ internal fun createMscsRuntime(context: Context, pack: MscsPackage, styleKey: St
     page: MscsPageState = createMscsPageState(pack, styleKey, mscsPreferences(context))): MscsRuntime {
     val assets = MscsAssets(pack.assets, mscsUserImageDirectory(context, styleKey), File(context.cacheDir, "mscs_fonts"))
     assets.prepareFonts()
-    val layouts = MSCS_LAYOUT_FORMS.mapNotNull { form -> mscsLayoutOrNull(pack, form) }
-    return MscsRuntime(assets, page,
-        layouts.flatMapTo(HashSet()) { mscsBoundSignals(it) }.apply {
-            if (pack.manifest.optString("capability") == "croissant" &&
-                pack.manifest.optJSONObject("runtime")?.optBoolean("audio") == true) add("@audio.level")
-        }, mscsMentionedStates(pack),
+    val audio = pack.manifest.optString("capability") == "croissant" &&
+        pack.manifest.optJSONObject("runtime")?.optBoolean("audio") == true
+    val frames = pack.manifest.optJSONObject("runtime")?.let { it.optString("mode") == "logic" && it.optBoolean("frames") } == true
+    val forms = MSCS_LAYOUT_FORMS.mapNotNull { form ->
+        mscsLayoutOrNull(pack, form)?.let { layout ->
+            val signals = mscsBoundSignals(layout).toMutableSet()
+            if (audio) signals.add("@audio.level")
+            if (frames) { signals.add("@time.elapsed"); signals.add("@progress.smooth") }
+            form to signals
+        }
+    }.toMap()
+    return MscsRuntime(assets, page, forms.values.flatten().toSet(), mscsMentionedStates(pack),
         mscsProgram(pack)?.let { source ->
             val api = if (pack.manifest.optJSONObject("runtime")?.opt("settings") == true)
                 ScriptSettings(styleKey, parseMscsSettings(pack.manifest)) else null
-            ScriptProgram(source, styleKey, api, pack.manifest.optJSONObject("runtime")?.optBoolean("lyricStage") == true)
-        })
+            val runtime = pack.manifest.getJSONObject("runtime")
+            ScriptProgram(source, styleKey, api, runtime.optBoolean("lyricStage"), runtime.optBoolean("lyrics"), runtime.optString("mode") == "logic", runtime.optInt("apiVersion") == 2, frames)
+        }, forms)
 }
 
 private fun mscsLayoutOrNull(pack: MscsPackage, form: String): JSONObject? =
@@ -142,7 +149,7 @@ internal class MscsScene(val background: MscsBackgroundSpec?, val elements: List
     val images: MscsRenderImageCache = MscsRenderImageCache(),
     val automixColor: Boolean = false, val retainOnClose: Boolean = false,
     /** 布局级闲置触发，已按设置解析好时长。 */
-    val idleActions: List<MscsIdleAction> = emptyList()) {
+    val idleActions: List<MscsIdleAction> = emptyList(), val form: String = "", val coverValues: Map<String, Any> = emptyMap()) {
     private val shared = elements.mapNotNullTo(mutableSetOf()) { it.shared }
     /** 飞入途中的圆角与静止时一致；圆形由飞行层按封面实际大小收到半径。 */
     private val artworkCorner = elements.firstOrNull { it.shared == PlayerSharedElement.ARTWORK }?.spec?.style

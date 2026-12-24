@@ -21,7 +21,7 @@ internal fun rememberListeningSummary(range: ListeningRange, limit: Int = 10): S
         value = withContext(Dispatchers.IO) {
             val today = LocalDate.now()
             val days = range.days(today)
-            runCatching { ListeningStats.summarize(store.rows(days), days, limit, today) }.getOrNull()
+            runCatching { ListeningStats.summarize(store.rows(days), days, limit, today).copy(range = range) }.getOrNull()
         }
     }
 }

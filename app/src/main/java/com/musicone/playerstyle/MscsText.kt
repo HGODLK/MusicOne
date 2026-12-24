@@ -41,7 +41,7 @@ import java.util.Locale
 /** 自定义文字里能嵌入的内容；写法为花括号加名称。 */
 internal val MSCS_TEXT_FIELDS = listOf("title", "artist", "album", "quality", "codec", "sampleRate", "bitDepth", "bitrate",
     "position", "duration", "remaining", "clock", "date", "weekday", "index", "count", "prevLyric", "lyric", "translation", "nextLyric",
-    "nextTitle", "nextArtist", "previousTitle", "previousArtist")
+    "nextTitle", "nextArtist", "previousTitle", "previousArtist", "output", "audioSummary", "sourceName", "previousAlbum", "nextAlbum")
 private val MSCS_FIELD = Regex("\\{([A-Za-z]+)(?::([^{}]+))?\\}")
 /** 可以另写格式的时间类内容，如 {clock:HH:mm:ss} 或内置汉字格式 {clock:zhFull} / {clock:zhHour} / {clock:zhMin}。 */
 private val MSCS_TIME_FIELDS = mapOf("clock" to "HH:mm", "date" to "M月d日", "weekday" to "EEEE")
@@ -86,7 +86,7 @@ internal fun mscsTextFields(template: String): Set<String> = MSCS_FIELD.findAll(
 internal fun mscsLyricIndex(times: List<Long>, positionMs: Long): Int = times.indexOfLast { it <= positionMs }
 
 @Composable
-internal fun MscsText(extras: MscsElementExtras, env: MscsEnvironment, modifier: Modifier) {
+internal fun MscsText(extras: MscsElementExtras, env: MscsEnvironment, modifier: Modifier, id: String) {
     val style = LocalHostElementStyle.current
     val original by rememberMscsText(extras.text.orEmpty(), env)
     val singer by remember(env) { derivedStateOf { env.signals.stage?.singer().orEmpty() } }
@@ -100,7 +100,15 @@ internal fun MscsText(extras: MscsElementExtras, env: MscsEnvironment, modifier:
         ?.let { com.musicone.playerTextMarqueeEnabled(it.phase, it.targetContentHandoff) } ?: true
     val baseStyle = TextStyle(fontSize = 14.sp, lineHeight = 19.sp).styled(style)
     val customLineHeight = (style.lineHeight ?: style.lyrics?.lineHeight)?.let { (baseStyle.fontSize.value * it).sp }
+    val metrics = env.live?.metrics?.get(id)
+    val density = androidx.compose.ui.platform.LocalDensity.current.density
     Text(
+        onTextLayout = if (metrics == null) ({ _ -> }) else { layout: androidx.compose.ui.text.TextLayoutResult ->
+            metrics.value = mapOf("textWidth" to layout.multiParagraph.maxIntrinsicWidth / density,
+                "textHeight" to layout.multiParagraph.height / density, "baseline" to layout.firstBaseline / density,
+                "lineCount" to layout.lineCount.toFloat(),
+                "overflow" to if (layout.hasVisualOverflow || (0 until layout.lineCount).any(layout::isLineEllipsized)) 1f else 0f)
+        },
         text = if (style.fontFamily == null) musicOneUiAnnotatedString(text) else AnnotatedString(text),
         modifier = when {
             single && extras.marquee -> modifier.softMarquee(running = marqueeRunning, text = text,
@@ -147,6 +155,11 @@ private fun rememberMscsText(template: String, env: MscsEnvironment): State<Stri
                 "artist" -> track?.let { playerPrimaryArtists(it.artists) }
                 "album" -> track?.album
                 "quality" -> track?.let { if (it.source == MusicSource.LOCAL) "原始" else state.activeQuality?.displayCompactLabel(it.source) }
+                "output" -> audio()?.output
+                "audioSummary" -> audio()?.summary
+                "sourceName" -> track?.source?.name
+                "nextAlbum" -> next()?.album
+                "previousAlbum" -> previous()?.album
                 "codec" -> audio()?.codec
                 "sampleRate" -> audio()?.sampleRate?.takeIf { it > 0 }?.let { "${trimmed(it / 1000.0)} kHz" }
                 "bitDepth" -> audio()?.bitDepth?.takeIf { it > 0 }?.let { "$it bit" }

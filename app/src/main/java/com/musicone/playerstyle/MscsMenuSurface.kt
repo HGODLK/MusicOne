@@ -17,6 +17,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 import com.musicone.*
 import com.musicone.playerpage.lyricsDataOrNull
+import com.musicone.sourceintegration.collectPlaybackState
 import kotlin.math.*
 
 @Composable
@@ -135,7 +136,8 @@ private fun MscsMenuRowsList(spec: MscsViewportSpec, frame: MscsMenuFrame, rows:
 @Composable
 private fun MscsMenuPreviewPane(spec: MscsViewportSpec, pane: MscsMenuPreview, selected: MscsMenuRow, count: Int,
     index: Int, depth: Int, env: MscsEnvironment, modifier: Modifier) {
-    val current = env.playback.state.value.currentTrack
+    // 订阅播放状态，切歌后预览里的封面和歌名随之刷新。
+    val current by env.playback.collectPlaybackState { it.currentTrack }
     val row = if (selected.cover == null && selected.track == null && selected.key == null)
         selected.copy(cover = current?.artworkUrl) else selected
     BoxWithConstraints(modifier.clipToBounds()

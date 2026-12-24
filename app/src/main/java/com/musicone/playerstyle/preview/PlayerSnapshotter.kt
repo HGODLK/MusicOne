@@ -59,7 +59,7 @@ import org.json.JSONArray
 internal class SnapshotUnavailable(message: String) : IllegalStateException(message)
 
 internal class PlayerSnapshot(val shot: PlayerShot, val image: ByteArray, val width: Int, val height: Int,
-    /** 画面里有一直在动的内容，取到的是其中一刻。 */ val moving: Boolean, val elements: PreviewReport)
+    /** 画面里有一直在动的内容，取到的是其中一刻。 */ val moving: Boolean, val elements: PreviewReport, val previewStats: org.json.JSONObject? = null)
 
 /**
  * 在私有虚拟屏里把播放器画出来并取图。一批图共用一块虚拟屏，取完立即销毁；同一时间只有一批。
@@ -134,7 +134,15 @@ internal class PlayerSnapshotter(context: Context) {
                 SourceLyricTiming() }
             shots.map { shot ->
                 val preset = PreparedPreset(pack) { createMscsRuntime(app, it, PREVIEW_STYLE_KEY, pageState(it, shot)) }
-                PreviewWork(shot, previewDevice(app, shot.form), preset, song, lyrics)
+                val duration = song.track.durationMs.coerceAtLeast(0L)
+                val simulated = shot.positionMs?.let { PreviewSong(song.track, song.queue, it.coerceAtMost(duration), song.lyrics, song.fromCurrent) }
+                shot.seekMs?.let {
+                    preset.runtime.seeking = true
+                    preset.runtime.simulatedSeek = it.coerceAtMost(duration)
+                }
+                preset.runtime.simulatedTime = shot.elapsedMs
+                preset.runtime.inspect = shot.inspect
+                PreviewWork(shot, previewDevice(app, shot.form), preset, simulated ?: song, lyrics)
             }
         }
     }
@@ -165,6 +173,8 @@ private class SnapshotStage(private val app: Context, private val width: Int, pr
     private var latest: Image? = null
     @Volatile private var lastFrameAt = 0L
     @Volatile private var composedAt = 0L
+    private var observedFrames = 0
+    private var maxIntervalMs = 0L
 
     suspend fun replay(next: PreviewWork, plan: PreviewPlan, check: () -> Unit) {
         work = next
@@ -184,7 +194,9 @@ private class SnapshotStage(private val app: Context, private val width: Int, pr
                 val image = runCatching { source.acquireLatestImage() }.getOrNull() ?: return@synchronized
                 latest?.close()
                 latest = image
-                lastFrameAt = SystemClock.uptimeMillis()
+                val now = SystemClock.uptimeMillis()
+                if (observedFrames++ > 0) maxIntervalMs = maxOf(maxIntervalMs, now - lastFrameAt)
+                lastFrameAt = now
             }
         }, Handler(thread.looper))
         frames.surface
@@ -212,6 +224,7 @@ private class SnapshotStage(private val app: Context, private val width: Int, pr
 
     suspend fun shoot(next: PreviewWork): PlayerSnapshot {
         composedAt = 0L
+        synchronized(frameLock) { observedFrames = 0; maxIntervalMs = 0L }
         work = next
         val moving = !awaitStill(next.preset.runtime.assets, previewSettleMs(next))
         val report = readPreview((root?.getChildAt(0) as? RootForTest)?.semanticsOwner, next)
@@ -220,10 +233,15 @@ private class SnapshotStage(private val app: Context, private val width: Int, pr
             val bitmap = synchronized(frameLock) { latest?.let { copyFrame(it, device.widthPx, device.heightPx) } }
                 ?: throw SnapshotUnavailable("没有取到画面，等回到应用再截；可以先看布局信息")
             val checked = report.withContrast(bitmap)
+            val stats = if (!next.shot.inspect) null else synchronized(frameLock) {
+                org.json.JSONObject().put("frames", observedFrames).put("maxIntervalMs", maxIntervalMs)
+                    .put("previewMs", SystemClock.uptimeMillis() - composedAt)
+            }
+            val rendered = if (next.shot.outline) checked.outline(bitmap) else bitmap
             val scale = (LONG_SIDE.toFloat() / maxOf(bitmap.width, bitmap.height)).coerceAtMost(1f)
-            val small = if (scale == 1f) bitmap else Bitmap.createScaledBitmap(bitmap, (bitmap.width * scale).toInt(), (bitmap.height * scale).toInt(), true)
+            val small = if (scale == 1f) rendered else Bitmap.createScaledBitmap(rendered, (bitmap.width * scale).toInt(), (bitmap.height * scale).toInt(), true)
             val bytes = ByteArrayOutputStream().also { small.compress(Bitmap.CompressFormat.JPEG, 85, it) }.toByteArray()
-            PlayerSnapshot(next.shot, bytes, small.width, small.height, moving, checked)
+            PlayerSnapshot(next.shot, bytes, small.width, small.height, moving, checked, stats)
         }
     }
 

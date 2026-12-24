@@ -30,6 +30,15 @@ internal class PlayerDraft(val id: String, val title: String, val origin: String
     }
 }
 
+/** Mio 做出的播放器统一署名；以后投稿时改用投稿人的 GitHub 账号名。 */
+internal const val MIO_PLAYER_AUTHOR = "Mio"
+
+/** 播放器草稿没写作者时补上 Mio；从现有播放器复制来的草稿保留原作者，预设不处理。 */
+internal fun withDraftAuthor(manifest: JSONObject): JSONObject {
+    if (manifest.optString("format") == MSCS_FORMAT && manifest.optString("author").isBlank()) manifest.put("author", MIO_PLAYER_AUTHOR)
+    return manifest
+}
+
 /** 空白草稿：[form] 一张能用的基础布局，从这里开始改。 */
 internal fun blankPlayerManifest(id: String, name: String, form: String): JSONObject {
     fun element(type: String, x: Double, y: Double, vararg fields: Pair<String, Any>) = JSONObject().put("id", type).put("type", type)
@@ -48,7 +57,7 @@ internal fun blankPlayerManifest(id: String, name: String, form: String): JSONOb
         element("controls", .72, .8, "width" to .4, "heightDp" to 64),
     )
     return JSONObject().put("format", MSCS_FORMAT).put("schemaVersion", MSCS_SCHEMA_VERSION).put("capability", "default").put("id", id).put("name", name)
-        .put("version", "1.0").put("layouts", JSONObject().put(form, JSONObject().put("contentColor", "@cover.onDark")
+        .put("author", MIO_PLAYER_AUTHOR).put("version", "1.0").put("layouts", JSONObject().put(form, JSONObject().put("contentColor", "@cover.onDark")
             .put("background", JSONObject().put("type", "solid").put("color", "@cover.dark")).put("elements", JSONArray(elements))))
 }
 

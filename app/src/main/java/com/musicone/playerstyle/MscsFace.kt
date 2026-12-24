@@ -1,4 +1,5 @@
 package com.musicone.playerstyle
+import androidx.compose.ui.platform.testTag
 
 import com.musicone.sourceintegration.hostFlightRadius
 import com.musicone.sourceintegration.LocalHostElementStretch
@@ -155,6 +156,8 @@ internal fun MscsFace(type: String, extras: MscsElementExtras, rest: MscsRest, m
         if (amount >= 1f) turns[0] = Float.NaN else if (turns[0].isNaN()) turns[0] = round(angle / 360f) * 360f
         rotationZ = if (amount >= 1f) angle else (angle - turns[0]) * transformAmount
         transformOrigin = TransformOrigin(extras.pivot.x, extras.pivot.y)
+        rotationX = motion.of(MscsProperty.ROTATE_X) * transformAmount * own
+        rotationY = motion.of(MscsProperty.ROTATE_Y) * transformAmount * own
         val scale = motion.of(MscsProperty.SCALE)
         scaleX = motionLerp(1f, rest.scaleX.value * scale * motion.of(MscsProperty.SCALE_X), transformAmount * own)
         scaleY = motionLerp(1f, rest.scaleY.value * scale * motion.of(MscsProperty.SCALE_Y), transformAmount * own)
@@ -178,6 +181,9 @@ internal fun MscsFace(type: String, extras: MscsElementExtras, rest: MscsRest, m
             else -> extras.fade
         }
         val edged = mscsEdgeModifier(fade, extras.mask, env, presence).then(mscsBorderModifier(extras, outline, border, presence))
+        if (LocalMscsFixedHost.current != null) {
+            Box(Modifier.matchParentSize().testTag("mscs-visual-bounds"))
+        }
         content(edged)
     }
 }

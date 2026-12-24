@@ -66,6 +66,7 @@ internal data class MscsElementSpec(
     val flow: MscsFlowItem? = null,
     /** 固定的宽高比（宽除以高）；没写时为空。 */
     val aspect: Float? = null,
+    val sharedId: String? = null,
 )
 
 internal data class MscsLayoutSpec(
@@ -226,6 +227,7 @@ private fun parseMscsElement(
         limits = if (scope == null) null else parseMscsLimits(element, values),
         stack = if (scope == null || type != MSCS_STACK) null else parseMscsStack(element, values),
         flow = if (owner == null) null else parseMscsFlowItem(element, values, owner, index),
+        sharedId = if (scope != null) element.optionalTrimmedString("sharedId") else null,
         aspect = if (scope == null) null else parseMscsAspect(element, values),
     )
 }

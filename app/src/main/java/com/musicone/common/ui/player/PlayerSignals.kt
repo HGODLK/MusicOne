@@ -27,6 +27,8 @@ import kotlin.math.exp
 /** 平滑后的律动数值，绘制阶段直接读取；上升快、回落慢，鼓点清楚又不闪。 */
 @Stable
 internal class AudioLevelsState : PlayerAudioLevels {
+    var available by androidx.compose.runtime.mutableStateOf(false)
+        private set
     private val shown = FloatArray(AUDIO_LEVEL_VALUES)
     private val target = FloatArray(AUDIO_LEVEL_VALUES)
     private var revision by mutableIntStateOf(0)
@@ -41,7 +43,8 @@ internal class AudioLevelsState : PlayerAudioLevels {
 
     /** 返回 true 表示画面已经静止，可以停止逐帧更新。 */
     fun advance(nowNanos: Long, elapsedMs: Float): Boolean {
-        if (!AudioLevels.read(nowNanos, target)) target.fill(0f)
+        available = AudioLevels.read(nowNanos, target)
+        if (!available) target.fill(0f)
         val rise = 1f - exp(-elapsedMs / 22f)
         val fall = 1f - exp(-elapsedMs / 150f)
         var moving = false

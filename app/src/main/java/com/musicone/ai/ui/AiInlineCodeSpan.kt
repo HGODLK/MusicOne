@@ -6,10 +6,14 @@ import android.graphics.Typeface
 import android.text.Layout
 import android.text.Spanned
 import android.text.TextPaint
+import android.text.style.LeadingMarginSpan
 import android.text.style.LineBackgroundSpan
 import android.text.style.MetricAffectingSpan
 import kotlin.math.max
 import kotlin.math.min
+
+/** 行内代码底色在文字左右各留的宽度；正文控件两侧要让出同样的绘制空间，见 [AiMarkdown]。 */
+internal const val AI_INLINE_CODE_PAD_X_DP = 2.5f
 
 /** 用 Span 画行内代码的紧凑圆角胶囊底色，保留 TextView 原生的自动换行和长按选词能力。 */
 internal class AiInlineCodeSpan(private val ink: Int, private val background: Int, private val density: Float) :
@@ -43,16 +47,18 @@ internal class AiInlineCodeSpan(private val ink: Int, private val background: In
         val to = min(end, styled.getSpanEnd(this))
         if (from >= to) return
         val measure = TextPaint(paint)
-        val x = left + Layout.getDesiredWidth(text, start, from, measure)
+        val x = left + leadingMargin(styled, start) + Layout.getDesiredWidth(text, start, from, measure)
         val width = Layout.getDesiredWidth(text, from, to, measure)
         if (width <= 0f) return
 
-        // 用字体度量围绕基线贴合绘制，避免吃满整行行高导致上下行代码块粘连成方块。
-        val fm = paint.fontMetrics
-        val padY = 1.5f * density
-        val padX = 2.5f * density
-        val bgLeft = (x - padX).coerceAtLeast(left.toFloat())
-        val bgRight = (x + width + padX).coerceAtMost(right.toFloat())
+        // 按代码自身的字号（含标题缩放）围绕基线贴合绘制，矮于行高，上下两行的底色之间才有空隙。
+        styled.getSpans(from, from + 1, MetricAffectingSpan::class.java).forEach { it.updateMeasureState(measure) }
+        val fm = measure.fontMetrics
+        val padY = density
+        val padX = AI_INLINE_CODE_PAD_X_DP * density
+        // 换行断开的地方也留出内边距，允许略微超出文字区域。
+        val bgLeft = (x - padX).coerceAtLeast(left - padX)
+        val bgRight = (x + width + padX).coerceAtMost(right + padX)
         val bgTop = (baseline + fm.ascent - padY).coerceAtLeast(top.toFloat())
         val bgBottom = (baseline + fm.descent + padY).coerceAtMost(bottom.toFloat())
         if (bgRight <= bgLeft || bgBottom <= bgTop) return
@@ -68,5 +74,13 @@ internal class AiInlineCodeSpan(private val ink: Int, private val background: In
         paint.color = oldColor
         paint.style = oldStyle
         paint.isAntiAlias = oldAntiAlias
+    }
+
+    /** 列表、引用的缩进不包含在 [drawBackground] 的 left 里，需要自己累加。 */
+    private fun leadingMargin(text: Spanned, lineStart: Int): Int {
+        val first = lineStart == 0 || text[lineStart - 1] == '\n'
+        return text.getSpans(lineStart, lineStart + 1, LeadingMarginSpan::class.java)
+            .filter { text.getSpanStart(it) <= lineStart && text.getSpanEnd(it) > lineStart }
+            .sumOf { it.getLeadingMargin(first) }
     }
 }

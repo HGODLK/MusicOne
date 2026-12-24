@@ -18,7 +18,7 @@ import java.net.URI
 import java.util.concurrent.ConcurrentHashMap
 
 internal object ArtworkRepository {
-    private const val MAX_ARTWORK_SIDE = 768
+    internal const val MAX_ARTWORK_SIDE = 768
     private const val LOG_TAG = "MusicOneArtwork"
     private val cache = object : LruCache<String, Bitmap>(16 * 1024) {
         override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount / 1024

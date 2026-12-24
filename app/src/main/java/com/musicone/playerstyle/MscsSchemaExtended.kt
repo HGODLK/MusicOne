@@ -33,6 +33,7 @@ internal val MSCS_EXTENDED_STYLE_NUMBERS = linkedMapOf(
     "lines" to 0.0..9.0, "position" to 0.0..1.0, "activeScale" to 1.0..2.0, "translationSize" to 8.0..64.0, "farOpacity" to 0.0..1.0, "wordSoftEdge" to 0.0..48.0,
     "activeFontWeight" to 100.0..900.0, "letterSpacing" to -4.0..32.0,
     "startAngle" to -360.0..360.0, "sweepAngle" to 10.0..360.0, "thumbSize" to 4.0..96.0,
+    "thumbOpacity" to 0.0..1.0, "trackOpacity" to 0.0..1.0, "playedOpacity" to 0.0..1.0,
     "maxLines" to 1.0..50.0, "gradientAngle" to -360.0..360.0)
 internal val MSCS_EXTENDED_STYLE_COLORS = listOf("shadowColor", "borderColor", "translationColor", "playedColor", "tint", "glowColor")
 internal val MSCS_EXTENDED_STYLE_FLAGS = listOf("marquee", "farBlur", "touch", "vertical", "clip", "inverted")
@@ -43,6 +44,7 @@ internal class MscsExtendedScope(val settings: Map<String, JSONObject>, val stat
     val assets: Map<String, ByteArray>, val switches: Set<String> = emptySet(), val version: Int = 1,
     val defaultOnly: Boolean = false, val scripted: Boolean = false, val croissant: Boolean = false) {
     var elements = 0
+    var dynamicDrawWork = 0
     private val checkedImages = HashSet<String>()
     val checkedVideos = HashSet<String>()
 
@@ -128,6 +130,8 @@ internal fun validateMscsExtendedElement(element: JSONObject, label: String, sco
     stackType: String? = null) {
     val settings = scope.settings
     val type = element.optString("type")
+    if (element.has("sharedId")) require(!partial && scope.croissant && scope.version == 2 &&
+        MSCS_SAFE_ID.matches(element.getString("sharedId"))) { "$label.sharedId 需要可颂 V2 的固定标识" }
     mscsGuard { validateStageFields(element, scope, if (partial) stackType ?: type else type) }
     MSCS_EXTENDED_NUMBERS.forEach { (key, range) ->
         clampMscsLayoutNumber(element, key, range.start, range.endInclusive, label, null, settings)
@@ -334,7 +338,7 @@ private fun validateMscsMotions(element: JSONObject, label: String, scope: MscsE
                 val bind = binds.opt(property)
                 require(bind is JSONObject) { "$label.bind.$property 必须是对象" }
                 fun checkSignal(source: String) {
-                    require(scope.croissant && scope.version == 2 && (source in stageSources || source in setOf("@item.index", "@item.count", "@item.selected", "@item.offset", "@item.distance", "@item.visibility", "@scroll.dragging", "@scroll.offset")) || mscsSignalSupported(source) ||
+                    require(scope.croissant && scope.version == 2 && (source in stageSources || isMscsLiveSignal(source) || source in mscsItemSources) || mscsSignalSupported(source) ||
                         source.startsWith("@state.") && source.substringAfter("@state.") in scope.states) {
                         "$label.bind.$property 不支持的数据：$source" }
                 }
@@ -364,7 +368,9 @@ internal fun mscsSignalSupported(source: String): Boolean = when {
     source == "@selection" || source in setOf("@nav.index", "@nav.depth", "@nav.count") -> true
     source in MSCS_TIME_SOURCES || source in MSCS_AUTOMIX_SOURCES || source == "@progress" ||
         source == "@lyric.progress" || source == "@volume" || source == "@tilt.x" || source == "@tilt.y" -> true
+    source.startsWith("@audio.wave.") -> source.substringAfterLast('.').toIntOrNull()?.let { it in 0..63 } == true
     source.startsWith("@audio.band.") -> source.removePrefix("@audio.band.").toIntOrNull()?.let { it in 0 until MSCS_AUDIO_BANDS } == true
+    source == "@audio.rms" -> true
     source.startsWith("@audio.") -> source.removePrefix("@audio.") in MSCS_AUDIO_SOURCES
     else -> false
 }
@@ -372,6 +378,12 @@ internal fun mscsSignalSupported(source: String): Boolean = when {
 private fun validateMscsTiming(owner: JSONObject, label: String) {
     clampMscsLayoutNumber(owner, "duration", 0.0, 600_000.0, label, null, emptyMap())
     clampMscsLayoutNumber(owner, "delay", 0.0, 60_000.0, label, null, emptyMap())
+    if (owner.has("easingBezier")) {
+        val points = owner.getJSONArray("easingBezier")
+        require(points.length() == 4 && (0..3).all { i ->
+            points.opt(i) is Number && points.getDouble(i) in (if (i % 2 == 0) 0.0..1.0 else -4.0..4.0)
+        }) { "$label.easingBezier 需要 [x1,y1,x2,y2]，x 在 0～1 内" }
+    }
     choice(owner, "curve", MscsCurve.entries.map { it.field }, label)
 }
 

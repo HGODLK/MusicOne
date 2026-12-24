@@ -1,5 +1,6 @@
 package com.musicone
 
+import com.musicone.playerstyle.preview.PlayerShot
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.*
@@ -10,6 +11,24 @@ import java.util.Locale
 import java.util.TimeZone
 
 class AiSystemPromptTest {
+    @Test fun sharingGuidanceAppliesAcrossPersonalities() {
+        for (custom in listOf(false, true)) {
+            val prompt = aiSystemPrompt(AiProvider.OTHER, "乐评人", custom)
+            assertTrue(prompt.contains("没有评价请求就不主动评论"))
+            assertTrue(prompt.contains("不凑优缺点"))
+            assertTrue(prompt.contains("工具提示只是线索"))
+            assertTrue(prompt.contains("inspect=true"))
+        }
+    }
+
+    @Test fun casualPreviewSkipsDiagnosticsButDebugShotsKeepThem() {
+        val shot = PlayerShot("phonePortrait")
+        assertEquals(0, shot.previewDetails { error("普通预览不应读取诊断") }.length())
+        val report = JSONObject().put("elements", JSONArray())
+        assertSame(report, shot.copy(inspect = true).previewDetails { report })
+        assertSame(report, shot.copy(outline = true).previewDetails { report })
+    }
+
     @Test fun assistantIdentityIsIndependentOfProviderAndModelNames() {
         val deepSeek = aiSystemPrompt(AiProvider.DEEPSEEK)
         val other = aiSystemPrompt(AiProvider.OTHER)

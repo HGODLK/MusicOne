@@ -37,7 +37,14 @@ internal class MscsSignals(private val audio: PlayerAudioLevels, private val til
     private val stageFeed: State<StageFeed>? = null) {
     val stage: StageFeed? get() = stageFeed?.value
     internal fun channel(index: Int) = (audio as? com.musicone.AudioLevelsState)?.at(index) ?: 0f
+    fun band(index: Int): Float = audio.band(index)
     fun value(source: String): Float = when (source) {
+        "@audio.rms" -> {
+            val l = channel(com.musicone.AUDIO_LEFT)
+            val r = channel(com.musicone.AUDIO_RIGHT)
+            kotlin.math.sqrt((l * l + r * r) * .5f)
+        }
+        "@audio.available" -> if ((audio as? com.musicone.AudioLevelsState)?.available == true) 1f else 0f
         "@audio.left" -> channel(com.musicone.AUDIO_LEFT)
         "@audio.right" -> channel(com.musicone.AUDIO_RIGHT)
         "@audio.peak" -> channel(com.musicone.AUDIO_PEAK)
@@ -57,7 +64,9 @@ internal class MscsSignals(private val audio: PlayerAudioLevels, private val til
         "@time.second" -> time?.secondTurn ?: 0f
         "@automix.progress" -> autoMix.progress()
         "@automix.mix" -> autoMix.mix()
-        else -> source.removePrefix("@audio.band.").toIntOrNull()?.let(audio::band) ?: 0f
+        else -> if (source.startsWith("@audio.wave.")) source.substringAfterLast('.').toIntOrNull()
+            ?.takeIf { it in 0..63 }?.let { channel(com.musicone.AUDIO_WAVE + it) } ?: 0f
+        else source.removePrefix("@audio.band.").toIntOrNull()?.let(audio::band) ?: 0f
     }
 }
 
@@ -93,13 +102,22 @@ internal fun rememberMscsSignals(used: Set<String>, context: PlayerPageContext, 
         }
     }
     val time = rememberHostPlayerTime(visible && used.any { it in MSCS_TIME_SOURCES }, "@time.second" in used)
-    val lyricProgress = remember(context, timeline) { {
-        val lyrics = context.lyricsDataOrNull()?.takeIf { it.state == PlayerLyricsState.READY }
-        if (lyrics == null) 0f else {
-            val now = timeline.value
-            mscsCurrentLyricProgress(lyrics.lines.map { it.timeMs }, now.positionMs + lyrics.lineLeadMs, now.durationMs)
+    val lyricProgress = remember(context, timeline) {
+        var lastLines: Any? = null
+        var times = emptyList<Long>()
+        val read: () -> Float = {
+            val lyrics = context.lyricsDataOrNull()?.takeIf { it.state == PlayerLyricsState.READY }
+            if (lyrics == null) 0f else {
+                val now = timeline.value
+                if (lastLines !== lyrics.lines) {
+                    lastLines = lyrics.lines
+                    times = lyrics.lines.map { it.timeMs }
+                }
+                mscsCurrentLyricProgress(times, now.positionMs + lyrics.lineLeadMs, now.durationMs)
+            }
         }
-    } }
+        read
+    }
     val volumeSignal = rememberMscsVolumeSignal("@volume" in used, visible, playback.mediaVolume)
     val autoMixSignal = rememberMscsAutoMixSignal(used.any { it in MSCS_AUTOMIX_SOURCES }, visible)
     val stage = remember(context, timeline, stageStyle) {

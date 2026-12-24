@@ -54,6 +54,8 @@ import com.musicone.musicMotion
 import com.musicone.playerQualityBackdropSnapshot
 import com.musicone.playerstyle.draft.PlayerDraftStoreSignal
 import com.musicone.playerstyle.draft.PlayerWorkspace
+import com.musicone.playerstyle.market.ThemeMarketEntryRow
+import com.musicone.playerstyle.market.ThemeMarketStore
 import com.musicone.playerstyle.preview.PlayerDraftTrialOverlay
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.CancellationException
@@ -67,6 +69,7 @@ internal fun PlayerManagerScreen(
     styles: List<PlayerStyle>,
     onBack: () -> Unit,
     onOpenSettings: (PlayerStyle) -> Unit,
+    onOpenMarket: () -> Unit,
     bottomInset: Dp,
 ) {
     val config = LocalConfiguration.current
@@ -97,7 +100,12 @@ internal fun PlayerManagerScreen(
         deleteError = null
         scope.launch {
             val failure = try {
-                withContext(Dispatchers.IO) { MscsStore(context).delete(style.key.removePrefix("custom:")); clearMscsUserData(context, style.key) }
+                withContext(Dispatchers.IO) {
+                    val id = style.key.removePrefix("custom:")
+                    MscsStore(context).delete(id)
+                    clearMscsUserData(context, style.key)
+                    ThemeMarketStore(context).forget(id)
+                }
                 null
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -152,6 +160,7 @@ internal fun PlayerManagerScreen(
                                 top = 20.dp, bottom = 12.dp),
                         verticalArrangement = Arrangement.spacedBy(20.dp),
                     ) {
+                        SettingsCard { ThemeMarketEntryRow(onOpenMarket) }
                         if (!phone) PlayerOrientationSelector(editLandscape) { editLandscape = it }
                         groups.forEach { (title, entries) ->
                             val rows: @Composable () -> Unit = {
@@ -187,7 +196,7 @@ internal fun PlayerManagerScreen(
             FloatingTaskStatus(backdrop, hostBounds, bottomInset + PLAYER_IMPORT_BAR_HEIGHT, session.activeTask, session.notice,
                 onCancel = if (session.cancellable) session::cancelActive else null,
                 onNoticeEnd = session::clearNotice, modifier = Modifier.align(Alignment.BottomCenter), errorMillis = 6_000L)
-            PlayerTransferOverlays(backdrop, hostBounds, phone, remember(styles) { styles.mapTo(HashSet()) { it.key } })
+            PlayerTransferOverlays(backdrop, hostBounds, phone)
             trialDraftId?.let { draftId ->
                 val playbackFull = AiAssistantController.get(context).playbackState?.collectAsStateWithLifecycle()?.value
                 PlayerDraftTrialOverlay(draftId, playbackFull) { trialDraftId = null }

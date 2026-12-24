@@ -34,6 +34,11 @@ internal const val AUDIO_LEVEL_VALUES = AUDIO_WAVE + 64
  * 没有页面读取时不做任何计算；杜比等编码直通拿不到 PCM，结果保持为零。
  */
 internal object AudioLevels {
+    @Volatile var stereo: StereoLevels? = null
+    fun outputTimeUs(nowNanos: Long): Long? = synchronized(lock) {
+        if (!playing || positionUs == C.TIME_UNSET) null
+        else positionUs + ((nowNanos - positionNanos) / 1000).coerceIn(0L, 250_000L)
+    }
     private const val CAPACITY = 384
     private val listeners = AtomicInteger()
     private val lock = Any()
@@ -120,7 +125,9 @@ internal class AudioLevelsSink(sink: AudioSink) : ForwardingAudioSink(sink) {
             val size = frames * channels
             if (samples.size < size) samples = DoubleArray(size + size / 4)
             codec.read(copy, encoding, size, samples)
-            analyzer.accept(samples, frames, channels, presentationTimeUs + (start - bufferStart) / frameBytes * 1_000_000L / sampleRate)
+            val firstUs = presentationTimeUs + (start - bufferStart) / frameBytes * 1_000_000L / sampleRate
+            analyzer.accept(samples, frames, channels, firstUs)
+            AudioLevels.stereo?.offer(samples, frames, channels, sampleRate, firstUs)
         }
         return handled
     }

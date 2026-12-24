@@ -237,7 +237,11 @@ internal class MscsProgressSeek internal constructor(
 }
 
 @Composable
-internal fun rememberMscsProgressSeek(env: MscsEnvironment): MscsProgressSeek {
+internal fun rememberMscsProgressSeek(env: MscsEnvironment): MscsProgressSeek =
+    env.live?.seek ?: newMscsProgressSeek(env)
+
+@Composable
+internal fun newMscsProgressSeek(env: MscsEnvironment): MscsProgressSeek {
     val timeline = env.signals.timeline.value
     val pageVisible by remember(env) { androidx.compose.runtime.derivedStateOf { env.visible } }
     val motion = rememberPlayerProgressMotion(timeline.trackId, timeline.positionMs, timeline.durationMs,

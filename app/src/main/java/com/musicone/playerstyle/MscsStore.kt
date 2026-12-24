@@ -7,6 +7,7 @@ import com.musicone.PlatformApiException
 import com.musicone.PlatformHttp
 import com.musicone.downloadCustomFontToTemp
 import com.musicone.formatFontFileSize
+import com.musicone.sha256Of
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -189,8 +190,10 @@ internal class MscsStore private constructor(
      *
      * [url] 是已按下载线路处理过的最终地址。下载跟随调用方协程取消，
      * 超过 [MSCS_MAX_ARCHIVE_BYTES] 时提前截断，避免占用磁盘或内存。
+     * 给了 [expectedSha256] 时先核对文件哈希，不一致直接拒绝（主题市场用来确认拿到的是索引里那一版）。
      */
-    suspend fun download(url: String, onProgress: (Long, Long) -> Unit = { _, _ -> }): MscsPackage = withContext(Dispatchers.IO) {
+    suspend fun download(url: String, expectedSha256: String? = null,
+        onProgress: (Long, Long) -> Unit = { _, _ -> }): MscsPackage = withContext(Dispatchers.IO) {
         val appContext = checkNotNull(context) { "缺少应用上下文，无法下载方案" }
         val (file, _) = downloadCustomFontToTemp(appContext, url) { downloaded, totalBytes ->
             if (downloaded > MSCS_MAX_ARCHIVE_BYTES || totalBytes > MSCS_MAX_ARCHIVE_BYTES) {
@@ -201,6 +204,9 @@ internal class MscsStore private constructor(
         try {
             if (file.length() > MSCS_MAX_ARCHIVE_BYTES) {
                 error("方案包超过 ${formatFontFileSize(MSCS_MAX_ARCHIVE_BYTES)} 上限")
+            }
+            if (expectedSha256 != null && !sha256Of(file).equals(expectedSha256, ignoreCase = true)) {
+                error("下载的主题包与市场记录不一致，请稍后重试")
             }
             val pack = try {
                 // 下载的也可能是预设，交给调用方分流。

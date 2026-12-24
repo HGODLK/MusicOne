@@ -10,6 +10,7 @@ internal object ScriptVm {
     init { System.loadLibrary("mscs") }
     external fun start(source: ByteArray): Long
     external fun step(handle: Long, input: ByteArray): ByteArray?
+    external fun errorLine(): Int
     external fun stop(handle: Long)
 }
 
@@ -41,7 +42,8 @@ class ScriptService : Service() {
                         if (source.size !in 1..(SCRIPT_LIMIT + 4096)) return false
                         clear()
                         machine = ScriptVm.start(source)
-                        if (machine == 0L) return false
+                        if (machine == 0L) { reply.writeInt(ScriptVm.errorLine()); return true }
+                        reply.writeInt(-1)
                         owner = token
                     } else {
                         if (token !== owner || machine == 0L) return false
@@ -49,7 +51,8 @@ class ScriptService : Service() {
                             val bytes = data.createByteArray() ?: return false
                             if (bytes.size > 96 * 1024) return false
                             val result = ScriptVm.step(machine, bytes)
-                            if (result == null) { clear(); return false }
+                            if (result == null) { reply.writeInt(ScriptVm.errorLine()); clear(); return true }
+                            reply.writeInt(-1)
                             reply.writeByteArray(result)
                         }
                     }
@@ -92,6 +95,10 @@ internal class ScriptLink(private val app: Context) : ServiceConnection {
             data.writeStrongBinder(token)
             data.writeByteArray(bytes)
             check(remote.transact(code, data, reply, 0))
+            if (code != 3) {
+                val line = reply.readInt()
+                if (line >= 0) throw ScriptExecutionFailure(code == 1, line)
+            }
             if (code == 2) requireNotNull(reply.createByteArray()).also { check(it.size <= 32768) } else byteArrayOf()
         } finally {
             data.recycle()
@@ -105,3 +112,5 @@ internal class ScriptLink(private val app: Context) : ServiceConnection {
         }
     }
 }
+
+internal class ScriptExecutionFailure(val opening: Boolean, val line: Int) : Exception()

@@ -15,7 +15,7 @@ internal class SourcePlaybackSessionReporter(
     private val elapsed: () -> Long,
     private val wallTime: () -> Long,
     private val newId: () -> String,
-    private val dispatch: (SourcePlaybackSessionObserver, SourcePlaybackSessionEvent) -> Unit,
+    private val dispatch: (SourcePlaybackSessionObserver, () -> SourcePlaybackSessionEvent) -> Unit,
     private val closeDispatch: () -> Unit = {},
 ) {
     constructor(context: Context) : this(context, SessionDelivery())
@@ -32,7 +32,7 @@ internal class SourcePlaybackSessionReporter(
         var playedMs = 0L
         var sequence = 0L
         var mappedTrack: MusicTrack? = null
-        var details: SourceTrackDetails? = null
+        var details: Lazy<SourceTrackDetails>? = null
     }
     private var active: Session? = null
     private var disabledTrack: Pair<String, String>? = null
@@ -96,27 +96,36 @@ internal class SourcePlaybackSessionReporter(
 
     private fun emit(session: Session, type: SourcePlaybackSessionEventType, reason: SourcePlaybackSessionEndReason? = null) {
         // 曲目未变化时复用资料快照，不在每秒通知中重复转换歌词与音质列表。
-        if (session.mappedTrack !== session.track) {
-            session.details = session.track.toSourceTrack()
-            session.mappedTrack = session.track
+        val track = session.track
+        if (session.mappedTrack !== track) {
+            session.details = lazy { track.toSourceTrack() }
+            session.mappedTrack = track
         }
-        dispatch(session.observer, SourcePlaybackSessionEvent(session.id, ++session.sequence,
-            requireNotNull(session.details), type, session.playedMs, session.positionMs, wallTime(), reason))
+        // 主线程只定格本次事件，逐字歌词与音质序列化交给各自的串行消费者。
+        val details = requireNotNull(session.details)
+        val sequence = ++session.sequence
+        val id = session.id
+        val played = session.playedMs
+        val position = session.positionMs
+        val time = wallTime()
+        dispatch(session.observer) {
+            SourcePlaybackSessionEvent(id, sequence, details.value, type, played, position, time, reason)
+        }
     }
 }
 
 /** 把上报回调切到后台串行发送，不阻塞播放线程；释放播放器前先把最后一条结束事件发完。 */
 private class SessionDelivery {
-    private data class Delivery(val observer: SourcePlaybackSessionObserver, val event: SourcePlaybackSessionEvent)
+    private data class Delivery(val observer: SourcePlaybackSessionObserver, val event: () -> SourcePlaybackSessionEvent)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val queue = Channel<Delivery>(Channel.UNLIMITED)
     private var started = false
-    fun send(observer: SourcePlaybackSessionObserver, event: SourcePlaybackSessionEvent) {
+    fun send(observer: SourcePlaybackSessionObserver, event: () -> SourcePlaybackSessionEvent) {
         if (!started) {
             started = true
             scope.launch {
                 try {
-                    for (item in queue) try { item.observer.onPlaybackSession(item.event) }
+                    for (item in queue) try { item.observer.onPlaybackSession(item.event()) }
                     catch (_: CancellationException) { currentCoroutineContext().ensureActive() }
                     catch (failure: Exception) { Log.w("SourcePlaybackSession", "播放会话回调失败：${failure.javaClass.simpleName}") }
                 } finally { scope.cancel() }

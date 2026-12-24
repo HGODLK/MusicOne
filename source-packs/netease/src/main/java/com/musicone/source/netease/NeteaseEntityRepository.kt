@@ -12,13 +12,7 @@ internal class NeteaseEntityRepository(private val session: NeteaseSession) {
         when (reference.kind) {
             "artist" -> {
                 val profile = session.api.artistDetail(reference.id, cookie).parseArtistProfile()
-                SourceEntity(reference, profile.description, SourceArtwork(profile.picUrl), mapOf(
-                    "trackCount" to profile.trackCount.toString(),
-                    "collectionCount" to profile.albumCount.toString(),
-                    "albumCount" to profile.albumCount.toString(),
-                    "sortOptions" to "popular,latest",
-                    "artworkUrl" to profile.picUrl.orEmpty(),
-                ))
+                profile.toEntity(reference)
             }
             "album" -> {
                 val (hit, _) = session.api.albumDetail(reference.id, cookie).parseAlbumDetail(session.account?.hasVipAccess == true)
@@ -33,7 +27,10 @@ internal class NeteaseEntityRepository(private val session: NeteaseSession) {
     }
 
     suspend fun artwork(reference: SourceEntityRef): SourceArtwork = withContext(Dispatchers.IO) {
-        val cached = runCatching { JSONObject(reference.payload.encoded).optString("artworkUrl") }.getOrNull()
+        val cached = runCatching {
+            val data = JSONObject(reference.payload.encoded)
+            if (reference.kind == "artist") data.artistImage("artworkUrl") else data.optString("artworkUrl")
+        }.getOrNull()
         if (!cached.isNullOrBlank()) SourceArtwork(cached.asNeteaseHttpsUrl())
         else entity(reference).artwork
     }

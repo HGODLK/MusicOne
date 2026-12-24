@@ -1,12 +1,57 @@
 package com.musicone
 
 import androidx.compose.runtime.BroadcastFrameClock
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.geometry.Rect
 import kotlinx.coroutines.*
 import org.junit.Assert.*
 import org.junit.Test
 
 class EntityNavigationTest {
+    @Test fun searchAvatarKeepsItsPlaceholderAndFadeAcrossHandoff() = runBlocking {
+        val nav = EntityNavigation(CoroutineScope(coroutineContext + BroadcastFrameClock()))
+        val avatar = ArtistAvatarPresentation(null, search = true)
+        val singer = MainSourceArtist("mid", "歌手", null, MusicSource.NETEASE)
+        nav.open(EntityTarget.Artist(singer), sourceKey = "search:ALL:mid", sourceAvatar = avatar)
+        val shared = requireNotNull(nav.pages.single().artistAvatar)
+        assertSame(avatar, shared)
+        assertEquals(1f, shared.placeholderAlpha.value, 0f)
+        shared.supplyDetailUrl("https://example.org/detail.jpg")
+        assertEquals("https://example.org/detail.jpg", avatar.url)
+        assertSame(avatar.imageAlpha, shared.imageAlpha)
+        coroutineContext.cancelChildren()
+    }
+
+    @Test fun artistWaitsForShownAndFinishesEntranceAcrossCancelledBack() = runBlocking {
+        val clock = BroadcastFrameClock()
+        val phase = mutableStateOf(MotionPhase.MOVING)
+        val activation = PlaylistContentActivation(false)
+        val job = launch(clock, start = CoroutineStart.UNDISPATCHED) { activation.activateAfterShown { phase.value } }
+        var time = 0L
+        suspend fun frame() {
+            Snapshot.sendApplyNotifications()
+            yield()
+            time += 16_666_667L
+            clock.sendFrame(time)
+            yield()
+        }
+        try {
+            repeat(30) { frame() }
+            assertFalse(activation.mounted)
+            phase.value = MotionPhase.SHOWN
+            assertFalse(activation.mounted)
+            repeat(5) { frame() }
+            assertTrue(activation.mounted)
+            phase.value = MotionPhase.DRAGGING
+            repeat(3) { frame() }
+            phase.value = MotionPhase.SHOWN
+            repeat(30) { frame() }
+            assertTrue(job.isCompleted)
+            assertEquals(1f, activation.entrance.value, 0f)
+        } finally { job.cancelAndJoin() }
+    }
+
     @Test fun ninthPageDropsOldestAndReturnsThroughRemainingEight() = runBlocking {
         val clock = BroadcastFrameClock()
         val nav = EntityNavigation(CoroutineScope(coroutineContext + clock))

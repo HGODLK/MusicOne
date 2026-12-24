@@ -17,18 +17,19 @@ import java.io.InputStream
 import java.io.OutputStream
 import java.util.UUID
 import java.util.zip.ZipEntry
-import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 
-internal data class MusicArchivePreview(val folder: File, val data: JSONObject, val containsAudio: Boolean) {
+internal data class MusicArchivePreview(val uri: Uri, val data: JSONObject, val manifest: JSONObject) {
+    val containsAudio get() = manifest.optBoolean("audio")
     val songs get() = data.optJSONArray("songs")?.length() ?: 0
     val playlists get() = data.optJSONArray("playlists")?.length() ?: 0
 }
 
 /** 归档携带音乐库、简短音乐偏好和用户选择的本地文件，不打包登录态与播放缓存。 */
 internal class MusicLibraryArchive(private val context: Context, private val store: MusicLibraryStore) {
-    suspend fun export(uri: Uri, includeAudio: Boolean) = withContext(Dispatchers.IO) {
-        val staged = File(context.cacheDir, "msco-export-${UUID.randomUUID()}.zip")
+    suspend fun export(uri: Uri, options: ArchiveOptions) = withContext(Dispatchers.IO) {
+        val includeAudio = options.audio
+        val staged = if (options.direct) null else File(context.cacheDir, "msco-export-${UUID.randomUUID()}.zip")
         try {
             store.refresh()
             val localTracks = store.state.value.tracks.filter { it.source == MusicSource.LOCAL }
@@ -54,84 +55,133 @@ internal class MusicLibraryArchive(private val context: Context, private val sto
                 }
             }
             val songs = data.getJSONArray("songs")
+            val attachments = linkedSetOf<String>()
             data.put("aiMemory", AiMusicMemoryStore.get(context).export())
             for (i in 0 until songs.length()) {
                 val row = songs.getJSONObject(i)
                 val track = JSONObject(row.getString("data"))
                 if (includeAudio && track.optString("source") == MusicSource.LOCAL.name) track.put("localUri", "msco:audio/${row.getString("id")}.audio")
-                track.optString("artworkUrl").takeIf { it.contains(store.assets.absolutePath) }?.let { track.put("artworkUrl", archiveAsset(it)) }
+                track.optString("artworkUrl").takeIf { it.contains(store.assets.absolutePath) }?.let { track.put("artworkUrl", archiveAsset(it, attachments)) }
                 row.put("data", track.toString())
                 for (column in listOf("artwork_override", "lyric_path", "default_lyric_path")) row.optString(column).takeIf { !row.isNull(column) && it.isNotBlank() }
-                    ?.let { row.put(column, archiveAsset(it)) }
+                    ?.let { row.put(column, archiveAsset(it, attachments)) }
             }
-            ZipOutputStream(staged.outputStream().buffered()).use { zip ->
-                zip.entry("manifest.json", JSONObject().put("format", "msco").put("version", 1).put("audio", includeAudio).toString().byteInputStream())
+            val destination = staged?.outputStream() ?: context.contentResolver.openOutputStream(uri, "wt")
+                ?: error("无法写入导出文件")
+            ZipOutputStream(destination.buffered()).use { zip ->
+                zip.entry("manifest.json", JSONObject().put("format", "msco").put("version", 1).put("audio", includeAudio)
+                    .put("completeMarker", true).put("listening", options.listening).put("players", options.players).toString().byteInputStream())
                 zip.entry("library.json", data.toString().byteInputStream())
-                for (directory in listOf("artwork", "lyrics")) File(store.assets, directory).walkTopDown().filter(File::isFile).forEach { file ->
+                zip.writeExtras(context, options)
+                // 只带本次音乐库实际引用的附件，避免旧封面、已替换的歌词随每轮迁移膨胀。
+                for (relative in attachments) {
                     currentCoroutineContext().ensureActive()
-                    file.inputStream().use { zip.entry("$directory/${file.relativeTo(File(store.assets, directory)).invariantSeparatorsPath}", it) }
+                    File(store.assets, relative).inputStream().use { zip.entry(relative, it) }
                 }
                 if (includeAudio) for (track in localTracks) {
                     currentCoroutineContext().ensureActive()
                     context.contentResolver.openInputStream(Uri.parse(track.localUri))?.use { zip.entry("audio/${track.id}.audio", it) }
                         ?: error("无法读取「${track.title}」，导出未完成")
                 }
+                zip.entry("complete", "msco".byteInputStream())
             }
-            context.contentResolver.openOutputStream(uri, "wt")?.use { output -> staged.inputStream().use { copy(it, output) } } ?: error("无法写入导出文件")
+            if (staged != null) context.contentResolver.openOutputStream(uri, "wt")?.use { output -> staged.inputStream().use { copy(it, output) } } ?: error("无法写入导出文件")
         } catch (error: Exception) {
             runCatching { DocumentsContract.deleteDocument(context.contentResolver, uri) }
             throw error
-        } finally { staged.delete() }
+        } finally { staged?.delete() }
     }
 
     suspend fun preview(uri: Uri): MusicArchivePreview = withContext(Dispatchers.IO) {
-        val folder = File(context.cacheDir, "msco-import-${UUID.randomUUID()}").apply { mkdirs() }
-        try {
-            context.contentResolver.openInputStream(uri)?.use { input -> ZipInputStream(input.buffered()).use { zip ->
-                val names = hashSetOf<String>()
-                while (true) {
-                    currentCoroutineContext().ensureActive()
-                    val entry = zip.nextEntry ?: break
-                    require(names.add(entry.name)) { "归档中存在重复条目" }
-                    val target = File(folder, entry.name).canonicalFile
-                    require(target.path.startsWith(folder.canonicalPath + File.separator)) { "归档路径无效" }
-                    if (!entry.isDirectory) { target.parentFile?.mkdirs(); target.outputStream().use { copy(zip, it) } }
-                    zip.closeEntry()
-                }
-            } } ?: error("无法读取归档")
-            val manifest = JSONObject(File(folder, "manifest.json").readText())
-            require(manifest.optString("format") == "msco" && manifest.optInt("version") == 1) { "不支持此归档版本" }
-            val data = JSONObject(File(folder, "library.json").readText())
-            data.optJSONObject("aiMemory")?.let { memory ->
-                require(memory.optInt("version") == 1 && memory.opt("preferences") is String) { "归档中的音乐偏好格式无效" }
+        var manifest: JSONObject? = null
+        var data: JSONObject? = null
+        readEntries(uri) { name, input ->
+            when (name) {
+                "manifest.json" -> manifest = JSONObject(input.bufferedReader().readText())
+                "library.json" -> data = JSONObject(input.bufferedReader().readText())
             }
-            MusicArchivePreview(folder, data, manifest.optBoolean("audio"))
-        } catch (error: Exception) { folder.deleteRecursively(); throw error }
+            manifest == null || data == null
+        }
+        val header = requireNotNull(manifest) { "归档缺少清单" }
+        require(header.optString("format") == "msco" && header.optInt("version") == 1) { "不支持此归档版本" }
+        val library = requireNotNull(data) { "归档缺少音乐库" }
+        library.getJSONArray("songs")
+        library.getJSONArray("playlists")
+        library.optJSONObject("aiMemory")?.let { memory ->
+            require(memory.optInt("version") == 1 && memory.opt("preferences") is String) { "归档中的音乐偏好格式无效" }
+        }
+        MusicArchivePreview(uri, library, header)
     }
 
-    suspend fun merge(preview: MusicArchivePreview, audioDirectory: Uri? = null) = withContext(Dispatchers.IO) {
+    private suspend fun readEntries(uri: Uri, visit: suspend (String, InputStream) -> Boolean) {
+        val input = context.contentResolver.openInputStream(uri) ?: error("无法读取归档")
+        readArchiveEntries(input, visit)
+    }
+
+    suspend fun merge(preview: MusicArchivePreview, audioDirectory: Uri? = null, reuse: Boolean = true) = withContext(Dispatchers.IO) {
+        val extras = File(context.cacheDir, "msco-extras-${UUID.randomUUID()}")
         val imported = mutableListOf<File>()
         val external = mutableListOf<Uri>()
         val assets = mutableMapOf<String, String>()
         var committed = false
         val operation = currentCoroutineContext()
         try {
-            for (directory in listOf("artwork", "lyrics", "audio")) File(preview.folder, directory).walkTopDown().filter(File::isFile).forEach { file ->
-                currentCoroutineContext().ensureActive()
-                val relative = "$directory/${file.relativeTo(File(preview.folder, directory)).invariantSeparatorsPath}"
-                if (directory == "audio" && audioDirectory != null) {
-                    val parent = DocumentsContract.buildDocumentUriUsingTree(audioDirectory, DocumentsContract.getTreeDocumentId(audioDirectory))
-                    val document = DocumentsContract.createDocument(context.contentResolver, parent, "application/octet-stream", file.name) ?: error("无法创建音频文件")
-                    external += document
-                    context.contentResolver.openOutputStream(document)?.use { output -> file.inputStream().use { copy(it, output) } } ?: error("无法写入音频文件")
-                    assets["msco:$relative"] = document.toString()
-                } else {
-                    val target = File(store.assets, "$directory/${UUID.randomUUID()}-${file.name}")
-                    imported += target
-                    target.parentFile?.mkdirs(); file.inputStream().use { input -> target.outputStream().use { copy(input, it) } }
-                    assets["msco:$relative"] = if (directory == "lyrics") target.absolutePath else Uri.fromFile(target).toString()
+            val existingAudio = if (reuse && audioDirectory == null) store.state.value.tracks
+                .filter { it.source == MusicSource.LOCAL && it.localUri.isNotBlank() && it.playable }
+                .associate { "audio/${it.id}.audio" to it.localUri } else emptyMap()
+            val verified = hashSetOf<String>()
+            readEntries(preview.uri) { relative, input ->
+                val directory = relative.substringBefore('/')
+                val name = relative.substringAfterLast('/')
+                when {
+                    relative == "complete" -> {
+                        require("msco".all { input.read() == it.code } && input.read() == -1)
+                        verified += relative
+                    }
+                    relative == "library.json" || relative == "manifest.json" -> {
+                        val expected = if (relative == "library.json") preview.data else preview.manifest
+                        require(JSONObject(input.bufferedReader().readText()).toString() == expected.toString()) { "归档已更改，请重新选择" }
+                        verified += relative
+                    }
+                    (preview.manifest.optBoolean("listening") && relative in listOf("listening/sessions.jsonl", "listening/recaps.jsonl")) ||
+                        (preview.manifest.optBoolean("players") && directory == "players" && name.endsWith(".mscs") && relative == "players/$name") -> {
+                        val file = File(extras, relative)
+                        file.parentFile?.mkdirs()
+                        file.outputStream().use { copy(input, it) }
+                    }
+                    directory in listOf("artwork", "lyrics") || (directory == "audio" && preview.containsAudio) -> {
+                        val original = existingAudio[relative]?.takeIf { uri ->
+                            runCatching { context.contentResolver.openInputStream(Uri.parse(uri))?.use { it.read() >= 0 } }.getOrNull() == true
+                        }
+                        assets["msco:$relative"] = when {
+                            original != null -> original
+                            directory == "audio" && audioDirectory != null -> {
+                                val parent = DocumentsContract.buildDocumentUriUsingTree(audioDirectory, DocumentsContract.getTreeDocumentId(audioDirectory))
+                                val document = DocumentsContract.createDocument(context.contentResolver, parent, "application/octet-stream", name)
+                                    ?: error("无法创建音频文件")
+                                external += document
+                                context.contentResolver.openOutputStream(document)?.use { copy(input, it) } ?: error("无法写入音频文件")
+                                document.toString()
+                            }
+                            else -> {
+                                val suffix = name.substringAfterLast('.', "").takeIf { it.matches(Regex("[A-Za-z0-9]{1,12}")) }
+                                val target = File(store.assets, "$directory/${UUID.randomUUID()}" + (suffix?.let { ".$it" } ?: ""))
+                                imported += target
+                                target.parentFile?.mkdirs()
+                                target.outputStream().use { copy(input, it) }
+                                if (directory == "lyrics") target.absolutePath else Uri.fromFile(target).toString()
+                            }
+                        }
+                    }
                 }
+                true
             }
+            require("library.json" in verified && "manifest.json" in verified &&
+                (!preview.manifest.optBoolean("completeMarker") || "complete" in verified)) { "归档不完整" }
+            if (preview.manifest.optBoolean("listening")) {
+                require(listOf("sessions", "recaps").all { File(extras, "listening/$it.jsonl").isFile })
+            }
+            validatePlayerArchives(extras)
             store.importTransaction(onCommitted = { committed = true }) { db ->
                 val songs = preview.data.optJSONArray("songs") ?: JSONArray()
                 for (i in 0 until songs.length()) {
@@ -206,6 +256,7 @@ internal class MusicLibraryArchive(private val context: Context, private val sto
                     }, SQLiteDatabase.CONFLICT_IGNORE)
                 }
             }
+            restoreExtras(context, extras)
             // 曲库事务提交后恢复偏好，兼容不含此字段的旧归档。
             withContext(NonCancellable) { AiMusicMemoryStore.get(context).restore(preview.data.optJSONObject("aiMemory")) }
         } catch (error: Exception) {
@@ -213,13 +264,18 @@ internal class MusicLibraryArchive(private val context: Context, private val sto
                 imported.forEach(File::delete)
                 external.forEach { runCatching { DocumentsContract.deleteDocument(context.contentResolver, it) } }
             }
+            if (committed && error !is kotlinx.coroutines.CancellationException) throw ArchivePartialImport(error)
             throw error
-        } finally { preview.folder.deleteRecursively() }
+        } finally { extras.deleteRecursively() }
     }
 
-    private fun archiveAsset(value: String): String {
+    private fun archiveAsset(value: String, attachments: MutableSet<String>): String {
         val file = if (value.startsWith("file:")) File(Uri.parse(value).path.orEmpty()) else File(value)
-        return if (file.canonicalPath.startsWith(store.assets.canonicalPath + File.separator)) "msco:${file.relativeTo(store.assets).invariantSeparatorsPath}" else value
+        if (!file.canonicalPath.startsWith(store.assets.canonicalPath + File.separator)) return value
+        val path = file.canonicalFile.relativeTo(store.assets.canonicalFile).invariantSeparatorsPath
+        if (!file.isFile || path.substringBefore('/') !in listOf("artwork", "lyrics")) return value
+        attachments += path
+        return "msco:$path"
     }
     private suspend fun ZipOutputStream.entry(name: String, input: InputStream) { putNextEntry(ZipEntry(name)); copy(input, this); closeEntry() }
     private suspend fun copy(input: InputStream, output: OutputStream) {

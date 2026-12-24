@@ -35,7 +35,10 @@ internal data class MscsAction(val name: String, val state: String? = null, val 
 
 internal enum class MscsProperty(val field: String, val rest: Float) {
     ROTATE("rotate", 0f), SCALE("scale", 1f), SCALE_X("scaleX", 1f), SCALE_Y("scaleY", 1f),
-    X("x", 0f), Y("y", 0f), OPACITY("opacity", 1f);
+    X("x", 0f), Y("y", 0f), OPACITY("opacity", 1f),
+    THUMB_ALPHA("thumbOpacity", 1f), THUMB_X("thumbX", 0f), THUMB_Y("thumbY", 0f),
+    THUMB_SCALE("thumbScale", 1f), RAIL_ALPHA("trackOpacity", 1f), PLAYED_ALPHA("playedOpacity", 1f),
+    ROTATE_X("rotateX", 0f), ROTATE_Y("rotateY", 0f);
     companion object { fun of(name: String?) = entries.firstOrNull { it.field == name } }
 }
 
@@ -54,7 +57,10 @@ internal data class MscsSpring(val stiffness: Float?, val damping: Float?)
 
 internal data class MscsTiming(val durationMs: Int, val delayMs: Int, val curve: MscsCurve,
     /** 写了硬度或阻尼时用真实弹簧，时长和曲线不再起作用。 */
-    val spring: MscsSpring? = null)
+    val spring: MscsSpring? = null, val bezier: List<Float>? = null) {
+    val easing = bezier?.let { androidx.compose.animation.core.CubicBezierEasing(it[0], it[1], it[2], it[3]) }
+        ?: curve.easing()
+}
 
 internal data class MscsKeyframe(val at: Float, val value: Float)
 
@@ -161,6 +167,9 @@ internal data class MscsElementExtras(
     val lineMotion: LyricLineMotionStyle? = null,
     val thumb: String? = null,
     val thumbDp: Float = 16f,
+    val thumbOpacity: Float = 1f,
+    val trackOpacity: Float = 1f,
+    val playedOpacity: Float = 1f,
     val cover: MscsCoverSpec? = null,
     val queue: MscsQueueSpec? = null,
     val viewport: MscsViewportSpec? = null,

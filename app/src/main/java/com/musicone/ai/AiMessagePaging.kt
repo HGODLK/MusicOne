@@ -4,8 +4,11 @@ import android.database.sqlite.SQLiteDatabase
 
 internal data class AiMessagePage(val messages: List<AiChatMessageUi>, val positions: Map<String, Int>, val hasEarlier: Boolean)
 
+internal const val MIO_RECENT_PAGE = 30
+internal const val MIO_EARLIER_PAGE = 20
+
 /** 界面分页和发给模型的上下文窗口分开管，这里只加载当前这一页，不删本地旧记录。 */
-internal fun SQLiteDatabase.aiMessagePage(before: Int? = null, limit: Int = if (before == null) 30 else 20): AiMessagePage {
+internal fun SQLiteDatabase.aiMessagePage(before: Int? = null, limit: Int = if (before == null) MIO_RECENT_PAGE else MIO_EARLIER_PAGE): AiMessagePage {
     val size = limit.coerceIn(1, 100)
     val rows = mutableListOf<Pair<Int, AiChatMessageUi>>()
     val where = if (before == null) "" else "WHERE position<?"

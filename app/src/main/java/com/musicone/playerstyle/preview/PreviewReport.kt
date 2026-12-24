@@ -17,21 +17,40 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /** 一个元素在页面上的实际位置（像素）；[path] 是“分组id/元素id”。 */
-internal data class PreviewElement(val path: String, val spec: JSONObject, val box: Rect, val truncated: Boolean? = null, val contrast: Float? = null) {
+internal data class PreviewElement(val path: String, val spec: JSONObject, val box: Rect, val truncated: Boolean? = null, val contrast: Float? = null, val layoutBox: Rect = box) {
     val type: String get() = spec.optString("type")
 }
 
 /** 元素的实际位置与提示。提示不等于错误：封面上叠字、贴边出血都可能是有意的。 */
-internal class PreviewReport(private val elements: List<PreviewElement>, private val width: Float, private val height: Float, private val density: Float) {
+internal class PreviewReport(private val elements: List<PreviewElement>, private val width: Float, private val height: Float, private val density: Float, private val script: JSONObject? = null, private val signals: JSONObject? = null) {
+
+    /** 在正常画面取色完成后叠加，避免调试线影响对比度检查。 */
+    fun outline(bitmap: Bitmap): Bitmap {
+        val output = if (bitmap.isMutable) bitmap else bitmap.copy(Bitmap.Config.ARGB_8888, true)
+        val canvas = android.graphics.Canvas(output)
+        val paint = android.graphics.Paint().apply { style = android.graphics.Paint.Style.STROKE }
+        fun box(rect: Rect, color: Int, width: Float) {
+            paint.color = color
+            paint.strokeWidth = density * width
+            canvas.drawRect(rect.left, rect.top, rect.right, rect.bottom, paint)
+        }
+        for (element in elements) {
+            box(element.layoutBox, 0xCC00CCFF.toInt(), 2f)
+            box(element.box, 0xEEFF8020.toInt(), 1f)
+        }
+        return output
+    }
 
     fun withContrast(bitmap: Bitmap) = PreviewReport(elements.map { element ->
-        if (element.type in TEXTS) element.copy(contrast = textContrast(bitmap, element.box)) else element }, width, height, density)
+        if (element.type in TEXTS) element.copy(contrast = textContrast(bitmap, element.box)) else element }, width, height, density, script, signals)
 
-    fun json(): JSONObject = JSONObject().put("pageDp", JSONArray(listOf((width / density).roundToInt(), (height / density).roundToInt())))
+    fun json(): JSONObject = JSONObject().put("signals", signals).put("script", script).put("pageDp", JSONArray(listOf((width / density).roundToInt(), (height / density).roundToInt())))
         .put("elements", JSONArray(elements.map { element ->
-            val box = element.box
+            val box = element.layoutBox
+            val visual = element.box
             JSONObject().put("id", element.path).put("type", element.type)
                 .put("dp", JSONArray(listOf(box.left, box.top, box.width, box.height).map { (it / density).roundToInt() }))
+                .put("boundsDp", JSONArray(listOf(visual.left, visual.top, visual.width, visual.height).map { it / density }))
                 .put("percent", JSONArray(listOf(box.left / width, box.top / height, box.width / width, box.height / height).map { (it * 100).roundToInt() }))
                 .apply { element.contrast?.let { put("contrast", (it * 10).roundToInt() / 10.0) } }
         })).put("hints", JSONArray(hints()))
@@ -47,7 +66,7 @@ internal class PreviewReport(private val elements: List<PreviewElement>, private
                 add("${element.path} 有一部分在屏幕外")
             if (element.truncated == true) add("${element.path} 的文字没显示全" + if (element.spec.optJSONObject("style")?.optBoolean("marquee") == true) "，会滚动" else "")
             if ((element.contrast ?: 21f) < LOW_CONTRAST) add("${element.path} 的文字和背景对比偏低（约 ${"%.1f".format(element.contrast)}）")
-            if (element.type in BUTTONS && box.width > 1f && minOf(box.width, box.height) / density < 40f) add("${element.path} 偏小，手指不好点")
+            if (element.type in BUTTONS && box.width > 1f && minOf(box.width, box.height) / density < 40f) add("${element.path} 视觉尺寸较小，请核对触摸热区")
         }
         for (first in elements.indices) for (second in first + 1 until elements.size) overlap(elements[first], elements[second])?.let(::add)
     }.take(40)
@@ -88,12 +107,17 @@ internal fun readPreview(owner: SemanticsOwner?, work: PreviewWork): PreviewRepo
         if (found.none { it.path == path }) {
             val coordinates = node.layoutInfo.coordinates
             val box = if (coordinates.isAttached) coordinates.findRootCoordinates().localBoundingBoxOf(coordinates, clipBounds = false) else Rect.Zero
-            found += PreviewElement(path, spec, box, truncated = node.truncated())
+            val face = node.visualBounds()
+            found += PreviewElement(path, spec, face ?: box, truncated = node.truncated(), layoutBox = box)
         }
         node.children.forEach { visit(it, path, spec) }
     }
     owner?.unmergedRootSemanticsNode?.let { visit(it, "", layout) }
-    return PreviewReport(found, work.device.widthPx.toFloat(), work.device.heightPx.toFloat(), work.device.density)
+    return PreviewReport(found, work.device.widthPx.toFloat(), work.device.heightPx.toFloat(), work.device.density,
+        work.preset.runtime.program?.let {
+            JSONObject().put("mode", if (it.logic) "logic" else "viewport").put("status", it.diagnostic)
+                .put("event", it.lastEvent).put("warning", it.warning).put("dropped", it.dropped).put("stepMs", it.lastCostMs)
+        }, work.preset.runtime.probe?.invoke())
 }
 
 /** stack 里的元素和外面同在一层，分组和队列模板各自一层。 */
@@ -143,5 +167,17 @@ internal fun textContrast(bitmap: Bitmap, box: Rect): Float? {
     // 抗锯齿边缘和零星杂点不算，取排在最前面百分之二像素处的那档。
     var remaining = pixels.size / 50
     for ((contrast, count) in ranked) { remaining -= count; if (remaining <= 0) return contrast }
+    return null
+}
+
+private fun SemanticsNode.visualBounds(): Rect? {
+    for (child in children) {
+        val tag = child.config.getOrNull(SemanticsProperties.TestTag)
+        if (tag == "mscs-visual-bounds") {
+            val coords = child.layoutInfo.coordinates
+            if (coords.isAttached) return coords.findRootCoordinates().localBoundingBoxOf(coords, clipBounds = false)
+        }
+        if (tag?.startsWith(MSCS_ELEMENT_TAG) != true) child.visualBounds()?.let { return it }
+    }
     return null
 }

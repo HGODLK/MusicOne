@@ -145,6 +145,11 @@ internal fun mscsContinuous(spec: MscsInteraction?, env: MscsEnvironment): Modif
                 val initial = timeline.positionMs
                 fun active() = controls.owner === token && env.shown && !env.router.blocked &&
                     env.context.timeline.trackId == track && env.context.timeline.generation == generation
+                fun previewTarget(position: Long) {
+                    if ((env.runtime.program?.lyricInputs == true || env.live != null) && controls.read("@gesture.pressed") == 1f) {
+                        env.runtime.scriptDrag = ScriptDrag(token, track, generation, position)
+                    }
+                }
                 fun fire(action: MscsAction?) {
                     if (active()) action?.let { env.perform(listOf(it), anchor[0]) }
                 }
@@ -152,6 +157,8 @@ internal fun mscsContinuous(spec: MscsInteraction?, env: MscsEnvironment): Modif
                 var angle = origin.angle()
                 var last = down.position
                 var time = down.uptimeMillis
+                val detail = env.runtime.signals.any { it in extraGestureSources }
+                var twist = 0f
                 var velocity = 0f
                 var moved = false
                 var held = false
@@ -179,6 +186,7 @@ internal fun mscsContinuous(spec: MscsInteraction?, env: MscsEnvironment): Modif
                             // 合并一帧内跨过的刻度，未回报新时间前也从上次目标继续累加。
                             seekPosition = (seekPosition + count * action.seekMs).coerceIn(0L, duration)
                             controls.write("progress", seekPosition.toFloat() / duration)
+                            previewTarget(seekPosition)
                             runCatching { env.context.actions.seekTo(track, generation, seekPosition) }
                         } else repeat(count) { fire(key) }
                         if (spec.haptic.isNotEmpty() && active()) controls.haptic(spec.haptic)
@@ -192,6 +200,12 @@ internal fun mscsContinuous(spec: MscsInteraction?, env: MscsEnvironment): Modif
                     controls.write("angle", angle)
                     controls.write("scale", scale)
                     controls.write("velocity", velocity)
+                }
+                if (detail) {
+                    for (key in extraGestureSources) controls.write(key.substringAfter('.'), 0f)
+                    controls.write("pointers", 1f)
+                    controls.write("centerX", down.position.x / size.width.coerceAtLeast(1))
+                    controls.write("centerY", down.position.y / size.height.coerceAtLeast(1))
                 }
                 controls.write("pressed", 1f)
                 coordinates(last)
@@ -244,19 +258,41 @@ internal fun mscsContinuous(spec: MscsInteraction?, env: MscsEnvironment): Modif
                             axisX || spec.kind == "scrub" -> diff.x / density
                             else -> diff.y / density
                         }
+                        if (detail) {
+                            val dt = (change.uptimeMillis - time).coerceAtLeast(1) / 1000f
+                            val second = event.changes.firstOrNull { it.id != down.id && it.pressed }?.position ?: change.position
+                            val mid = (change.position + second) * .5f
+                            twist += event.calculateRotation()
+                            controls.write("twist", twist)
+                            controls.write("pointers", event.changes.count { it.pressed }.toFloat())
+                            controls.write("secondX", second.x / size.width.coerceAtLeast(1))
+                            controls.write("secondY", second.y / size.height.coerceAtLeast(1))
+                            controls.write("centerX", mid.x / size.width.coerceAtLeast(1))
+                            controls.write("centerY", mid.y / size.height.coerceAtLeast(1))
+                            controls.write("velocityX", diff.x / density / dt)
+                            controls.write("velocityY", diff.y / density / dt)
+                            controls.write("acceleration", (delta / dt - velocity) / dt)
+                        }
                         velocity = .35f * velocity + .65f * delta * 1000f / (change.uptimeMillis - time).coerceAtLeast(1)
                         time = change.uptimeMillis
                         last = change.position
                         angle = next
                         coordinates(last)
                         advance(delta)
-                        if (spec.kind == "scrub" && duration > 0) controls.write("progress",
-                            (initial.toFloat() / duration + distance.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f))
+                        if (spec.kind == "scrub" && duration > 0) {
+                            val fraction = (initial.toFloat() / duration + distance.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
+                            controls.write("progress", fraction)
+                            previewTarget((fraction * duration).toLong())
+                        }
                         fire("move")
                     }
                 } finally {
                     timer?.cancel()
-                    if (controls.owner === token) controls.write("pressed", 0f)
+                    if (env.runtime.scriptDrag?.owner === token) env.runtime.scriptDrag = null
+                    if (controls.owner === token) {
+                        controls.write("pressed", 0f)
+                        if (detail) controls.write("pointers", 0f)
+                    }
                     if (!finished) fire("cancel")
                 }
                 if (!finished || !active()) return@awaitEachGesture
@@ -294,3 +330,6 @@ internal fun mscsContinuous(spec: MscsInteraction?, env: MscsEnvironment): Modif
         }
     }
 }
+
+private val extraGestureSources = setOf("@gesture.velocityX", "@gesture.velocityY", "@gesture.acceleration",
+    "@gesture.pointers", "@gesture.secondX", "@gesture.secondY", "@gesture.centerX", "@gesture.centerY", "@gesture.twist")

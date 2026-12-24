@@ -30,15 +30,14 @@ internal class LyricWordLightMotion {
     internal fun scheduleLightSample(deadline: Long) {
         lightDeadlineNanos = minOf(lightDeadlineNanos ?: deadline, deadline)
     }
-    private var tailIndex = -1
-    private var tailDeadlineMs = 0L
+    private var tailEndMs: Long? = null
     private var clockJumped = false
     private var jumpHoldSeconds = 0f
     private var held = false
 
     /** 跨屏进场的窗口还没人看过，亮度直接等于当前进度，不保持也不追赶。 */
     var entering = false
-    val finishingTail: Boolean get() = tailIndex >= 0
+    val finishingTail: Boolean get() = tailEndMs != null
 
     fun configure(
         ranges: List<LyricHighlightRange>, progressMs: (() -> Long)?,
@@ -59,14 +58,9 @@ internal class LyricWordLightMotion {
         }
         if (!allowTail || !enabled || !animate || !sameWords || focused || released || jumpHoldSeconds > 0f) cancelTail()
         else if (this.focused && !focused) {
-            val last = ranges.indexOfLast { it.word != null }
-            val word = ranges.getOrNull(last)?.word
-            // 只保留自然换句的末词；极短词或已经严重落后的收尾不继续排队。
-            if (word != null && word.endMs - word.startMs >= 50L && position < word.endMs + 200L &&
-                samples.getOrNull(last)?.moving(1f) == true) {
-                tailIndex = last
-                tailDeadlineMs = minOf(word.endMs + 250L, position + LYRIC_DISPLAY_LEAD_MS + 250L)
-            }
+            // 自然切句只移交焦点。交叠词可能比文本末词更晚唱完，按整句最晚的词尾收尾。
+            tailEndMs = ranges.mapNotNull { it.word?.endMs }.maxOrNull()
+                ?.takeIf { end -> position < end || (position - end in 0L..199L && sweepPending()) }
         }
         val enabling = enabled && !this.enabled && strength.position == 0f
         if (!initialized || this.ranges != ranges || enabling) {
@@ -135,6 +129,7 @@ internal class LyricWordLightMotion {
         if (clockJumped || jumpHoldSeconds > 0f || lightDeadlineNanos != null) return true
         if (strength.moving(if (enabled) 1f else 0f)) return true
         val position = observedPosition() ?: return false
+        if (tailEndMs?.let { position >= it } == true) return true
         if (bridge?.moving(position) == true) return true
         return samples.indices.any { samples[it].moving(target(ranges[it].word, position)) }
     }
@@ -152,8 +147,7 @@ internal class LyricWordLightMotion {
         val position = progressMs?.invoke() ?: 0L
         val snap = finish || !animate || clockJumped || entering
         clockJumped = false
-        if (finishingTail && (snap || position >= tailDeadlineMs ||
-            (position >= (ranges[tailIndex].word?.endMs ?: 0L) && !samples[tailIndex].moving(1f)))) cancelTail()
+        if (snap) cancelTail()
         val strengthChanged = strength.follow(if (enabled) 1f else 0f, seconds, snap)
         val bridgeChanged = bridge?.advance(position, seconds, snap) == true
         var changed = lightDue || strengthChanged || bridgeChanged
@@ -161,15 +155,17 @@ internal class LyricWordLightMotion {
             val wordChanged = samples[index].follow(target(ranges[index].word, position), seconds, snap)
             changed = changed || wordChanged
         }
-        if (finishingTail && position >= (ranges[tailIndex].word?.endMs ?: 0L) &&
-            !samples[tailIndex].moving(1f)) {
+        val end = tailEndMs
+        if (end != null && position >= end && !sweepPending()) {
             cancelTail()
             changed = true
         }
         if (changed) drawRevision++
     }
 
-    fun cancelTail() { tailIndex = -1 }
+    private fun sweepPending() = samples.indices.any { ranges[it].word != null && samples[it].moving(1f) }
+
+    fun cancelTail() { tailEndMs = null }
 
     val drawing: Boolean get() {
         drawRevision
@@ -194,6 +190,13 @@ internal class LyricWordLightMotion {
     }
 
     internal fun sweepProgress(index: Int): Float = if (ranges[index].word == null) 1f else samples[index].position
+    /** 整句平均唱到的比例，只算有时间的词；还没唱到为 0。 */
+    internal val lineProgress: Float get() {
+        var sum = 0f
+        var count = 0
+        for (index in samples.indices) if (ranges[index].word != null) { sum += samples[index].position; count++ }
+        return if (count == 0) 1f else (sum / count).coerceIn(0f, 1f)
+    }
     internal val sweepStrength: Float get() = strength.position
     internal val spatialLight: Boolean get() = animate
 

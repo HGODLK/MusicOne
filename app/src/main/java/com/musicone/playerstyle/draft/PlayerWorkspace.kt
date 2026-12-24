@@ -82,7 +82,8 @@ internal class PlayerWorkspace(private val root: File, private val limit: Long =
     }
 
     /** 读成能检查、能渲染的包；清单是副本。 */
-    @Synchronized fun pack(draft: PlayerDraft): MscsPackage = MscsPackage(JSONObject(draft.manifest.toString()),
+    /** 打包给检查、试用、导入和导出使用；旧草稿没有作者时在这里补上。 */
+    @Synchronized fun pack(draft: PlayerDraft): MscsPackage = MscsPackage(withDraftAuthor(JSONObject(draft.manifest.toString())),
         draft.assets.mapNotNull { (path, hash) -> File(blobs, hash).takeIf(File::isFile)?.let { path to it.readBytes() } }.toMap())
 
     @Synchronized fun addSnapshot(image: ByteArray): String {

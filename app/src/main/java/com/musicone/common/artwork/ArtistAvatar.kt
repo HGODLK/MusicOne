@@ -40,15 +40,31 @@ internal object ArtistAvatarCache {
     }
 }
 
-/** 菜单、详情页和共享元素飞行层共用同一份头像和过渡进度，加载完之前不画占位图。 */
-internal class ArtistAvatarPresentation(val url: String?) {
-    var bitmap by mutableStateOf(ArtistAvatarCache.peek(url)); private set
+/** 来源行、详情页和飞行层共用同一份头像和过渡进度。 */
+internal class ArtistAvatarPresentation(initialUrl: String?, private val search: Boolean = false) {
+    // 搜索列表原有的底色和淡入时长随头像一起交接，飞行中不换占位图。
+    val startColor = if (search) 0xFF7BAA9B else 0xFFCEDCD7
+    val endColor = if (search) 0xFF374A43 else 0xFF779187
+    var url by mutableStateOf(initialUrl); private set
+    var bitmap by mutableStateOf(if (search) ArtworkRepository.peek(url) else ArtistAvatarCache.peek(url)); private set
     val imageAlpha = Animatable(if (bitmap != null) 1f else 0f)
-    val placeholderAlpha = Animatable(0f)
+    val placeholderAlpha = Animatable(if (search && bitmap == null) 1f else 0f)
     private val loading = Mutex()
 
-    suspend fun prepare() = loading.withLock {
+    // 菜单头像还没就绪就进入详情时，在原对象上补地址，飞行层和详情页沿用同一份淡入进度。
+    fun supplyDetailUrl(detailUrl: String?) {
+        if (bitmap == null && !detailUrl.isNullOrBlank() && detailUrl != url) url = detailUrl
+    }
+
+    suspend fun prepare(cached: (suspend () -> Bitmap?)? = null) = loading.withLock {
         if (bitmap != null && imageAlpha.value == 1f) return@withLock
+        if (search) {
+            val loaded = bitmap ?: (if (cached != null) cached() else ArtworkRepository.load(url)) ?: return@withLock
+            bitmap = loaded
+            imageAlpha.animateTo(1f, musicMotion(360))
+            placeholderAlpha.snapTo(0f)
+            return@withLock
+        }
         val loaded = bitmap ?: ArtistAvatarCache.load(url)
         if (loaded != null) bitmap = loaded
         coroutineScope {
@@ -59,25 +75,28 @@ internal class ArtistAvatarPresentation(val url: String?) {
 }
 
 @Composable
-internal fun rememberArtistAvatar(url: String?): ArtistAvatarPresentation {
-    val avatar = remember(url) { ArtistAvatarPresentation(url) }
-    PrepareArtistAvatar(avatar)
+internal fun rememberArtistAvatar(url: String?, search: Boolean = false): ArtistAvatarPresentation {
+    val avatar = remember(url, search) { ArtistAvatarPresentation(url, search) }
+    val policy = LocalArtworkEntrancePolicy.current
+    if (!search || policy.loadingAllowed) PrepareArtistAvatar(avatar, search && policy.cacheOnly)
     return avatar
 }
 
 @Composable
-internal fun PrepareArtistAvatar(avatar: ArtistAvatarPresentation) {
+internal fun PrepareArtistAvatar(avatar: ArtistAvatarPresentation, cacheOnly: Boolean = false) {
     val context = LocalContext.current.applicationContext
-    LaunchedEffect(avatar) {
+    LaunchedEffect(avatar, avatar.url, cacheOnly) {
+        if (avatar.bitmap != null && avatar.imageAlpha.value == 1f) return@LaunchedEffect
         withContext(Dispatchers.IO) { MusicDiskCache.get(context) }
-        avatar.prepare()
+        if (cacheOnly) avatar.prepare { ArtworkRepository.cached(avatar.url, context) }
+        else avatar.prepare()
     }
 }
 
 @Composable
 internal fun ArtistAvatar(avatar: ArtistAvatarPresentation, mark: String, modifier: Modifier, markSize: TextUnit) {
     Box(modifier.clip(CircleShape)) {
-        Artwork(0xFFCEDCD7, 0xFF779187, mark,
+        Artwork(avatar.startColor, avatar.endColor, mark,
             Modifier.fillMaxSize().graphicsLayer { alpha = avatar.placeholderAlpha.value },
             markSize, Alignment.Center, CircleShape)
         avatar.bitmap?.let { bitmap ->

@@ -56,7 +56,7 @@ internal fun mscsApplyStates(element: JSONObject, active: Set<String>, row: Bool
     return MscsStatedElement(merged, holding, timings, presence, element, leaves, presenceWhen)
 }
 
-private val TIME_FIELDS = listOf("duration", "delay", "curve")
+private val TIME_FIELDS = listOf("duration", "delay", "curve", "easingBezier")
 private val TIMING_FIELDS = TIME_FIELDS + MSCS_SPRING_NUMBERS.keys + MSCS_LEAVE
 
 /** 一个时间字段都没写时返回空，由宿主用默认弹簧。 */
@@ -65,7 +65,8 @@ internal fun parseMscsTiming(owner: JSONObject, springy: Boolean = false): MscsT
     if (TIME_FIELDS.none { hasMscsValue(owner, it) }) return null
     return MscsTiming(resolveMscsFloat(owner.optionalValue("duration"), emptyMap())?.toInt() ?: 320,
         resolveMscsFloat(owner.optionalValue("delay"), emptyMap())?.toInt() ?: 0,
-        MscsCurve.of(owner.optionalTrimmedString("curve")) ?: MscsCurve.SPRING)
+        MscsCurve.of(owner.optionalTrimmedString("curve")) ?: MscsCurve.SPRING,
+        bezier = owner.optJSONArray("easingBezier")?.let { points -> List(4) { points.getDouble(it).toFloat() } })
 }
 
 /** 图片写法里的设置绑定换成用户选的图；还没选时由设置的默认值决定，默认也没有就不画。 */
@@ -122,6 +123,9 @@ internal fun parseMscsExtras(stated: MscsStatedElement, type: String, scope: Msc
         lineMotion = if (type == "lyrics") parseMscsLineBinds(element) else null,
         thumb = image(style, "thumb"),
         thumbDp = styled("thumbSize") ?: 16f,
+        thumbOpacity = styled("thumbOpacity") ?: 1f,
+        trackOpacity = styled("trackOpacity") ?: 1f,
+        playedOpacity = styled("playedOpacity") ?: 1f,
         cover = if (type == "artwork") parseMscsCover(style, values) else null,
         queue = if (type == "queueList") parseMscsQueue(element, values) else null,
         viewport = if (type == "viewport") parseViewport(element, values) else null,

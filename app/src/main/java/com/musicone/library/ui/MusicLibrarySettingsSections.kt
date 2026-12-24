@@ -80,26 +80,14 @@ private fun LibraryDirectorySettingsRow(ui: MusicLibraryUiController, folder: Li
 
 @Composable
 internal fun LibraryArchiveSettings(ui: MusicLibraryUiController) {
-    var includeAudio by rememberSaveable { mutableStateOf(false) }
     LibrarySettingsGroup("音乐库归档") {
-        Text("用 .msco 保存与迁移你的音乐库。", style = MaterialTheme.typography.bodySmall,
+        Text("用 .msco 迁移音乐、听歌记录和播放器。", style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text("导入归档", style = MaterialTheme.typography.titleSmall)
-        Text("预览后合并，保留现有自定义资料。", style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant)
-        LibraryActionButton("选择 .msco 文件", ui.chooseArchive, icon = Icons.Default.Unarchive,
-            enabled = !ui.busy, primary = false)
-        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = .2f))
-        Text("导出音乐库", style = MaterialTheme.typography.titleSmall)
-        Text("包含歌单、歌曲资料、封面与歌词。", style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Checkbox(includeAudio, { includeAudio = it }, enabled = !ui.busy)
-            Text("同时包含本地音频", style = MaterialTheme.typography.bodyMedium)
+        Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp)) {
+            LibraryActionButton("导入", ui.chooseArchive, Modifier.weight(1f), icon = Icons.Default.Unarchive,
+                enabled = !ui.busy, primary = false)
+            LibraryActionButton("导出", { ui.message = null; ui.exportDialog = true }, Modifier.weight(1f),
+                icon = Icons.Default.Archive, enabled = !ui.busy)
         }
-        LibraryActionButton(if (includeAudio) "导出资料与本地音乐" else "导出资料", { ui.exportArchive(includeAudio) },
-            icon = Icons.Default.Archive, enabled = !ui.busy)
-        Text(if (includeAudio) "归档包含已导入的本地音频。" else "不包含音频，恢复后可重新关联文件。",
-            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

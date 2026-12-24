@@ -42,15 +42,21 @@ internal class AiPlayerSnapshotTool(private val context: Context, private val wo
             }
         } catch (error: SnapshotUnavailable) {
             return result.put("status", "unavailable").put("imageSeen", false).put("message", error.message)
-                .put("layouts", JSONArray(shots.map { it.form }.distinct().map { estimateLayout(context, ready, it).put("form", it) }))
+                .apply {
+                    val forms = shots.filter { it.includeDetails }.map { it.form }.distinct()
+                    if (forms.isNotEmpty()) put("layouts", JSONArray(forms.map { estimateLayout(context, ready, it).put("form", it) }))
+                }
         }
         if (missed > 0) result.put("message", "有 $missed 张没来得及截，可以单独再截")
         return result.put("status", "captured").put("shots", taken).put("imageSeen", false)
             .put("note", if (images.length() == 0) "工作区已满，未保存画面" else if (seesImages) "用 view_image 查看指定 imageId" else "当前未开启视觉能力")
     }
 
-    private fun describe(snapshot: PlayerSnapshot, imageId: String?) = snapshot.elements.json().put("form", snapshot.shot.form)
+    private fun describe(snapshot: PlayerSnapshot, imageId: String?) = snapshot.shot.previewDetails {
+        snapshot.elements.json().put("previewStats", snapshot.previewStats)
+    }.put("form", snapshot.shot.form)
         .put("states", JSONArray(snapshot.shot.states.toList())).put("playing", snapshot.shot.playing).put("dark", snapshot.shot.dark)
+        .put("outline", snapshot.shot.outline)
         .put("imageAttached", false)
         .apply {
             if (imageId != null) put("imageId", imageId)
@@ -70,9 +76,16 @@ internal class AiPlayerSnapshotTool(private val context: Context, private val wo
             require(form in forms || form == "phoneLandscapeReverse" && "phoneLandscape" in forms) {
                 "没有 $form 这种形态的布局，已有：${forms.joinToString("、")}" }
             val states = item.optJSONArray("states")?.let { array -> (0 until array.length()).map { array.getString(it) }.toSet() }.orEmpty()
-            PlayerShot(form, states, item.optBoolean("playing", true), item.optBoolean("dark", dark))
+            fun time(key: String) = if (item.isNull(key)) null else item.getLong(key).also { require(it >= 0) }
+            PlayerShot(form, states, item.optBoolean("playing", true), item.optBoolean("dark", dark),
+                time("positionMs"), time("seekMs"), time("elapsedMs"), item.optBoolean("inspect"), item.optBoolean("outline"))
         }
     }
 
     private companion object { const val MAX_SHOTS = 5 }
 }
+
+private val PlayerShot.includeDetails get() = inspect || outline
+
+internal fun PlayerShot.previewDetails(report: () -> JSONObject): JSONObject =
+    if (includeDetails) report() else JSONObject()

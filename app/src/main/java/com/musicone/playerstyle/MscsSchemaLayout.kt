@@ -97,6 +97,7 @@ internal fun validateMscsLayout(
         }
     }
     validateMscsControls(layout)
+    if (layout.has("timelines")) validateMscsPlayheads(layout, scope)
     validateMscsIdleActions(layout, label, settings)
     validateMscsDrag(layout, label, scope)
     require(hasMscsValue(layout, "elements")) { "$label 缺少 elements" }
@@ -110,6 +111,7 @@ internal fun validateMscsLayout(
         "$label 只能有一个菜单视口"
     }
     val ids = HashSet<String>()
+    val shared = HashSet<String>()
     var blurLayers = backgrounds.count { it.usesBlurLayer() }
     for (index in 0 until elements.length()) {
         val element = elements.opt(index)
@@ -120,6 +122,7 @@ internal fun validateMscsLayout(
             mscsGuard { require(blurLayers <= 3) { "$label 同时声明的模糊图层不能超过 3 层" } }
             // stack 里的元素与外面同在一层，id 也不能重复。
             for ((item, _) in mscsFlattenStacks(JSONArray().put(element))) {
+                if (item.has("sharedId")) require(shared.add(item.getString("sharedId"))) { "$label 的 sharedId 重复" }
                 val id = item.getString("id")
                 mscsGuard { require(ids.add(id)) { "$label 元素 id 重复：$id" } }
             }

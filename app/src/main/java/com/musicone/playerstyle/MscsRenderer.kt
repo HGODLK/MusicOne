@@ -155,7 +155,7 @@ internal fun rememberMscsScene(
             (layoutJson.optJSONArray("background")?.length() ?: 1), layoutJson, active, runtime,
             mscsBaseColor(parsed.baseColor),
             mscsPageDrag(layoutJson), preset.images, parsed.automixColor,
-            resolveMscsFloat(layoutJson.opt("retainOnClose"), values) == 1f, parseMscsIdleActions(layoutJson, values))
+            resolveMscsFloat(layoutJson.opt("retainOnClose"), values) == 1f, parseMscsIdleActions(layoutJson, values), form, cover)
     }
 }
 

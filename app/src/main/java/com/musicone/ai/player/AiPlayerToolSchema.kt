@@ -23,6 +23,9 @@ internal fun aiPlayerToolSchema(): List<JSONObject> {
         .put("op", string("put_element新增或整个替换/update_element改部分字段/remove_element/move_element/set_layout改背景等整页字段/put_form写整张布局/copy_form/remove_form/set_manifest改名称、设置、状态等清单字段/put_asset把图片或视频编号存入草稿素材/remove_asset移除草稿素材/put_luau写入进阶脚本并启用可颂/use_preset把预设整份复制进播放器"))
         .put("preset", string("use_preset的预设库id或预设草稿id")).put("as", string("use_preset的引用名，组件写成“引用名.组件名”，同名再引用即更新"))
         .put("source", string("put_luau的完整Luau源码，先查可颂脚本规范"))
+        .put("frames", JSONObject().put("type", "boolean").put("description", "逻辑脚本按需订阅 frame，优先使用声明式绑定"))
+        .put("mode", string("put_luau 可选 logic（页面逻辑，API 2，无需 viewport）或 viewport（原画布脚本）"))
+        .put("lyrics", JSONObject().put("type", "boolean").put("description", "put_luau 开启 API 2 歌词表 e.lyrics，可自行取播放行、拖动目标行和逐字数据"))
         .put("form", JSONObject().put("description", "$FORMS；写数组可同时改几个").put("anyOf", JSONArray()
             .put(JSONObject().put("type", "string")).put(JSONObject().put("type", "array").put("items", JSONObject().put("type", "string")))))
         .put("id", string("元素id；不同分组里重名时写“分组id/元素id”")).put("element", anyObject("put_element的完整元素"))
@@ -35,7 +38,7 @@ internal fun aiPlayerToolSchema(): List<JSONObject> {
         tool("player_list", "列出可用的自定义播放页、各设备当前所选，以及已有草稿（可跨会话继续）。"),
         tool("player_read", "读草稿或现有播放器：不写form给清单和元素目录，写form给该形态布局，再写element只给一个元素。", mapOf(
             "target" to string("draftId，或player_list返回的播放器key"), "form" to string(FORMS), "element" to string("元素id")), listOf("target")),
-        tool("player_guide", "默认使用杨枝甘露能力。复杂交互再查可颂进阶章节。读播放器接入规范的一节。不写section返回目录；不确定字段怎么写时先查再写。", mapOf(
+        tool("player_guide", "按现有作品能力和需求选择。自绘、动态绑定和脚本查可颂进阶章节。读播放器接入规范的一节。不写section返回目录；不确定字段怎么写时先查再写。", mapOf(
             "section" to string("目录里的标题"), "cursor" to string("上一页nextCursor"))),
         tool("player_draft_create", "新建播放器草稿。写from则复制现有播放器，原件不变；不写则从一张基础布局开始。kind=preset时新建只含组件的预设草稿。", mapOf(
             "from" to string("播放器key"), "name" to string("播放器或预设名称"), "form" to string("空白草稿的第一个形态，默认phonePortrait"),
@@ -46,12 +49,17 @@ internal fun aiPlayerToolSchema(): List<JSONObject> {
         tool("player_draft_edit", "按顺序修改草稿并立即保存，返回检查结果。按元素改，不要整份重写；任何一条写错则整批不生效。", mapOf(
             "draftId" to string("草稿id"), "operations" to JSONObject().put("type", "array").put("items", operation)), listOf("draftId", "operations")),
         tool("player_draft_check", "按导入规则检查草稿，一次列出全部错误和被自动收到范围内的数值。", mapOf("draftId" to string("草稿id")), listOf("draftId")),
-        tool("player_snapshot", "在后台把草稿或现有播放器画出来截图，返回每个元素的实际位置和提示（出界、重叠、文字截断、对比度）；只返回引用，调用view_image查看画面。不影响正在用的播放器。", mapOf(
+        tool("player_snapshot", "在后台把草稿或现有播放器画出来截图，日常查看保留默认参数，返回画面引用，调用view_image查看画面。不影响正在用的播放器。", mapOf(
             "target" to string("draftId或播放器key"), "song" to string("sample内置示例（默认，长歌名、逐字歌词和翻译）/current当前歌曲"),
             "shots" to JSONObject().put("type", "array").put("description", "最多5张，不写则截用户当前形态").put("items", JSONObject().put("type", "object")
                 .put("properties", JSONObject().put("form", string(FORMS))
                     .put("states", JSONObject().put("type", "array").put("items", JSONObject().put("type", "string"))
                         .put("description", "要打开的状态：lyrics歌词页、favorite已收藏，或草稿states里声明的；前加!表示关上"))
+                    .put("positionMs", JSONObject().put("type","integer").put("description","模拟播放位置，毫秒"))
+                    .put("seekMs", JSONObject().put("type","integer").put("description","模拟拖动目标，毫秒"))
+                    .put("elapsedMs", JSONObject().put("type","integer").put("description","固定绘制时钟，毫秒"))
+                    .put("outline", JSONObject().put("type","boolean").put("description","叠加青色布局框和橙色变换框，仅调试时启用"))
+                    .put("inspect", JSONObject().put("type","boolean").put("description","仅制作验证或排查时开启，返回元素布局、变换后外接框boundsDp（左、上、宽、高）、布局提示、实时信号和数值变量"))
                     .put("playing", JSONObject().put("type", "boolean")).put("dark", JSONObject().put("type", "boolean"))))), listOf("target")),
         tool("player_draft_delete", "删除一份草稿，不能恢复；只在用户明确要求时调用。", mapOf("draftId" to string("草稿id")), listOf("draftId")),
         tool("show_player_draft", "在聊天回复下方展示播放器草稿卡片，附带预览截图以及「试用预览 / 导入并启用 / 导出 .mscs」按钮；草稿做好或改完需要给用户看效果时调用。", mapOf(

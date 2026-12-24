@@ -10,7 +10,8 @@ import org.json.JSONObject
 import kotlin.math.*
 
 internal val MSCS_GESTURE_SIGNALS = setOf("x", "y", "deltaX", "deltaY", "angle", "rotation", "position",
-    "velocity", "scale", "pressed", "progress")
+    "velocity", "scale", "pressed", "progress", "velocityX", "velocityY", "acceleration",
+    "pointers", "secondX", "secondY", "centerX", "centerY", "twist")
 internal val MscsName = Regex("[a-zA-Z_][a-zA-Z0-9_]{0,39}")
 private val token = Regex("""\[\[([a-zA-Z_][a-zA-Z0-9_]*)]]""")
 internal val MSCS_CUSTOM_ACTIONS = MSCS_PLAIN_ACTIONS.filter { ':' in it }.toSet()
@@ -34,9 +35,16 @@ internal class MscsExpression(private val evaluate: ((String) -> Any) -> Any) {
                 return MscsExpression { raw }
             }
             val op = raw.getString(0)
+            if (op == "frames") {
+                require(raw.length() in 6..66 && raw.length() % 2 == 0) { "frames 需要输入和 2 至 32 对时间、数值" }
+                val input = parse(raw.get(1), depth + 1)
+                val points = FloatArray(raw.length() - 2) { raw.getDouble(it + 2).toFloat() }
+                require(points.all { it.isFinite() } && (2 until points.size step 2).all { points[it] > points[it - 2] })
+                return MscsExpression { read -> mscsKeyframe(points, input.number(read)) }
+            }
             val count = when (op) {
-                "round", "floor", "abs", "sin", "cos", "ceil", "not" -> 1
-                "+", "-", "*", "/", "%", ">", "<", "=", "min", "max", "and", "or", ">=", "<=" -> 2
+                "round", "floor", "abs", "sin", "cos", "ceil", "not", "sqrt", "fract", "smoothstep", "exp", "sign" -> 1
+                "+", "-", "*", "/", "%", ">", "<", "=", "min", "max", "and", "or", ">=", "<=", "atan2", "hypot", "pow" -> 2
                 "if", "lerp", "clamp" -> 3
                 else -> error("表达式不支持 $op")
             }
@@ -55,6 +63,14 @@ internal class MscsExpression(private val evaluate: ((String) -> Any) -> Any) {
                     "round" -> round(x)
                     "floor" -> floor(x)
                     "abs" -> abs(x)
+                    "sqrt" -> kotlin.math.sqrt(x.coerceAtLeast(0f))
+                    "fract" -> x - floor(x)
+                    "sign" -> kotlin.math.sign(x)
+                    "smoothstep" -> x.coerceIn(0f, 1f).let { it * it * (3 - 2 * it) }
+                    "exp" -> kotlin.math.exp(x.coerceIn(-80f, 80f))
+                    "atan2" -> kotlin.math.atan2(x, y)
+                    "hypot" -> kotlin.math.hypot(x, y)
+                    "pow" -> Math.pow(x.toDouble(), y.toDouble()).toFloat().takeIf { it.isFinite() } ?: 0f
                     "sin" -> kotlin.math.sin(x)
                     "cos" -> kotlin.math.cos(x)
                     "ceil" -> kotlin.math.ceil(x)
@@ -102,6 +118,9 @@ internal fun validateMscsControls(layout: JSONObject) {
     }
 }
 
+private fun sameMscsVariableType(a: Any, b: Any) =
+    a is Number && b is Number || a is Boolean && b is Boolean || a is String && b is String
+
 internal class MscsControls {
     private val vars = mutableStateMapOf<String, Any>()
     private val gesture = mutableStateMapOf<String, Float>()
@@ -111,16 +130,23 @@ internal class MscsControls {
     var selectionRange = 0..Int.MAX_VALUE
     var selected by mutableIntStateOf(-1)
     var owner: Any? = null
+    var onTimelineEnd: ((String) -> Unit)? = null
+    var onCommand: ((String) -> Unit)? = null
     private var configured: JSONObject? = null
     fun configure(layout: JSONObject?, preserve: Boolean = false) {
         if (preserve && layout === configured) return
+        // 转屏换布局时，两份布局都声明的同名同类变量保留当前值；关闭播放页时布局没变，照常恢复默认。
+        val kept = if (configured == null || layout === configured) emptyMap() else vars.toMap()
         configured = layout
         selectionRange = 0..Int.MAX_VALUE
         selected = -1
         artworkSwipe = layout.hostGesture("artworkSwipe")
         gesture.clear()
         vars.clear()
-        layout?.optJSONObject("variables")?.let { obj -> obj.keys().forEach { vars[it] = obj.get(it) } }
+        layout?.optJSONObject("variables")?.let { obj -> obj.keys().forEach {
+            val initial = obj.get(it)
+            vars[it] = kept[it]?.takeIf { old -> sameMscsVariableType(old, initial) } ?: initial
+        } }
         commands = buildMap {
             layout?.optJSONObject("commands")?.let { obj -> obj.keys().forEach { name ->
                 val command = obj.getJSONObject(name)
@@ -132,13 +158,14 @@ internal class MscsControls {
         val v = vars[it.groupValues[1]] ?: ""
         if (v is Float && v == round(v)) v.toInt().toString() else v.toString()
     }
-    fun setScriptVariable(name: String, value: String) {
-        val previous = vars[name] ?: return
+    fun setScriptVariable(name: String, value: String): Boolean {
+        val previous = vars[name] ?: return false
         vars[name] = when (previous) {
-            is Number -> value.toFloatOrNull()?.takeIf { it.isFinite() }?.coerceIn(-1000000f, 1000000f) ?: return
-            is Boolean -> value.toBooleanStrictOrNull() ?: return
+            is Number -> value.toFloatOrNull()?.takeIf { it.isFinite() }?.coerceIn(-1000000f, 1000000f) ?: return false
+            is Boolean -> value.toBooleanStrictOrNull() ?: return false
             else -> value.take(256)
         }
+        return true
     }
     fun write(name: String, value: Float) { if (value.isFinite()) gesture[name] = value }
     fun read(key: String): Float? = when {
@@ -150,14 +177,19 @@ internal class MscsControls {
     fun resolve(key: String, env: MscsEnvironment): Any = when {
         key.startsWith("@var.") -> vars[key.substringAfter('.')] ?: 0
         key == "@line.singer" -> env.signals.stage?.singer().orEmpty()
-        key.startsWith("@state.") -> key.substringAfter('.') in env.active
-        else -> read(key) ?: env.signals.value(key)
+        key.startsWith("@state.") -> {
+            val name = key.substringAfter('.')
+            env.runtime.page.travel?.takeIf { it.spec.state == name }?.progress ?: (name in env.active)
+        }
+        else -> env.live?.read(key) ?: env.runtime.navigation.signal(key) ?: read(key) ?: env.signals.value(key)
     }
     fun runCommand(name: String, env: MscsEnvironment) {
-        commands[name]?.forEach { (key, expr) ->
+        val command = commands[name] ?: return
+        command.forEach { (key, expr) ->
             val value = expr.eval { resolve(it, env) }
             vars[key] = if (value is Number) MscsExpression.numeric(value) else value
         }
+        onCommand?.invoke(name)
     }
     fun dispatch(name: String, env: MscsEnvironment) {
         val playback = env.playback
@@ -198,4 +230,13 @@ internal fun MscsInteractionHost(env: MscsEnvironment, layout: JSONObject?, reta
         }
         onDispose { controls.haptic = {}; controls.owner = null }
     }
+}
+
+internal fun mscsKeyframe(points: FloatArray, t: Float): Float {
+    if (t <= points[0]) return points[1]
+    for (i in 2 until points.size step 2) if (t <= points[i]) {
+        val progress = (t - points[i - 2]) / (points[i] - points[i - 2])
+        return points[i - 1] * (1 - progress) + points[i + 1] * progress
+    }
+    return points.last()
 }

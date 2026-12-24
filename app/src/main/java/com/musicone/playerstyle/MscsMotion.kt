@@ -34,7 +34,7 @@ internal fun MscsMotionSpec.valueAt(fraction: Float): Float {
     val from = keyframes[index]
     val to = keyframes.getOrNull(index + 1) ?: return from.value
     val local = (position - from.at) / (to.at - from.at).coerceAtLeast(.0001f)
-    return from.value + (to.value - from.value) * timing.curve.easing().transform(local)
+    return from.value + (to.value - from.value) * timing.easing.transform(local)
 }
 
 /** 从开始算起过了多少毫秒时的取值；延迟期间停在起点。 */
@@ -175,10 +175,8 @@ internal class MscsMotionValues(private val tracks: List<MscsMotionTrack>, priva
         fun add(value: Float) { result = if (multiply) result * value else result + value }
         specs.forEachIndexed { index, spec -> if (spec.property == property) add(tracks[index].value) }
         binds.forEach { if (it.property == property) {
-            fun signal(source: String): Float = if (source.startsWith("@state.") && env != null) {
-                val name = source.substringAfter("@state.")
-                env.runtime.page.travel?.takeIf { t -> t.spec.state == name }?.progress ?: if (name in env.active) 1f else 0f
-            } else itemSignal?.invoke(source) ?: env?.runtime?.navigation?.signal(source) ?: env?.runtime?.controls?.read(source) ?: signals.value(source)
+            fun signal(source: String): Float = itemSignal?.invoke(source)
+                ?: if (env != null) MscsExpression.numeric(env.runtime.controls.resolve(source, env)) else signals.value(source)
             val value = it.expression?.number(::signal) ?: signal(it.source)
             add(it.curve?.at(value) ?: (it.from + (it.to - it.from) * value))
         } }

@@ -60,7 +60,8 @@ internal fun EntityPageHost(navigation: EntityNavigation, state: MusicOneUiState
                 }
                 when (val target = frame.target) {
                     is EntityTarget.Artist -> FlyingPlaylistArtwork(frame.motion, target.singer.artwork,
-                        0xFFCEDCD7, 0xFF779187, target.singer.name.take(1), followPull = false, centeredMark = true,
+                        frame.artistAvatar?.startColor ?: 0xFFCEDCD7, frame.artistAvatar?.endColor ?: 0xFF779187,
+                        target.singer.name.take(1), followPull = false, centeredMark = true,
                         artistAvatar = frame.artistAvatar,
                         sourceRotation = frame.menuArtwork.firstOrNull { it.key == frame.sourceKey }?.rotation?.toFloat() ?: 0f)
                     is EntityTarget.Album -> {

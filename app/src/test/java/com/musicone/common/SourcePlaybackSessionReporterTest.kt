@@ -14,8 +14,22 @@ class SourcePlaybackSessionReporterTest {
         val events = mutableListOf<SourcePlaybackSessionEvent>()
         val reporter = SourcePlaybackSessionReporter(
             { lookups++; if (enabled) SourcePlaybackSessionObserver {} else null },
-            { now }, { 1_000_000 + now }, { (++identities).toString() }, { _, event -> events += event },
+            { now }, { 1_000_000 + now }, { (++identities).toString() }, { _, event -> events += event() },
         )
+    }
+
+    @Test fun deferredEventsKeepOriginalTimingAndSequence() {
+        val queued = mutableListOf<() -> SourcePlaybackSessionEvent>()
+        var time = 0L
+        val reporter = SourcePlaybackSessionReporter({ SourcePlaybackSessionObserver {} }, { time }, { time },
+            { "one" }, { _, build -> queued += build })
+        reporter.observe(track, true, 0)
+        time = 500
+        reporter.pause(500)
+        time = 999
+        val events = queued.map { it() }
+        assertEquals(listOf(0L, 500L), events.map { it.occurredAtMs })
+        assertEquals(listOf(0L, 500L), events.map { it.playedMs })
     }
 
     @Test fun disabledSourceDoesNotCreateOrDispatchSessions() {

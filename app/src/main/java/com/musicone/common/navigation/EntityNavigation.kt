@@ -42,7 +42,8 @@ internal class EntityNavigation(private val scope: CoroutineScope) {
     private var preparation: Job? = null
     private var serial = 0L
     var rootMenu by mutableStateOf<MainSourcePlaylistSongMenuState?>(null)
-    fun open(target: EntityTarget, sourceMenu: MainSourcePlaylistSongMenuState? = null, sourceKey: String? = null) {
+    fun open(target: EntityTarget, sourceMenu: MainSourcePlaylistSongMenuState? = null, sourceKey: String? = null,
+        sourceAvatar: ArtistAvatarPresentation? = null) {
         if (moving) return
         val frame = EntityFrame(++serial, target, sourceMenu, scope)
         frame.sourceBackdrop = sourceMenu?.backdropLayer ?: pages.lastOrNull()?.pageLayer
@@ -51,7 +52,7 @@ internal class EntityNavigation(private val scope: CoroutineScope) {
         frame.motion.coverKey = key
         frame.sourceKey = sourceKey
         if (target is EntityTarget.Artist) {
-            frame.artistAvatar = sourceMenu?.artistArtworkState?.slots
+            frame.artistAvatar = sourceAvatar ?: sourceMenu?.artistArtworkState?.slots
                 ?.firstOrNull { it.key == sourceKey }?.avatar ?: ArtistAvatarPresentation(target.singer.artwork)
         }
         sourceKey?.let(artworkSources::get)?.let { source ->

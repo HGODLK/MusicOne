@@ -24,12 +24,15 @@ internal fun editDraft(manifest: JSONObject, operations: List<JSONObject>): JSON
 private val OPERATIONS = listOf("put_element", "update_element", "remove_element", "move_element", "set_layout", "put_form", "copy_form", "remove_form", "set_manifest")
 /** 由宿主管理或有专门操作的清单字段。 */
 private val FIXED_MANIFEST = setOf("layouts", "format", "schemaVersion")
+// 作者由宿主署名，模型不能改。
+private val HOST_MANIFEST = setOf("author")
 
 private fun applyOperation(manifest: JSONObject, operation: JSONObject) {
     when (val op = operation.optString("op")) {
         "set_manifest" -> {
             val changes = operation.body("changes")
             FIXED_MANIFEST.firstOrNull(changes::has)?.let { throw IllegalArgumentException("set_manifest 不能改 $it；改布局用 put_form、set_layout 或元素操作") }
+            HOST_MANIFEST.firstOrNull(changes::has)?.let { throw IllegalArgumentException("set_manifest 不能改 $it，作者由应用填写") }
             mergePatch(manifest, changes)
         }
         "copy_form" -> {

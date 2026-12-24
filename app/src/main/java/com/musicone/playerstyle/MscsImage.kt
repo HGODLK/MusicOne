@@ -7,6 +7,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import androidx.annotation.RequiresApi
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Box
@@ -129,7 +130,8 @@ private fun mscsNativeFilter(filter: ColorFilter): android.graphics.ColorFilter 
     with(androidx.compose.ui.graphics.Paint().apply { colorFilter = filter }) { requireNotNull(asFrameworkPaint().colorFilter) }
 
 /** 按钮图案：没提供已收藏图案时用常态图案换成强调色；播放模式缺哪种就由宿主画哪种。 */
-internal class MscsElementIcons(private val extras: MscsElementExtras, private val env: MscsEnvironment) : HostElementIcons {
+internal class MscsElementIcons(private val extras: MscsElementExtras, private val env: MscsEnvironment,
+    private val motion: MscsMotionValues, private val thumbAlpha: androidx.compose.runtime.State<Float>?) : HostElementIcons {
     override val thumbSize: Dp get() = extras.thumbDp.dp
 
     override fun of(slot: HostIconSlot): (@Composable (Modifier) -> Unit)? {
@@ -140,7 +142,17 @@ internal class MscsElementIcons(private val extras: MscsElementExtras, private v
                 ?: icons?.normal?.let { ref -> { modifier -> Draw(ref, LocalHostElementStyle.current.activeColor ?: PlayerFavoriteColor, modifier) } }
             HostIconSlot.SHUFFLE -> draw(icons?.shuffle, extras.tint)
             HostIconSlot.REPEAT_ONE -> draw(icons?.repeatOne, extras.tint)
-            HostIconSlot.THUMB -> draw(extras.thumb, extras.tint)
+            HostIconSlot.THUMB -> draw(extras.thumb, extras.tint)?.let { icon ->
+                if (motion.empty && !extras.stateful && extras.thumbOpacity == 1f) icon else { modifier ->
+                    icon(modifier.graphicsLayer {
+                        alpha = ((thumbAlpha?.value ?: 1f) * motion.of(MscsProperty.THUMB_ALPHA)).coerceIn(0f, 1f)
+                        translationX = motion.of(MscsProperty.THUMB_X).dp.toPx()
+                        translationY = motion.of(MscsProperty.THUMB_Y).dp.toPx()
+                        scaleX = motion.of(MscsProperty.THUMB_SCALE)
+                        scaleY = scaleX
+                    })
+                }
+            }
         }
     }
 
