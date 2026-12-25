@@ -8,7 +8,7 @@ internal data class MarketFilter(val form: String? = null, val state: MarketThem
     val active get() = form != null || state != null
 }
 
-/** 可选的形态；反向横屏并入手机横屏，与列表里的形态图标一致。 */
+/** 可选的形态；反向横屏并入手机横屏，与详情里的形态图标一致。 */
 internal val MarketFilterForms = PlayerManagerForms.filter { it != "phoneLandscapeReverse" }.map { it to playerFormLabel(it) }
 
 internal val MarketThemeState.filterLabel: String get() = when (this) {

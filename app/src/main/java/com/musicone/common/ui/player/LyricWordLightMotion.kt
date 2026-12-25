@@ -197,6 +197,8 @@ internal class LyricWordLightMotion {
         for (index in samples.indices) if (ranges[index].word != null) { sum += samples[index].position; count++ }
         return if (count == 0) 1f else (sum / count).coerceIn(0f, 1f)
     }
+    internal val queuedAlpha: Float get() =
+        lyricWordSweepAlpha(lineProgress, 0f, strength.position, spatial = false)
     internal val sweepStrength: Float get() = strength.position
     internal val spatialLight: Boolean get() = animate
 

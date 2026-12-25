@@ -12,6 +12,13 @@ internal class ThemeMarketStore(context: Context) {
     private val prefs = app.getSharedPreferences("theme_market", Context.MODE_PRIVATE)
     private val indexFile get() = File(app.filesDir, "theme-market/index.json")
 
+    var order: MarketOrder
+        get() = MarketOrder(MarketSort.entries.firstOrNull { it.name == prefs.getString("sort", null) }
+            ?: MarketSort.UPDATED, prefs.getBoolean("descending", true))
+        set(value) {
+            prefs.edit().putString("sort", value.field.name).putBoolean("descending", value.descending).apply()
+        }
+
     fun cachedIndex(): String? = indexFile.takeIf(File::isFile)?.readText()
 
     fun saveIndex(text: String) {

@@ -67,8 +67,6 @@ internal fun ThemeMarketRow(theme: MarketTheme, state: MarketThemeState, busy: B
             if (theme.author.isNotBlank()) Text(theme.author, style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        Spacer(Modifier.width(8.dp))
-        ThemeFormIcons(theme.forms, 16.dp)
         Spacer(Modifier.width(12.dp))
         when (state) {
             MarketThemeState.INSTALLED -> Text("已安装", style = MaterialTheme.typography.labelLarge,
@@ -108,7 +106,7 @@ internal fun ThemeAuthorAvatar(theme: MarketTheme, size: Dp) {
 
 private class FormSlot(val forms: Set<String>, val icon: ImageVector, val rotation: Float)
 
-/** 固定四个位置：手机竖屏、手机横屏、平板竖屏、平板横屏（平板图标转 90°）。不支持的形态淡显，行与行之间对齐。 */
+/** 固定四个位置：手机竖屏、手机横屏、平板竖屏、平板横屏（平板图标转 90°）。详情里不支持的形态淡显。 */
 private val FORM_SLOTS = listOf(
     FormSlot(setOf("phonePortrait"), Icons.Outlined.StayCurrentPortrait, 0f),
     FormSlot(setOf("phoneLandscape", "phoneLandscapeReverse"), Icons.Outlined.StayCurrentLandscape, 0f),

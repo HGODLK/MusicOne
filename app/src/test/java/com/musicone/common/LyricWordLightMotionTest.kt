@@ -331,11 +331,15 @@ class LyricWordLightMotionTest {
         motion.advance(.016f)
         assertTrue(motion.drawing)
         assertEquals(0f, motion.lineProgress, 0f)
+        assertEquals(lyricWordSweepAlpha(0f, .5f, motion.sweepStrength, true), motion.queuedAlpha, .0001f)
+        motion.advance(.016f, finish = true)
+        assertEquals(.7f, motion.queuedAlpha, .0001f)
         position = 1400L
         motion.advance(.016f, finish = true)
         assertEquals(.5f, motion.lineProgress, .001f)
         position = 1800L
         motion.advance(.016f, finish = true)
         assertEquals(1f, motion.lineProgress, 0f)
+        assertEquals(1f, motion.queuedAlpha, 0f)
     }
 }

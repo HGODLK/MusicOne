@@ -250,10 +250,12 @@ internal class LyricWordRenderScene private constructor(
 
     fun layerFor(motion: LyricWordLightMotion): GraphicsLayer {
         val revision = motion.renderRevision
-        if (!motion.drawing) return staticLayer.also { if (tint != null) it.colorFilter = null }
+        if (!motion.drawing) return staticLayer.also { it.alpha = 1f; if (tint != null) it.colorFilter = null }
         if (dynamic == null && !LyricSceneQueue.Main.admit(motion.rowFocused, queued)) {
             queued = true
             // 整行着色此时已经让给逐字绘制，排队的整句要自己带上未唱颜色，否则会先全亮一下再变暗。
+            // 未唱的词还会乘扫光透明度，临时整句也要跟随同一帧的强度。
+            staticLayer.alpha = motion.queuedAlpha
             if (tint != null) staticLayer.colorFilter = tint.invoke(motion.lineProgress)
             return staticLayer
         }

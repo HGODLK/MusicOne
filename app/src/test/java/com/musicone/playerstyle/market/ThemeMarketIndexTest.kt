@@ -24,6 +24,20 @@ class ThemeMarketIndexTest {
         assertEquals("https://github.com/deepseek-ai.png?size=96", theme.avatarUrl)
     }
 
+    @Test fun `排序方向和缺失统计兼容旧索引`() {
+        val rows = parseThemeMarketIndex(index(entry("a"), entry("b", ""","downloads":10,"updatedAt":"2026-12-20","releaseSha256":"$sha""""),
+            entry("c", ""","downloads":2,"updatedAt":"2026-12-24","releaseSha256":"old"""")), version)
+        assertEquals("https://github.com/HGODLK/MusicOne-Themes/releases/download/themes/b--$sha.mscs", rows[1].releaseUrl)
+        assertNull(rows[2].releaseUrl)
+        fun ids(field: MarketSort, desc: Boolean) = MarketOrder(field, desc).sorted(rows).map { it.id }.joinToString("")
+        assertEquals("cba", ids(MarketSort.UPDATED, true))
+        assertEquals("bca", ids(MarketSort.UPDATED, false))
+        assertEquals("bca", ids(MarketSort.DOWNLOADS, true))
+        assertEquals("cba", ids(MarketSort.DOWNLOADS, false))
+        assertEquals("abc", ids(MarketSort.NAME, false))
+        assertEquals("cba", ids(MarketSort.NAME, true))
+    }
+
     @Test fun `格式不对的条目单独跳过，其余照常列出`() {
         val list = parseThemeMarketIndex(index(
             entry("ok"),

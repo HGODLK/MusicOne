@@ -16,6 +16,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.FilterList
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.SwapVert
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -29,6 +30,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
@@ -48,15 +52,19 @@ import com.musicone.SettingsEntryRow
 import com.musicone.normalizeGhProxyPrefix
 import com.musicone.validateGhProxyPrefix
 
-/** 页头右侧的搜索与筛选按钮；有条件生效时用主色提示。 */
+/** 页头右侧的搜索、排序与筛选按钮；有条件生效时用主色提示。 */
 @Composable
 internal fun ThemeMarketHeaderActions(searching: Boolean, filtering: Boolean, onSearch: () -> Unit, onFilter: () -> Unit,
+    onSort: () -> Unit, onSortBounds: (Rect) -> Unit,
     modifier: Modifier = Modifier) {
     val colors = MaterialTheme.colorScheme
     Row(modifier) {
         IconButton(onClick = onSearch) {
             Icon(Icons.Rounded.Search, if (searching) "关闭搜索" else "搜索主题", Modifier.size(24.dp),
                 tint = if (searching) colors.primary else colors.onSurface)
+        }
+        IconButton(onClick = onSort, modifier = Modifier.onGloballyPositioned { onSortBounds(it.boundsInRoot()) }) {
+            Icon(Icons.Rounded.SwapVert, "主题排序", Modifier.size(24.dp), tint = colors.onSurface)
         }
         IconButton(onClick = onFilter) {
             Icon(Icons.Rounded.FilterList, if (filtering) "筛选主题，已启用" else "筛选主题", Modifier.size(24.dp),

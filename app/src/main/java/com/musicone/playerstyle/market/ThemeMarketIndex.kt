@@ -25,6 +25,9 @@ internal data class MarketTheme(
     val forms: Set<String>,
     val sha256: String,
     val url: String,
+    val updatedAt: String? = null,
+    val downloads: Long? = null,
+    val releaseUrl: String? = null,
 ) {
     val avatarUrl: String? get() = github?.let { "https://github.com/$it.png?size=96" }
     val profileUrl: String? get() = github?.let { "https://github.com/$it" }
@@ -63,6 +66,11 @@ internal fun parseThemeMarketIndex(text: String, appVersion: MusicOneVersion?): 
             forms = forms,
             sha256 = sha.lowercase(),
             url = url,
+            updatedAt = item.optString("updatedAt").takeIf { it.matches(Regex("[0-9]{4}-[0-9]{2}-[0-9]{2}")) },
+            downloads = item.optLong("downloads", -1L).takeIf { it >= 0 },
+            releaseUrl = if (item.optString("releaseSha256") == sha.lowercase())
+                "https://github.com/HGODLK/MusicOne-Themes/releases/download/themes/$id--${sha.lowercase()}.mscs"
+            else null,
         )
     }
 }

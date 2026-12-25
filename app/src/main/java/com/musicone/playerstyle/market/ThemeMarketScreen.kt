@@ -9,6 +9,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -85,23 +86,30 @@ internal fun ThemeMarketScreen(styles: List<PlayerStyle>, onBack: () -> Unit, bo
     var filterState by rememberSaveable { mutableStateOf<MarketThemeState?>(null) }
     val filter = MarketFilter(filterForm, filterState)
     fun updateFilter(next: MarketFilter) { filterForm = next.form; filterState = next.state }
+    val store = remember(context) { ThemeMarketStore(context) }
+    var order by remember(store) { mutableStateOf(store.order) }
+    fun setOrder(next: MarketOrder) { order = next; store.order = next }
+    var sortAnchor by remember { mutableStateOf(Rect.Zero) }
+    var sortOpen by remember { mutableStateOf(false) }
     var filterOpen by remember { mutableStateOf(false) }
     var channelOpen by remember { mutableStateOf(false) }
     val focusManager = LocalFocusManager.current
     fun closeSearch() { focusManager.clearFocus(); searching = false; query = "" }
-    val overlayVisible = detail != null || filterOpen || channelOpen || session.activeTask != null || session.notice != null
+    val overlayVisible = detail != null || sortOpen || filterOpen || channelOpen || session.activeTask != null || session.notice != null
 
     if (searching) BackHandler { closeSearch() }
     Box(Modifier.fillMaxSize().onGloballyPositioned { hostBounds = it.boundsInRoot() }) {
         Surface(Modifier.fillMaxSize().playerQualityBackdropSnapshot(backdrop, overlayVisible),
             color = MaterialTheme.colorScheme.background) {
             Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) {
-                Box(Modifier.padding(start = 20.dp, end = 20.dp, top = 20.dp)) {
-                    SettingsHeader("主题市场", onBack)
+                Row(Modifier.padding(start = 20.dp, end = 20.dp, top = 20.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.weight(1f)) { SettingsHeader("主题市场", onBack) }
                     ThemeMarketHeaderActions(searching, filter.active,
                         onSearch = { if (searching) closeSearch() else { searching = true; focusSearch = true } },
+                        onSort = { focusManager.clearFocus(); sortOpen = true },
+                        onSortBounds = { sortAnchor = it },
                         onFilter = { focusManager.clearFocus(); filterOpen = true },
-                        modifier = Modifier.align(Alignment.CenterEnd))
+                    )
                 }
                 AnimatedVisibility(searching, enter = fadeIn(musicMotion(220)) + expandVertically(musicMotion(260)),
                     exit = fadeOut(musicMotion(180)) + shrinkVertically(musicMotion(220))) {
@@ -127,7 +135,8 @@ internal fun ThemeMarketScreen(styles: List<PlayerStyle>, onBack: () -> Unit, bo
                         themes.isEmpty() -> Text("市场里还没有主题", style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                         else -> {
-                            val shown = filterMarketThemes(themes, query, filter, ::stateOf)
+                            val ordered = remember(themes, order) { order.sorted(themes) }
+                            val shown = filterMarketThemes(ordered, query, filter, ::stateOf)
                             val (usable, others) = shown.partition { playerSupports(it.forms, slot) }
                             val rows: (List<MarketTheme>) -> @Composable () -> Unit = { list -> {
                                 list.forEach { theme -> key(theme.id) {
@@ -158,6 +167,8 @@ internal fun ThemeMarketScreen(styles: List<PlayerStyle>, onBack: () -> Unit, bo
         PlayerGlassOverlay(filterOpen, backdrop, hostBounds, onDismiss = { filterOpen = false }) {
             ThemeMarketFilterBody(filter, ::updateFilter) { filterOpen = false }
         }
+        ThemeMarketSortPopup(sortOpen, sortAnchor, backdrop, hostBounds, bottomInset, order,
+            onSelect = ::setOrder, onDismiss = { sortOpen = false })
         PlayerGlassOverlay(channelOpen, backdrop, hostBounds, onDismiss = { channelOpen = false }) {
             ThemeMarketChannelBody(onChanged = { session.refresh(context, restart = true) }) { channelOpen = false }
         }

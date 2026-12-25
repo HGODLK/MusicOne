@@ -63,6 +63,9 @@ internal fun ThemeMarketDetailBody(theme: MarketTheme, state: MarketThemeState, 
     }
     if (theme.description.isNotBlank()) Text(theme.description, style = MaterialTheme.typography.bodyMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant)
+    val metadata = listOfNotNull(theme.updatedAt?.let { "更新于 $it" }, theme.downloads?.let { "下载 $it 次" })
+    if (metadata.isNotEmpty()) Text(metadata.joinToString("  ·  "), style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant)
     ThemeFormIcons(theme.forms, 20.dp)
     if (targets.isEmpty()) Text("当前设备形态用不上这个主题", style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant)

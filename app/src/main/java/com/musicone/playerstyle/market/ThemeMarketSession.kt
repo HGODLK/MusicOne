@@ -179,16 +179,27 @@ internal object ThemeMarketSession {
 
     private suspend fun download(app: Context, theme: MarketTheme, id: Int): MscsPackage {
         val config = CustomFontStore.config
-        val url = resolveCustomFontDownloadUrl(theme.url, config.downloadChannel, config.ghProxyPrefix)
+        val store = MscsStore(app)
         val label = "正在下载「${theme.name}」"
         var reportedAt = 0L
-        return MscsStore(app).download(url, theme.sha256) { done, total ->
+        val progress: (Long, Long) -> Unit = { done, total ->
             val now = System.nanoTime()
             if (now - reportedAt >= 80_000_000L || done == total) {
                 reportedAt = now
                 scope.launch { if (runId == id) activeTask = CustomFontActiveTask(label, done, total) }
             }
         }
+        suspend fun fetch(source: String) = store.download(
+            resolveCustomFontDownloadUrl(source, config.downloadChannel, config.ghProxyPrefix), theme.sha256, progress)
+        // 附件线路不可用时沿用仓库原包，两条线路都校验同一份哈希。
+        if (theme.releaseUrl != null) try {
+            return fetch(theme.releaseUrl)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            reportedAt = 0L
+        }
+        return fetch(theme.url)
     }
 
     private suspend fun fetchIndex(app: Context): String {
