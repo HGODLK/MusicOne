@@ -66,7 +66,8 @@ internal fun MainSourceMyScreen(
     val localSection = section == MY_SECTION_LOCAL
     val albumSection = section == MY_SECTION_ALBUM
     val scroll = rememberLazyGridState()
-    val gridTopPadding = 88.dp
+    // 列表铺到屏幕顶端，状态栏高度算进首项留白，上滑内容不在状态栏下沿被截断。
+    val gridTopPadding = playerStableStatusBarInsets().asPaddingValues().calculateTopPadding() + 88.dp
     val headerInset = with(LocalDensity.current) { gridTopPadding.toPx() }
     val (segmentMotion, switchSegment) = rememberLibrarySegmentSwitch(
         section, scroll, headerInset,
@@ -76,7 +77,11 @@ internal fun MainSourceMyScreen(
             "${source.id}:my-albums:false:")
         else rememberPlaylistReturnCards(library.collectedPlaylists, "${source.id}:${account?.userId.orEmpty()}",
             "${source.id}:my-library:false:")
-    val loading = when { created -> library.loadingCreated; albumSection -> library.loadingAlbums; else -> library.loadingCollected }
+    val settled = when {
+        created -> com.musicone.source.sdk.SourceLibrarySection.CREATED_COLLECTIONS
+        albumSection -> com.musicone.source.sdk.SourceLibrarySection.SAVED_ALBUMS
+        else -> com.musicone.source.sdk.SourceLibrarySection.SAVED_COLLECTIONS
+    } in library.settledSections
     val message = when { created -> library.createdMessage; albumSection -> library.albumsMessage; else -> library.collectedMessage }
     val entry = LocalAccountEntry.current ?: onOpenSettings
     val favorite = library.favoritePlaylist ?: MusicPlaylist("${source.id}:favorites", source,
@@ -232,7 +237,7 @@ internal fun MainSourceMyScreen(
                 )
                 }
             }
-            if (displayedPlaylists.isEmpty() && (localSection || !library.signedIn || !loading)) item("status", span = { GridItemSpan(maxLineSpan) }) {
+            if (displayedPlaylists.isEmpty() && (localSection || !library.signedIn || settled)) item("status", span = { GridItemSpan(maxLineSpan) }) {
                 MainSourceInlineMessage(when {
                     localSection -> "还没有本地歌单，点击右上角创建"
                     !library.signedIn && !loginFree -> "登录后，你的音乐收藏会出现在这里"
@@ -245,11 +250,11 @@ internal fun MainSourceMyScreen(
                 })
             }
             if (showRecentPlay && !recentPlay.unsupported) item("recent-play", span = { GridItemSpan(maxLineSpan) }) {
-                // 扩宽放在 animateContentSize 外，避免左右 gutter 被裁切出白边。
+                // 扩宽放在高度动画外，避免左右 gutter 被裁切出白边。
                 Box(Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null, placementSpec = musicSpring())
-                    .mainSourceRecommendationEdgeLayout(gutter)
-                    .animateContentSize(musicSpring())) {
-                    MainSourceRecentPlaySection(recentPlay, library.signedIn || loginFree, onOpenPlaylist, edgeInset = gutter)
+                    .mainSourceRecommendationEdgeLayout(gutter)) {
+                    MainSourceRecentPlaySection(recentPlay, library.signedIn || loginFree, onOpenPlaylist, edgeInset = gutter,
+                        visible = myVisible && LocalRecommendationVisible.current, animateHeight = true)
                 }
             }
         }

@@ -50,15 +50,15 @@ internal class DesktopLyricTypefaces private constructor(private val faces: Map<
 
         val system by lazy { DesktopLyricTypefaces(emptyMap()) }
 
-        /** 字体文件较大，读取放在后台，读完再整体换上。 */
-        suspend fun load(context: Context, mode: AppFontMode): DesktopLyricTypefaces = when (mode) {
+        /** 字体文件较大，读取放在后台，读完再整体换上。[ownFont] 是桌面歌词单独选用的字体，只在自定义模式下有效。 */
+        suspend fun load(context: Context, mode: AppFontMode, ownFont: String? = null): DesktopLyricTypefaces = when (mode) {
             AppFontMode.SYSTEM -> system
             AppFontMode.DEFAULT -> load(context, mapOf(
                 MusicOneScript.SC to R.font.sarasa_ui_sc_semibold, MusicOneScript.LATIN to R.font.sarasa_ui_sc_semibold,
                 MusicOneScript.TC to R.font.sarasa_ui_tc_regular, MusicOneScript.JA to R.font.sarasa_ui_j_regular,
                 MusicOneScript.KO to R.font.sarasa_ui_k_regular, MusicOneScript.ARABIC to R.font.vazirmatn_semibold))
             AppFontMode.CLASSIC -> loadClassic(context)
-            AppFontMode.CUSTOM -> loadCustom(context)
+            AppFontMode.CUSTOM -> loadCustom(context, ownFont)
         }
 
         /** 没有宋体或读不出来的文字用默认字体。 */
@@ -74,14 +74,15 @@ internal class DesktopLyricTypefaces private constructor(private val faces: Map<
             DesktopLyricTypefaces(faces, if (families.sharedHan) CJK_LOCALES.keys else emptySet())
         }
 
-        private suspend fun loadCustom(context: Context): DesktopLyricTypefaces = withContext(Dispatchers.IO) {
+        private suspend fun loadCustom(context: Context, ownFont: String?): DesktopLyricTypefaces = withContext(Dispatchers.IO) {
             CustomFontStore.initialize(context)
             val customConfig = CustomFontStore.config
+            val own = customConfig.recordById(ownFont)?.id
             val base = load(context, customConfig.fallback.asBaseFontMode())
             val baseFaces = base.faces.toMutableMap()
             val localized = base.localized.toMutableSet()
             for (script in MusicOneScript.entries) {
-                val id = customConfig.resolveLyricFontId(script) ?: continue
+                val id = own ?: customConfig.resolveLyricFontId(script) ?: continue
                 CustomFontStore.typeface(id, DESKTOP_FONT_WEIGHT)?.let { baseFaces[script] = it; localized -= script }
             }
             DesktopLyricTypefaces(baseFaces, localized)

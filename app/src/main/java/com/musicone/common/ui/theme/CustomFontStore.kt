@@ -372,6 +372,7 @@ internal object CustomFontStore {
 
     private var preferences: SharedPreferences? = null
     private var fontDir: File? = null
+    private var application: Context? = null
     private val familyCache = HashMap<String, FontFamily>()
     private val typefaceCache = HashMap<Pair<String, Int>, Typeface>()
     private val baseTypefaceCache = HashMap<String, Typeface>()
@@ -385,6 +386,7 @@ internal object CustomFontStore {
         val dir = File(app.filesDir, "custom_fonts").apply { mkdirs() }
         val store = app.getSharedPreferences("custom_fonts", Context.MODE_PRIVATE)
         fontDir = dir
+        application = app
         preferences = store
         val decoded = decodeCustomFontConfig(store.getString(KEY_CONFIG, null))
         val existing = decoded.records.filter { File(dir, it.fileName).isFile }
@@ -394,7 +396,10 @@ internal object CustomFontStore {
             next
         }
         config = cleaned
-        if (cleaned != decoded) persist(cleaned)
+        if (cleaned != decoded) {
+            persist(cleaned)
+            syncDesktopLyrics(decoded, cleaned)
+        }
     }
 
     fun fontFile(fontId: String): File? {
@@ -678,11 +683,18 @@ internal object CustomFontStore {
     }
 
     private fun update(transform: (CustomFontConfig) -> CustomFontConfig) {
-        val next = transform(config)
-        if (next == config) return
+        val previous = config
+        val next = transform(previous)
+        if (next == previous) return
         config = next
         revision += 1L
         persist(next)
+        syncDesktopLyrics(previous, next)
+    }
+
+    private fun syncDesktopLyrics(before: CustomFontConfig, after: CustomFontConfig) {
+        DesktopLyricsOptions.initialize(application ?: return)
+        DesktopLyricsOptions.update { it.afterCustomFontChange(before, after) }
     }
 
     private fun persist(value: CustomFontConfig) {

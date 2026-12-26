@@ -154,9 +154,8 @@ internal class NeteaseApiClient(
 
     fun dailyRecommendedTracks(cookie: String, hasVipAccess: Boolean = false, limit: Int = 50): List<NeteaseTrack> {
         if (cookie.isBlank()) return emptyList()
-        val response = runCatchingCancellable {
-            getJson(DAILY_TRACKS_API, cookie).also { it.requireSuccess("每日推荐歌曲加载失败") }
-        }.getOrNull() ?: return emptyList()
+        val response = getJson(DAILY_TRACKS_API, cookie)
+        response.requireSuccess("每日推荐歌曲加载失败")
         return recommendationWindow(response.parseDailyRecommendedTracks(hasVipAccess), limit.coerceIn(1, 50), 0)
     }
 
@@ -220,19 +219,30 @@ internal class NeteaseApiClient(
         return response.parseRecentSongList(hasVipAccess)
     }
 
-    fun likedTrackIds(cookie: String, userId: String): Set<String> {
+    /** 服务端最近播放的歌单（含其他设备），对应官方「最近播放」的歌单列表。 */
+    fun recentPlaylists(cookie: String, ownerUserId: String): List<NeteaseRecentPlaylist> {
+        if (cookie.isBlank()) throw NeteaseApiException("请先登录网易云音乐", 301)
+        val response = getJson("$PLAY_RECORD_PLAYLIST_API?limit=100", cookie)
+        response.requireSuccess("最近播放歌单加载失败")
+        return response.parseRecentPlaylists(ownerUserId)
+    }
+
+    private fun likedPlaylistId(cookie: String, userId: String): Long {
         if (cookie.isBlank()) throw NeteaseApiException("请先登录网易云音乐", 301)
         requireNumericId(userId, "用户")
         val playlists = getJson("$USER_PLAYLIST_API?uid=${userId.formEncoded()}&offset=0&limit=50", cookie)
         playlists.requireSuccess("我喜欢的音乐加载失败")
         val values = playlists.optJSONArray("playlist")
-        val likedPlaylistId = (0 until (values?.length() ?: 0))
+        return (0 until (values?.length() ?: 0))
             .mapNotNull { values?.optJSONObject(it) }
             .firstOrNull { it.optInt("specialType") == 5 }
             ?.optLong("id")
             ?.takeIf { it > 0L }
             ?: throw NeteaseApiException("没有找到我喜欢的音乐")
-        val detail = getJson("$PLAYLIST_API?id=$likedPlaylistId&n=1000&s=0", cookie)
+    }
+
+    fun likedTrackIds(cookie: String, userId: String): Set<String> {
+        val detail = getJson("$PLAYLIST_API?id=${likedPlaylistId(cookie, userId)}&n=1000&s=0", cookie)
         detail.requireSuccess("我喜欢的音乐加载失败")
         return detail.optJSONObject("playlist")?.optJSONArray("trackIds")
             ?.let { ids -> buildSet { for (index in 0 until ids.length()) add("netease-${ids.optJSONObject(index)?.optLong("id")}") } }
@@ -487,6 +497,23 @@ internal class NeteaseApiClient(
         return response
     }
 
+    /** 心动模式要用的红心歌单和歌曲编号；编号列表总是完整的，不必连歌曲详情一起取。 */
+    fun likedSongs(cookie: String, userId: String): NeteaseLikedSongs {
+        val playlistId = likedPlaylistId(cookie, userId)
+        val detail = getJson("$PLAYLIST_API?id=$playlistId&n=1&s=0", cookie)
+        detail.requireSuccess("我喜欢的音乐加载失败")
+        val ids = detail.optJSONObject("playlist")?.optJSONArray("trackIds")
+        return NeteaseLikedSongs(userId, playlistId, (0 until (ids?.length() ?: 0))
+            .mapNotNull { ids?.optJSONObject(it)?.optLong("id")?.takeIf { id -> id > 0L }?.toString() })
+    }
+
+    /** 心动模式：以一首歌和红心歌单为依据，返回红心歌与相似推荐穿插的一批歌曲。 */
+    fun heartMode(cookie: String, seedId: String, playlistId: Long): JSONObject {
+        requireNumericId(seedId, "歌曲")
+        return postEapi(HEART_MODE_EAPI, JSONObject().put("songId", seedId.toLong()).put("type", "fromPlayOne")
+            .put("playlistId", playlistId).put("startMusicId", seedId.toLong()).put("count", 1), cookie, "心动模式加载失败")
+    }
+
     fun trashFmTrack(cookie: String, trackId: String, alg: String) {
         if (cookie.isBlank()) throw NeteaseApiException("请先登录网易云音乐", 301)
         requireNumericId(trackId, "歌曲")
@@ -496,15 +523,15 @@ internal class NeteaseApiClient(
     }
 
     /** 听歌打卡（开始）：让歌曲进入服务端「最近播放」。 */
-    fun scrobbleStart(cookie: String, trackId: String) {
+    fun scrobbleStart(cookie: String, trackId: String, playlistId: Long = 0L) {
         val id = trackId.toLongOrNull() ?: throw NeteaseApiException("歌曲 ID 无效")
-        postScrobble(cookie, "startplay", neteaseStartPlayBody(id))
+        postScrobble(cookie, "startplay", neteaseStartPlayBody(id, playlistId))
     }
 
     /** 听歌打卡（结束）：带上本会话实际收听秒数，计入「听歌排行」和听歌时长。 */
-    fun scrobblePlay(cookie: String, trackId: String, seconds: Long, end: String) {
+    fun scrobblePlay(cookie: String, trackId: String, seconds: Long, end: String, playlistId: Long = 0L) {
         val id = trackId.toLongOrNull() ?: throw NeteaseApiException("歌曲 ID 无效")
-        postScrobble(cookie, "play", neteasePlayBody(id, seconds, end))
+        postScrobble(cookie, "play", neteasePlayBody(id, seconds, end, playlistId))
     }
 
     // 打卡日志只有 clientlog 域名的 eapi 通道入账，且必须带 macOS 客户端身份，否则会被服务端静默丢弃。
@@ -618,6 +645,7 @@ internal class NeteaseApiClient(
         private const val HOMEPAGE_BLOCK_API = "https://music.163.com/api/homepage/block/page"
         private const val HOMEPAGE_FLOW_API = "https://music.163.com/api/homepage/block/page/unlimited/flow"
         private const val PLAY_RECORD_SONG_API = "https://music.163.com/api/play-record/song/list"
+        private const val PLAY_RECORD_PLAYLIST_API = "https://music.163.com/api/play-record/playlist/list"
         private const val USER_PLAYLIST_API = "https://music.163.com/api/user/playlist"
         private const val PLAYLIST_API = "https://music.163.com/api/v6/playlist/detail"
         private const val DETAIL_API = "https://music.163.com/api/song/detail"
@@ -640,6 +668,7 @@ internal class NeteaseApiClient(
         private const val PLAYLIST_REMOVE_API = "https://music.163.com/api/playlist/remove"
         private const val SIMI_SONG_API = "https://music.163.com/api/v1/discovery/simiSong"
         private const val PERSONAL_FM_API = "https://music.163.com/api/v1/radio/get"
+        private const val HEART_MODE_EAPI = "https://interface.music.163.com/eapi/playmode/intelligence/list"
         private const val FM_TRASH_EAPI = "https://interface.music.163.com/eapi/song/fm_trash"
         private const val SCROBBLE_EAPI = "https://clientlog.music.163.com/eapi/feedback/weblog"
         private const val SCROBBLE_CLIENT_IDENTITY = "os=osx; appver=3.1.14; osver=27.2.1; channel=netease"

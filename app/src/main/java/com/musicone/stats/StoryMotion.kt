@@ -12,7 +12,9 @@ internal class StoryMotion(first: Slide, initialLaunchMs: Float = 0f) {
     var t by mutableFloatStateOf(0f)
     private val duration get() = when {
         left.scene == Scene.MARK && right.scene == Scene.CALENDAR -> if (right.values.size > 31) 1000 else 716
+        left.scene == Scene.MARK && right.scene == Scene.NEW_YEAR -> NEW_YEAR_MS
         left.scene == right.scene -> 280
+        left.scene == Scene.NEW_YEAR || right.scene == Scene.NEXT_YEAR -> 950
         right.scene in introScenes -> 540
         right.scene == Scene.WISH -> 800
         left.scene == Scene.CLOCK && right.scene == Scene.SHARE -> 890

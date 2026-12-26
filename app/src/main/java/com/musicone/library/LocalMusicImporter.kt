@@ -8,6 +8,7 @@ import android.provider.DocumentsContract
 import android.provider.OpenableColumns
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
@@ -89,7 +90,13 @@ internal class LocalMusicImporter(private val context: Context, private val stor
         } ?: error("目录访问已失效，请重新关联")
     }
 
-    private suspend fun import(documents: List<LocalDocument>, folder: LibraryFolder?, copy: Boolean, progress: (String) -> Unit): LocalImportResult {
+    /** 逐首落库，界面最多每秒刷新一次；取消或出错时也补上最后一次，已导入的歌曲都会显示。 */
+    private suspend fun import(documents: List<LocalDocument>, folder: LibraryFolder?, copy: Boolean, progress: (String) -> Unit): LocalImportResult =
+        try { importEach(documents, folder, copy, progress) }
+        finally { withContext(NonCancellable) { store.publishPending() } }
+
+    private suspend fun importEach(documents: List<LocalDocument>, folder: LibraryFolder?, copy: Boolean, progress: (String) -> Unit): LocalImportResult {
+        var published = System.nanoTime()
         var added = 0
         var duplicates = 0
         val failures = mutableListOf<String>()
@@ -105,6 +112,10 @@ internal class LocalMusicImporter(private val context: Context, private val stor
         for (item in documents.filter { isLocalAudioCandidate(it.name, it.mimeType) }) {
             currentCoroutineContext().ensureActive()
             progress("正在读取：${item.name}")
+            if (System.nanoTime() - published >= PUBLISH_INTERVAL_NANOS) {
+                store.publishPending()
+                published = System.nanoTime()
+            }
             var copied: File? = null
             var extractedCover: File? = null
             try {
@@ -148,7 +159,7 @@ internal class LocalMusicImporter(private val context: Context, private val stor
                     metadata.album, metadata.durationMs,
                     0xFFB5A1D4, 0xFF675785, "本", "", artworkUrl = cover ?: existing?.artworkUrl,
                     localUri = location, mediaId = metadata.formatDescription)
-                store.saveTrack(track, item.uri.toString(), folder?.id, item.relativePath, item.size, onCommitted = {
+                store.saveTrack(track, item.uri.toString(), folder?.id, item.relativePath, item.size, publishChanges = false, onCommitted = {
                     copied = null
                     extractedCover = null
                 })
@@ -166,7 +177,7 @@ internal class LocalMusicImporter(private val context: Context, private val stor
                             ?: error("无法读取同名歌词")
                         else destination.writeText(embedded.orEmpty())
                         require(parseLibraryLyrics(destination).isNotEmpty()) { "未找到有效歌词时间轴" }
-                        store.setDefaultLyrics(id, destination.absolutePath, onCommitted = { lyricFile = null })
+                        store.setDefaultLyrics(id, destination.absolutePath, publishChanges = false, onCommitted = { lyricFile = null })
                     }
                 } catch (cancelled: CancellationException) { throw cancelled }
                 catch (error: Exception) { failures += "${item.name}：音频已导入，歌词未更新（${error.message ?: "读取失败"}）" }
@@ -178,6 +189,8 @@ internal class LocalMusicImporter(private val context: Context, private val stor
         if (folder != null && !copy) store.unavailable(previous.map { it.first }.filterNot { it in found })
         return LocalImportResult(added, duplicates, failures)
     }
+
+    private companion object { const val PUBLISH_INTERVAL_NANOS = 1_000_000_000L }
 
     suspend fun relink(track: MusicTrack, uri: Uri) = withContext(Dispatchers.IO) {
         persistAccess(uri)

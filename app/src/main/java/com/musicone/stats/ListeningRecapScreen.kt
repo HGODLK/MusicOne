@@ -13,7 +13,7 @@ internal fun formatListeningDuration(ms: Long): String {
     return if (minutes < 60) "$minutes 分钟" else "${minutes / 60} 小时${if (minutes % 60 > 0) " ${minutes % 60} 分" else ""}"
 }
 
-internal class RecapBook(val recap: PreparedRecap, val note: String) {
+internal class RecapBook(val recap: PreparedRecap, val note: String, private val newYear: NewYearStory? = null) {
     private val data = recap.data
     val year = data.kind == ListeningRecapKind.YEAR
     private val period = data.period.replace('-', '.')
@@ -40,6 +40,7 @@ internal class RecapBook(val recap: PreparedRecap, val note: String) {
         listOf(pair.first()) + covers.filterNot { identity(it) in ends }.take(14) + pair.last()
     } else covers.take(16)
     val scenes = buildList {
+        if (newYear != null) add(Scene.NEW_YEAR)
         if (data.daily.isNotEmpty()) { add(Scene.CALENDAR); add(Scene.TREND) }
         if (data.topTracks.isNotEmpty()) add(Scene.SONG)
         if (data.topArtists.isNotEmpty()) add(Scene.ARTIST)
@@ -51,6 +52,7 @@ internal class RecapBook(val recap: PreparedRecap, val note: String) {
         if (year && pair.size == 2) add(Scene.ENDS)
         if (wall.isNotEmpty()) add(Scene.WALL)
         add(Scene.SUMMARY)
+        if (newYear != null) add(Scene.NEXT_YEAR)
     }
 
     fun initial(scene: Scene) = when (scene) {
@@ -60,6 +62,7 @@ internal class RecapBook(val recap: PreparedRecap, val note: String) {
     }
 
     fun slide(scene: Scene, i: Int, category: Int): Slide = with(data) {
+        if (newYear != null && (scene == Scene.NEW_YEAR || scene == Scene.NEXT_YEAR)) return newYear.slide(scene, annual = true)
         val tag = "$period　 /　"
         val kindName = if (year) "年度" else "月度"
         when (scene) {
@@ -135,7 +138,7 @@ internal class RecapBook(val recap: PreparedRecap, val note: String) {
                         add((if (year) "较上年" else "较上月") to (if (change > 0) "+$change%" else "$change%"))
                     }
                 }, tiles = this@RecapBook.wall, selected = i, pinEnds = year && pair.size == 2)
-            else -> Slide(scene, kindName + "总结", note.substringBefore('|'), note.substringAfter('|'), next = "完成",
+            else -> Slide(scene, kindName + "总结", note.substringBefore('|'), note.substringAfter('|'), next = if (newYear != null) "继续" else "完成",
                 tiles = covers.take(4), stamp = this@RecapBook.period, total = formatListeningDuration(playedMs),
                 caption = listOfNotNull("$listeningDays 天", "$tracks 首歌", "$artists 位歌手".takeIf { artists > 0 }).joinToString("　·　"))
         }

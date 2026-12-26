@@ -51,6 +51,19 @@ class NeteaseLyricsTest {
     }
 
 
+    @Test fun verbatimLinesAndWordsKeepOriginalTimes() {
+        val lines = parseNeteaseLyrics(response(
+            "yrc" to "[200,800](200,500,0)前(700,300,0)奏\n[10000,1000](10100,900,0)Hello",
+            "ytlrc" to "[00:10.00]你好",
+        ))
+        assertEquals(listOf(200L, 10_000L), lines.map { it.timeMs })
+        assertEquals(listOf(NeteaseLyricWord(200, 700, "前"), NeteaseLyricWord(700, 1_000, "奏")), lines[0].words)
+        assertEquals(NeteaseLyricWord(10_100, 11_000, "Hello"), lines[1].words.single())
+        assertEquals("你好", lines[1].translation)
+        assertEquals(1_000L, parseNeteaseLyrics(response("lrc" to "[00:01.00]普通歌词")).single().timeMs)
+    }
+
+
     @Test fun invalidYrcFallsBackToRealLineLyricsWithoutSyntheticWords() {
         val lines = parseNeteaseLyrics(response(
             "yrc" to "[0,1000]没有有效词时间",

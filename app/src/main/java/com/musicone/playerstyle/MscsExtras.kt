@@ -119,7 +119,9 @@ internal data class MscsCoverSpec(val transition: MscsTrackTransition, /** 没�
     /** 停稳时前后各露出几张。 */
     val before: Int = 1, val after: Int = 1,
     /** 为 true 时自然过渡期间按 AutoMix 听感曲线同步推进切歌画面；手动切歌照旧。 */
-    val automix: Boolean = false)
+    val automix: Boolean = false,
+    /** 为 false 时旁边的封面只在切歌途中出现，停稳后完全不画，转屏时也不会从屏幕外带进来。 */
+    val atRest: Boolean = true)
 
 internal data class MscsRingSpec(val startAngle: Float, val sweepAngle: Float,
     /** 为 false 时只显示，点击和拖动都留给下面的元素。 */

@@ -46,7 +46,7 @@ internal class StoryInk(val dark: Boolean, val recap: PreparedRecap?, val gift: 
         return photos[tile]
     }
     fun tone(slide: Slide): Int {
-        if (slide.scene == Scene.CAKE) return 0xffea9c23.toInt()
+        if (slide.scene == Scene.CAKE || slide.scene == Scene.NEW_YEAR || slide.scene == Scene.NEXT_YEAR) return 0xffea9c23.toInt()
         val bitmap = (slide.tiles.getOrNull(slide.selected) ?: slide.tiles.firstOrNull())?.let(::image)
             ?: recap?.data?.topTracks?.firstOrNull()?.tile()?.let(::image) ?: return fg
         return colors.getOrPut(bitmap) {

@@ -180,7 +180,11 @@ private fun SourcePublicPageScene(request: SourcePageRequest, player: MusicPlayb
             Box(Modifier.fillMaxSize().onGloballyPositioned { bounds = it.boundsInRoot() }.drawWithContent {
                 backdrop.record { this@drawWithContent.drawContent() }; drawLayer(backdrop)
             }) {
-                Box(Modifier.fillMaxSize().playerStableStatusBarsPadding()) {
+                // 首页和“我的”在滚动内容内自行留出状态栏，其余页面由外层避让。
+                val scrollsUnderStatusBar = request is SourcePageRequest.Home || request is SourcePageRequest.My
+                val bars = playerStableStatusBarInsets()
+                Box(Modifier.fillMaxSize().windowInsetsPadding(
+                    if (scrollsUnderStatusBar) bars.only(WindowInsetsSides.Horizontal) else bars)) {
                 when (request) {
                     is SourcePageRequest.Home -> PlatformHomeScreen(source, playback.copy(page = MusicOnePage.HOME),
                         catalogState, player, platformState.homeSessionRevision, platformState.sessionStatus, inset,
@@ -207,6 +211,8 @@ private fun SourcePublicPageScene(request: SourcePageRequest, player: MusicPlayb
                         inset, { dailyOpened = true; playlists.open(it) }, latestClose)
                     else -> Unit
                 }
+                }
+                Box(Modifier.fillMaxSize().playerStableStatusBarsPadding()) {
                 MainSourceSearchResults(searchState, search, searchMotion, playback, detailInset, player::playTrackNext,
                     playlists::open, playlists.motion.mounted || entities.pages.isNotEmpty())
                 }

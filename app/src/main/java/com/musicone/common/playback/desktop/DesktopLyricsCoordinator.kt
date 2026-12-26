@@ -59,7 +59,7 @@ internal class DesktopLyricsCoordinator(
         val hasTrack = MutableStateFlow(false)
         try {
             launch {
-                var loadedKey: Pair<AppFontMode, Long>? = null
+                var loadedKey: Triple<AppFontMode, String?, Long>? = null
                 var typefaces = DesktopLyricTypefaces.system
                 combine(DesktopLyricsOptions.config, snapshotFlow { ExperiencePreferences.options },
                     snapshotFlow { CustomFontStore.revision to ClassicFontStore.revision },
@@ -69,10 +69,11 @@ internal class DesktopLyricsCoordinator(
                     val config = values[0] as DesktopLyricsConfig
                     val options = values[1] as ExperienceOptions
                     val accent = values[3] as Int
-                    val mode = if (config.font == DesktopLyricsFont.SANS_SERIF) AppFontMode.DEFAULT else options.fontMode
-                    val key = mode to fontContentRevision(mode)
+                    val mode = config.font.mode(options.fontMode)
+                    val ownFont = config.customFontId?.takeIf { config.font == DesktopLyricsFont.CUSTOM }
+                    val key = Triple(mode, ownFont, fontContentRevision(mode))
                     if (key != loadedKey) {
-                        typefaces = DesktopLyricTypefaces.load(context, mode)
+                        typefaces = DesktopLyricTypefaces.load(context, mode, ownFont)
                         loadedKey = key
                     }
                     window.apply(config, DesktopLyricStyle(window.density, typefaces, config.size.dp, config.align, accent,

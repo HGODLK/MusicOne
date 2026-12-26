@@ -13,7 +13,7 @@ import kotlinx.coroutines.withContext
 internal suspend fun MusicLibraryStore.deletePlaylists(ids: Collection<String>): Int {
     val targets = ids.filter { it != UNIFIED_PLAYLIST_ID && it != PHONE_STORAGE_PLAYLIST_ID }
     if (targets.isEmpty()) return 0
-    return aiTransaction(publishChanges = true) { db ->
+    return aiTransaction(publishChanges = true, change = LibraryChange()) { db ->
         targets.sumOf { db.delete("playlists", "id=?", arrayOf(it)) }
     }
 }

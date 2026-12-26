@@ -8,6 +8,9 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -95,10 +98,13 @@ internal class MusicCacheManager private constructor(private val context: Contex
         } }
         // 慢速下载时分片间隔可能超过防抖时长，再限一次频率，避免每个分片都重算全部歌单状态
         scope.launch { disk.audioRevision.debounce(250).throttleLatest(1_000).collect { refreshStatuses() } }
-        scope.launch { MusicLibraryStore.get(context).state.collect { library ->
-            mutable.update { old -> old.copy(playlists = replaceCacheProviderPlaylists(old.playlists, MusicSource.LOCAL, library.playlists)) }
-            refreshStatuses()
+        // 歌单列表立即跟上，全部歌曲的缓存状态合并计算；歌词等不影响歌单的改动直接跳过。
+        val libraryRevision = MutableStateFlow(0L)
+        scope.launch { MusicLibraryStore.get(context).state.map { it.playlists }.distinctUntilChanged().collect { playlists ->
+            mutable.update { old -> old.copy(playlists = replaceCacheProviderPlaylists(old.playlists, MusicSource.LOCAL, playlists)) }
+            libraryRevision.update { it + 1 }
         } }
+        scope.launch { libraryRevision.filter { it > 0 }.throttleLatest(1_000).collect { refreshStatuses() } }
     }
 
     suspend fun configure(source: MusicSource, incoming: List<MusicPlaylist>) = withContext(Dispatchers.IO) {

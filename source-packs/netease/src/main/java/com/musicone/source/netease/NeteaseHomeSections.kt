@@ -22,8 +22,9 @@ internal class NeteaseHomeSections(private val session: NeteaseSession) {
         val account = session.account
         val cookie = session.credential()
         val vip = account?.hasVipAccess == true
-        val values = session.api.dailyRecommendedTracks(cookie, vip)
-            .ifEmpty { session.api.publicRecommendedTracks(cookie, page = 0, limit = 50, hasVipAccess = vip) }
+        // 已登录时失败或空结果如实交给宿主保留上次内容，不用公共新歌冒充每日推荐。
+        val values = if (cookie.isBlank()) session.api.publicRecommendedTracks(cookie, page = 0, limit = 50, hasVipAccess = vip)
+            else session.api.dailyRecommendedTracks(cookie, vip)
         values.map { it.toDetails(account?.userId) }
     }
 

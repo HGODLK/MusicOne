@@ -397,7 +397,7 @@ class KugouConceptAlignmentTest {
         var uploadedBody = JSONObject()
         val reporter = KugouRecentReporter(
             client = KugouContentClient(KugouContentTransport { request, _ ->
-                assertEquals("/playhistory/youth/v1/upload_songs", request.path)
+                assertTrue(request.path in setOf("/playhistory/youth/v1/upload_songs", "/playhistory/v1/upload_songs"))
                 uploadedBody = requireNotNull(request.body)
                 assertEquals(1, uploadedBody.getInt("type"))
                 JSONObject("""{"status":1,"error_code":0}""")

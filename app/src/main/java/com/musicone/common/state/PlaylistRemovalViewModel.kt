@@ -41,10 +41,7 @@ internal class PlaylistRemovalViewModel(application: Application) : AndroidViewM
     fun flush(batch: PlaylistRemovalBatch, onChanged: (MusicPlaylist) -> Unit, onError: (String) -> Unit) {
         if (batch.writing.isNotEmpty()) { batch.flushAgain = true; return }
         viewModelScope.launch {
-            val writeAll: (suspend (List<MusicTrack>) -> Unit)? =
-                if (!batch.playlist.isManagedLibrary)
-                    { songs -> writer.changeAll(batch.playlist, songs, false, batch.session) } else null
-            val result = commitPlaylistRemovals(batch, writeAll) { song -> writer.change(batch.playlist, song, false, batch.session) }
+            val result = commitPlaylistRemovals(batch) { songs -> writer.changeAll(batch.playlist, songs, false, batch.session) }
             result.error?.let(onError)
             if (result.completed.isNotEmpty()) onChanged(batch.playlist)
             if (batch.flushAgain) {
@@ -57,27 +54,17 @@ internal class PlaylistRemovalViewModel(application: Application) : AndroidViewM
 
 internal data class PlaylistRemovalResult(val completed: Set<String>, val error: String? = null)
 
+/** 本地和在线歌单都整批提交一次，成功后才算移除，失败则整批保留。 */
 internal suspend fun commitPlaylistRemovals(batch: PlaylistRemovalBatch,
-    writeAll: (suspend (List<MusicTrack>) -> Unit)? = null,
-    write: suspend (MusicTrack) -> Unit): PlaylistRemovalResult {
+    writeAll: suspend (List<MusicTrack>) -> Unit): PlaylistRemovalResult {
     if (batch.writing.isNotEmpty()) return PlaylistRemovalResult(emptySet())
     val songs = batch.pending.drain()
+    if (songs.isEmpty()) return PlaylistRemovalResult(emptySet())
     batch.writing = songs.mapTo(hashSetOf(), MusicTrack::id)
-    val completed = linkedSetOf<String>()
     try {
-        if (writeAll != null && songs.isNotEmpty()) {
-            try { writeAll(songs); completed += songs.map(MusicTrack::id) }
-            catch (cancelled: CancellationException) { throw cancelled }
-            catch (error: Exception) { return PlaylistRemovalResult(completed, "移除失败，歌曲已保留：${error.asUserMessage()}") }
-            return PlaylistRemovalResult(completed)
-        }
-        for (song in songs) {
-            try { write(song); completed += song.id }
-            catch (cancelled: CancellationException) { throw cancelled }
-            catch (error: Exception) {
-                return PlaylistRemovalResult(completed, "已移除 ${completed.size} 首，其余保留：${error.asUserMessage()}")
-            }
-        }
-        return PlaylistRemovalResult(completed)
-    } finally { batch.writing = emptySet() }
+        writeAll(songs)
+        return PlaylistRemovalResult(songs.mapTo(linkedSetOf(), MusicTrack::id))
+    } catch (cancelled: CancellationException) { throw cancelled }
+    catch (error: Exception) { return PlaylistRemovalResult(emptySet(), "移除失败，歌曲已保留：${error.asUserMessage()}") }
+    finally { batch.writing = emptySet() }
 }

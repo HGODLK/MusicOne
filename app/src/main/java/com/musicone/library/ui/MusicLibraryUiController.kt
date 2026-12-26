@@ -128,7 +128,8 @@ internal class MusicLibraryUiController(val context: Context, private val scope:
     }
     fun shift(track: MusicTrack, delta: Long) = work("正在调整歌词…") {
         require(track.source.supportsLyricOffset) { "此音源不支持歌词偏移" }
-        store.saveTrack(track)
+        // 紧接着写偏移时一起发布，不单独刷新一次。
+        store.saveTrack(track, publishChanges = false)
         val offset = withContext(Dispatchers.IO) { store.lyricAsset(track.id).second }
         store.setLyricOffset(track.id, offset + delta)
     }

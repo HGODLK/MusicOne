@@ -270,9 +270,8 @@ private fun MusicOneContent(viewModel: MusicPlaybackRuntime) {
                             val immersivePage = sourceVisual != null &&
                                 (globalSourceBackground || MusicOnePage.entries[page] == MusicOnePage.MY &&
                                     platformState.sessionStatus == SessionStatus.CONNECTED)
-                            // 宿主首页把顶部安全区放在滚动内容内，独立音源页面仍按原来的安全区布局。
-                            val scrollsUnderStatusBar = MusicOnePage.entries[page] == MusicOnePage.HOME &&
-                                !sourcePages.preparing && !sourcePages.isCustom
+                            // 宿主首页和“我的”把顶部安全区放在滚动内容内，独立音源页面仍按原来的安全区布局。
+                            val scrollsUnderStatusBar = !sourcePages.preparing && !sourcePages.isCustom
                             val bars = playerStableStatusBarInsets()
                             Box(
                                 Modifier.fillMaxSize().clipToBounds()

@@ -14,6 +14,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
@@ -22,8 +23,10 @@ import androidx.lifecycle.repeatOnLifecycle
 import com.musicone.HomeLaunchGate
 import com.musicone.musicMotion
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.time.LocalDate
 
 /** 盖在整个应用上的全屏页：首次启动介绍和回顾。任何页面都可以从这里请求播放。 */
 internal object ListeningOverlays {
@@ -35,6 +38,17 @@ internal object ListeningOverlays {
         private set
     var recapLaunchStartMs by mutableStateOf<Float?>(null)
         private set
+    /** 今年还没看过的新年祝福；和上一年的年度回顾同时到时合成一段播放。 */
+    var newYear by mutableStateOf<Int?>(null)
+        private set
+    var newYearLaunchStartMs by mutableStateOf<Float?>(null)
+        private set
+    /** 最近一次查完生日的日期，新年和回顾等当天查完才出现，生日总排在最前。 */
+    var birthdayCheckedOn by mutableStateOf<LocalDate?>(null)
+        private set
+    /** 正在播放新年或回顾。 */
+    var storyShowing by mutableStateOf(false)
+        internal set
     var onboarding by mutableStateOf(false)
         private set
     /** 排队等待播放的回顾，一次只显示第一个。 */
@@ -46,6 +60,23 @@ internal object ListeningOverlays {
         birthday = story
         HomeLaunchGate.process.markBirthdayReady()
     }
+    fun finishBirthdayCheck(day: LocalDate) { birthdayCheckedOn = day }
+    /** 等当天的生日查完，有生日就等它看完。 */
+    internal suspend fun awaitBirthday() {
+        snapshotFlow { birthday == null && birthdayCheckedOn == LocalDate.now() }.first { it }
+    }
+    fun showNewYear(year: Int) { newYear = year }
+    internal fun claimNewYearHandoff() {
+        newYearLaunchStartMs = if (!onboarding) HomeLaunchGate.process.claimStoryHandoff() else null
+        HomeLaunchGate.process.markRecapReady()
+    }
+    internal fun closeNewYear() {
+        newYear = null
+        newYearLaunchStartMs = null
+    }
+    /** 这期回顾要不要带上新年祝福：只有刚过去那一年的年度回顾带。 */
+    internal fun greetingFor(kind: String, period: String): Int? =
+        newYear?.takeIf { kind == ListeningRecapKind.YEAR.id && period == (it - 1).toString() }
     fun showRecap(record: ListeningRecapRecord) { if (recaps.none { it.id == record.id }) recaps += record }
     internal fun claimRecapHandoff(id: String) {
         if (!onboarding) {
@@ -71,7 +102,7 @@ internal object ListeningOverlays {
     }
 }
 
-/** 包在应用最外层；每次回到前台检查一次有没有新回顾。 */
+/** 包在应用最外层；每次回到前台检查一次有没有新年祝福和新回顾。顺序是首次介绍、生日、新年（连同年度）、其他回顾。 */
 @Composable
 internal fun ListeningOverlayHost(content: @Composable () -> Unit) {
     val context = LocalContext.current.applicationContext
@@ -84,8 +115,10 @@ internal fun ListeningOverlayHost(content: @Composable () -> Unit) {
             }
             // 回到前台顺手补图，缺失的也再试一次；在后台协程里跑，不等它。
             RecapImageWorker.kick(context, foreground = true)
-            if (fresh.isNotEmpty()) {
+            val newYear = ListeningPreferences.pendingNewYear(context)
+            if (newYear != null || fresh.isNotEmpty()) {
                 HomeLaunchGate.process.markRecapFound()
+                newYear?.let(ListeningOverlays::showNewYear)
                 fresh.forEach(ListeningOverlays::showRecap)
             } else {
                 HomeLaunchGate.process.markRecapReady()
@@ -95,6 +128,16 @@ internal fun ListeningOverlayHost(content: @Composable () -> Unit) {
     Box(Modifier.fillMaxSize()) {
         content()
         val queued = ListeningOverlays.recaps.firstOrNull()
+        // 没有年度回顾可接时，新年祝福单独播放。
+        val aloneYear = ListeningOverlays.newYear?.takeIf { queued == null || ListeningOverlays.greetingFor(queued.kind, queued.period) == null }
+        var greeting by remember { mutableStateOf<Int?>(null) }
+        LaunchedEffect(aloneYear) {
+            greeting = null
+            if (aloneYear == null) return@LaunchedEffect
+            ListeningOverlays.awaitBirthday()
+            ListeningOverlays.claimNewYearHandoff()
+            greeting = aloneYear
+        }
         // 回顾进场前先在后台把数据和图片准备好，动画期间只读内存。
         val repository = remember(context) { RecapRepository(context) }
         var prepared by remember { mutableStateOf<PreparedRecap?>(null) }
@@ -109,6 +152,9 @@ internal fun ListeningOverlayHost(content: @Composable () -> Unit) {
                 val data = ListeningRecapData.from(record)
                 runCatching { repository.prepare(data,spec) }.getOrElse { PreparedRecap(data,emptyMap()) }
             }
+            ListeningOverlays.awaitBirthday()
+            // 单独的新年祝福还没看完时，回顾排在它后面。
+            snapshotFlow { ListeningOverlays.newYear?.let { ListeningOverlays.greetingFor(record.kind, record.period) == it } ?: true }.first { it }
             ListeningOverlays.claimRecapHandoff(ready.data.id)
             prepared = ready
             if (ready.images.values.any { it == RecapImage.Loading }) {
@@ -143,6 +189,21 @@ internal fun ListeningOverlayHost(content: @Composable () -> Unit) {
                 ListeningOverlays.closeBirthday()
             }
         }
+        val newYearHandoffMs = ListeningOverlays.newYearLaunchStartMs
+        AnimatedVisibility(
+            !onboarding && birthday == null && greeting != null,
+            enter = if (newYearHandoffMs != null) androidx.compose.animation.EnterTransition.None else fadeIn(musicMotion(280)),
+            exit = fadeOut(musicMotion(220)),
+        ) {
+            var retained by remember { mutableStateOf(greeting) }
+            if (greeting != null) SideEffect { retained = greeting }
+            val shown = greeting ?: retained ?: return@AnimatedVisibility
+            StoryScreen(newYear = shown, launchStartMs = newYearHandoffMs ?: 0f) {
+                ListeningPreferences.finishNewYear(context, shown)
+                ListeningOverlays.closeNewYear()
+            }
+        }
+        SideEffect { ListeningOverlays.storyShowing = greeting != null || recap != null }
         val recapHandoffMs = ListeningOverlays.recapLaunchStartMs.takeIf { recap?.data?.id == ListeningOverlays.recapHandoffId }
         AnimatedVisibility(
             !onboarding && birthday == null && recap != null,
@@ -153,12 +214,18 @@ internal fun ListeningOverlayHost(content: @Composable () -> Unit) {
             var retained by remember { mutableStateOf(recap) }
             if (recap != null) SideEffect { retained = recap }
             val shown = recap ?: retained ?: return@AnimatedVisibility
+            // 打开时定下带不带祝福，关闭后的退场画面不会中途变样。
+            val newYear = remember(shown.data.id) { ListeningOverlays.greetingFor(shown.data.kind.id, shown.data.period) }
             val close: () -> Unit = {
+                if (newYear != null) {
+                    ListeningPreferences.finishNewYear(context, newYear)
+                    ListeningOverlays.closeNewYear()
+                }
                 if (ListeningOverlays.recaps.firstOrNull()?.id == shown.data.id) ListeningOverlays.closeRecap()
                 scope.launch(Dispatchers.IO) { runCatching { ListeningStore.get(context).markShown(shown.data.id) } }
             }
             androidx.compose.runtime.key(shown.data.id) {
-                StoryScreen(recap = shown, launchStartMs = recapHandoffMs ?: 0f, onClose = close)
+                StoryScreen(recap = shown, newYear = newYear, launchStartMs = recapHandoffMs ?: 0f, onClose = close)
             }
         }
         if (com.musicone.BuildConfig.BUILD_TYPE == "debugRelease") StoryPreviewOverlay()

@@ -30,6 +30,8 @@ internal data class MainSourceLibraryUiState(
     val createdMessage: String? = null,
     val collectedMessage: String? = null,
     val albumsMessage: String? = null,
+    /** 已经有过读取结果（含失败）的分区；之后刷新时保留空提示，不先撤掉再放回。 */
+    val settledSections: Set<SourceLibrarySection> = emptySet(),
     val updatingCollections: Set<String> = emptySet(),
     val collectionMessage: String? = null,
     val artworkVersions: Map<String, Long> = emptyMap(),
@@ -93,8 +95,10 @@ internal class MainSourceLibraryViewModel(application: Application) : AndroidVie
                     _state.update {
                         val remaining = collectionsOf(it, album).filterNot { item -> sameSourceCollection(item, playlist, favorites, session.account?.userId) }
                         val updated = if (collected) listOf(playlist) + remaining else remaining
-                        if (album) it.copy(collectedAlbums = updated, loadingAlbums = false)
-                        else it.copy(collectedPlaylists = updated, loadingCollected = false)
+                        if (album) it.copy(collectedAlbums = updated, loadingAlbums = false,
+                            settledSections = it.settledSections + SourceLibrarySection.SAVED_ALBUMS)
+                        else it.copy(collectedPlaylists = updated, loadingCollected = false,
+                            settledSections = it.settledSections + SourceLibrarySection.SAVED_COLLECTIONS)
                     }
                     val playlists = collectionsOf(_state.value, album)
                     withContext(Dispatchers.IO) {
@@ -245,7 +249,7 @@ internal class MainSourceLibraryViewModel(application: Application) : AndroidVie
         val account = session.account ?: return
         createdJob?.cancel()
         createdJob = viewModelScope.launch {
-            _state.update { it.copy(loadingCreated = true, createdMessage = null) }
+            _state.update { it.copy(loadingCreated = true) }
             try {
                 val playlists = withContext(Dispatchers.IO) {
                     loadLibrary(session.source, SourceLibrarySection.CREATED_COLLECTIONS, policy)
@@ -256,6 +260,8 @@ internal class MainSourceLibraryViewModel(application: Application) : AndroidVie
                     _state.update { state -> state.copy(
                         createdPlaylists = playlists,
                         loadingCreated = false,
+                        createdMessage = null,
+                        settledSections = state.settledSections + SourceLibrarySection.CREATED_COLLECTIONS,
                         artworkVersions = refreshedArtworkVersions(
                             state.artworkVersions,
                             state.createdPlaylists,
@@ -268,7 +274,8 @@ internal class MainSourceLibraryViewModel(application: Application) : AndroidVie
                 throw cancelled
             } catch (error: Throwable) {
                 if (requestedKey == configurationKey) {
-                    _state.update { it.copy(loadingCreated = false, createdMessage = error.asUserMessage()) }
+                    _state.update { it.copy(loadingCreated = false, createdMessage = error.asUserMessage(),
+                        settledSections = it.settledSections + SourceLibrarySection.CREATED_COLLECTIONS) }
                 }
             }
         }
@@ -283,7 +290,7 @@ internal class MainSourceLibraryViewModel(application: Application) : AndroidVie
         val account = session.account ?: return
         collectedJob?.cancel()
         collectedJob = viewModelScope.launch {
-            _state.update { it.copy(loadingCollected = true, collectedMessage = null) }
+            _state.update { it.copy(loadingCollected = true) }
             try {
                 val playlists = withContext(Dispatchers.IO) {
                     loadLibrary(session.source, SourceLibrarySection.SAVED_COLLECTIONS, policy)
@@ -294,6 +301,8 @@ internal class MainSourceLibraryViewModel(application: Application) : AndroidVie
                     _state.update { state -> state.copy(
                         collectedPlaylists = playlists,
                         loadingCollected = false,
+                        collectedMessage = null,
+                        settledSections = state.settledSections + SourceLibrarySection.SAVED_COLLECTIONS,
                         artworkVersions = refreshedArtworkVersions(
                             state.artworkVersions,
                             state.collectedPlaylists,
@@ -306,7 +315,8 @@ internal class MainSourceLibraryViewModel(application: Application) : AndroidVie
                 throw cancelled
             } catch (error: Throwable) {
                 if (requestedKey == configurationKey) {
-                    _state.update { it.copy(loadingCollected = false, collectedMessage = error.asUserMessage()) }
+                    _state.update { it.copy(loadingCollected = false, collectedMessage = error.asUserMessage(),
+                        settledSections = it.settledSections + SourceLibrarySection.SAVED_COLLECTIONS) }
                 }
             }
         }
@@ -322,7 +332,7 @@ internal class MainSourceLibraryViewModel(application: Application) : AndroidVie
         if (session.account == null) return
         albumsJob?.cancel()
         albumsJob = viewModelScope.launch {
-            _state.update { it.copy(loadingAlbums = true, albumsMessage = null) }
+            _state.update { it.copy(loadingAlbums = true) }
             try {
                 val albums = withContext(Dispatchers.IO) {
                     // 收藏专辑分区的条目一律按专辑处理，与搜索结果的专辑标记保持一致，音源包无需自行标记。
@@ -335,6 +345,8 @@ internal class MainSourceLibraryViewModel(application: Application) : AndroidVie
                     _state.update { state -> state.copy(
                         collectedAlbums = albums,
                         loadingAlbums = false,
+                        albumsMessage = null,
+                        settledSections = state.settledSections + SourceLibrarySection.SAVED_ALBUMS,
                         artworkVersions = refreshedArtworkVersions(
                             state.artworkVersions,
                             state.collectedAlbums,
@@ -347,7 +359,8 @@ internal class MainSourceLibraryViewModel(application: Application) : AndroidVie
                 throw cancelled
             } catch (error: Throwable) {
                 if (requestedKey == configurationKey) {
-                    _state.update { it.copy(loadingAlbums = false, albumsMessage = error.asUserMessage()) }
+                    _state.update { it.copy(loadingAlbums = false, albumsMessage = error.asUserMessage(),
+                        settledSections = it.settledSections + SourceLibrarySection.SAVED_ALBUMS) }
                 }
             }
         }

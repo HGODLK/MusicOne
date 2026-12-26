@@ -121,7 +121,7 @@ private fun JSONObject.kugouRecentEntry(vip: Boolean): KugouRecentEntry {
     val normalized = JSONObject(info.toString())
     val mxid = contentText("mxid").takeIf { it.toLongOrNull()?.let { id -> id > 0 } == true }
     // 如果歌曲本身缺 ID，用云端的 mxid 补上 mixsongid，但不改动原来的 hash 主 ID
-    if (mxid != null && normalized.contentText("MixSongID", "mixsongid", "album_audio_id", "audio_id", "audioid").isBlank()) {
+    if (mxid != null && normalized.contentText("MixSongID", "mixsongid", "album_audio_id").isBlank()) {
         normalized.put("mixsongid", mxid)
     }
     val track = normalized.kugouPublicCollectionTrack(vip)

@@ -41,7 +41,7 @@ internal fun JSONObject.toKugouContentTrack(vip: Boolean): MusicTrack {
         if (contentText("AlbumID", "album_id", "albumid").isBlank()) {
             base?.contentText("album_id")?.takeIf(String::isNotBlank)?.let { put("album_id", it) }
         }
-        if (contentText("MixSongID", "mixsongid", "album_audio_id", "audio_id", "audioid").isBlank()) {
+        if (contentText("MixSongID", "mixsongid", "album_audio_id").isBlank()) {
             listOf("album_audio_id", "audio_id").forEach { key ->
                 base?.contentText(key)?.takeIf(String::isNotBlank)?.let { put(key, it) }
             }

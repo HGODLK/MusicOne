@@ -36,7 +36,9 @@ internal fun ListeningStatsScreen(onBack: () -> Unit, bottomInset: Dp = 0.dp) = 
         BoxWithConstraints(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding(), contentAlignment = Alignment.TopCenter) {
             val wide = maxWidth >= 840.dp
             val gutter = if (maxWidth >= 600.dp) 32.dp else 20.dp
-            val current = summary
+            val history = recaps
+            // 统计和往期回顾都到齐才显示，避免底部的几组先占位、再被上面的内容顶走。
+            val current = summary.takeIf { history != null }
             // 高度逐帧变化时不能给条目位移加动画，否则会一直追赶；只在有无记录互换的那一次打开。
             val placement = if (rememberEmptyFlip(current?.empty)) musicMotion<IntOffset>(STAT_MOTION_MS) else null
             LazyColumn(Modifier.widthIn(max = 1120.dp).fillMaxSize(),
@@ -61,8 +63,10 @@ internal fun ListeningStatsScreen(onBack: () -> Unit, bottomInset: Dp = 0.dp) = 
                     section("source", placement) { SourceGroup(current) }
                     section("quality", placement) { QualityGroup(current) }
                 }
-                if (recaps.isNotEmpty()) section("recaps", placement) { RecapGroup(recaps) }
-                section("recording", placement) { RecordingGroup() }
+                if (current != null) {
+                    if (!history.isNullOrEmpty()) section("recaps", placement) { RecapGroup(history) }
+                    section("recording", placement) { RecordingGroup() }
+                }
             }
         }
     }

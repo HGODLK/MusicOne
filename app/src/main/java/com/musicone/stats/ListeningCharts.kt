@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
@@ -31,7 +32,8 @@ private data class BarSet(val values: List<Long>, val labels: List<String>, val 
 internal fun ListeningBarChart(values: List<Long>, labels: List<String>, describe: (Int) -> String,
     modifier: Modifier = Modifier, height: Dp = 120.dp, axisLabels: Map<Int, String> = emptyMap()) {
     var selected by remember(values) { mutableIntStateOf(-1) }
-    var shown by remember { mutableStateOf(false) }
+    // 存下来，返回上一页或回到前台时不再从零长一遍。
+    var shown by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(Unit) { shown = true }
     val intro = animateFloatAsState(if (shown) 1f else 0f, musicMotion(400), label = "柱状图入场")
     val peak = values.indices.maxByOrNull { values[it] }

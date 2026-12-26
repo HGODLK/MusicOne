@@ -384,7 +384,7 @@ private fun CustomFontSlotSection(
             SettingsMenuRow(
                 title = "全部歌词语系",
                 value = "批量设置",
-                subtitle = "同步作用于播放页歌词原文与桌面歌词（跟随应用时）",
+                subtitle = "同步作用于播放页歌词原文与桌面歌词；桌面歌词可在其设置里单独修改",
                 options = buildList {
                     add(PlaybackSettingsMenuOption("全部恢复回退（${config.fallback.label}）", config.lyricFonts.isEmpty()) {
                         CustomFontStore.applyLyricSlotToAll(null)

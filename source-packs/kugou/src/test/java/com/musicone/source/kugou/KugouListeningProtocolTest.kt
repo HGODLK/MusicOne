@@ -80,5 +80,34 @@ class KugouListeningProtocolTest {
         assertEquals(digest, params["sign"])
     }
 
+    @Test fun csccEventsAreSpacedAndTooFrequentRejectionIsSentOnceMore() = runBlocking {
+        val uuid = "0123456789abcdef0123456789abcdef"
+        var time = 5_000_000L
+        val posts = mutableListOf<Long>()
+        val replies = ArrayDeque(listOf(0, 1203, 0, 1203, 1203))
+        val session = JSONObject().put("cookie", "c").put("clienttime", "1").put("serverstr", "s")
+        val cscc = KugouListeningCscc({ KugouListeningDevice("Phone", "15", 1080, 2400, null) }, { time }, { request, _ ->
+            when {
+                "/v3/qrydid" in request.url -> JSONObject().put("status", 1).put("data", JSONObject().put("deviceid", "d"))
+                "/v2/gen" in request.url -> error("测试不走真实握手")
+                else -> { posts += time; val code = replies.removeFirst()
+                    JSONObject().put("status", if (code == 0) 1 else 0).put("errcode", code) }
+            }
+        }, { time += it })
+        // 握手依赖服务端密钥，直接放入已建立的会话
+        fun field(name: String, value: Any?) = KugouListeningCscc::class.java.getDeclaredField(name)
+            .apply { isAccessible = true }.set(cscc, value)
+        val account = "$cookie; KUGOU_API_GUID=$uuid"
+        field("owner", account)
+        field("active", KugouCsccSession(session.getString("cookie"), "1", "s", uuid))
+        cscc.report(account, 77, false, 3_000, false, time) {}
+        cscc.report(account, 78, true, 0, false, time) {}
+        assertEquals(3, posts.size)
+        assertTrue(posts.zipWithNext().all { (first, second) -> second - first > 1_000 })
+        try { cscc.report(account, 79, true, 0, false, time) {}; fail("连续被拒应报告失败") }
+        catch (error: PlatformApiException) { assertEquals(1203, error.apiCode) }
+        assertEquals(5, posts.size)
+    }
+
     private fun inflate(bytes: ByteArray) = InflaterInputStream(bytes.inputStream()).use { it.readBytes() }
 }

@@ -21,6 +21,13 @@ internal fun rememberLyricResumeSignal(): Int {
 }
 
 /**
+ * 自定义播放页的歌词进场准备时，整块面板停在自己的窗口之外，“文字已露出来”必然不成立；
+ * 这时只等绘制确认，不核对裁剪，否则进场与露面互相等待，直到超时。
+ */
+internal fun lyricWindowNeedsLayoutProof(entering: Boolean, preparing: Boolean, fallback: Boolean,
+    ready: Boolean): Boolean = !entering && (preparing || fallback && !ready)
+
+/**
  * 回到前台的兜底：歌词应当显示却停在不可见状态（没有窗口、停在旧歌、卡在准备、窗口没落到当前位置）时，
  * 直接把当前歌词摆回原位，不播入场动画。正在运动或渐变交接中不干预，正常状态下什么都不做。
  */
@@ -36,13 +43,15 @@ internal suspend fun repairLyricWindowAfterResume(
     travel: Float,
     progress: PlaybackProgressSnapshot,
     previewMs: Long?,
+    /** 歌词正在准备进场：同一首的窗口还没画好属于正常，不改走兜底绘制。 */
+    entering: Boolean = false,
     replace: (LyricWindow) -> Unit,
 ) {
     if (target == null || motion.isRunning || held.active) return
     if (current != null && !preparing && current.presentation.id == target.id &&
         current.presentation.source == target.source) {
         // 同一首：布局迟迟未就绪就改走兜底绘制，窗口没落到当前位置就直接归位。
-        if (!current.ready.isCompleted) current.recoverDisplay(epoch)
+        if (!entering && !current.ready.isCompleted) current.recoverDisplay(epoch)
         if (!motion.settledAt(current.slot)) motion.show(current.slot)
         return
     }

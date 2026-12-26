@@ -5,6 +5,7 @@ import com.musicone.source.sdk.SourcePlaybackSessionEndReason
 import com.musicone.source.sdk.SourcePlaybackSessionEvent
 import com.musicone.source.sdk.SourcePlaybackSessionEventType
 import com.musicone.source.sdk.SourcePlaybackSessionObserver
+import com.musicone.source.sdk.SourceTrackDetails
 import com.musicone.source.sdk.TrackIdentity
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
@@ -15,12 +16,14 @@ internal class KugouListeningReporter(
     private val capture: () -> KugouAccountRequest,
     private val check: (KugouAccountRequest) -> Unit,
     private val client: KugouListeningService,
+    /** 歌曲没带编号时补查，返回空表示查不到。 */
+    private val resolveSongId: suspend (SourceTrackDetails, String) -> Long? = { _, _ -> null },
     // 只记阶段、异常类型和接口错误码，不记 Cookie、Token 和响应原文
     private val failed: (String, Exception) -> Unit = { stage, error -> runCatching { Log.w("KugouListen",
         "酷狗听歌同步未完成：$stage error=${error.javaClass.simpleName} code=${(error as? PlatformApiException)?.apiCode ?: 0}") }; Unit },
 ) : SourcePlaybackSessionObserver {
     private data class Session(val id: String, val owner: KugouAccountRequest, val track: TrackIdentity,
-        var sequence: Long, var playedMs: Long, var submittedMs: Long = 0, var csccSong: Long? = null)
+        var sequence: Long, var playedMs: Long, var submittedMs: Long = 0, var songId: Long? = null)
     private val mutex = Mutex()
     private var active: Session? = null
     private var lastEnded: String? = null
@@ -38,9 +41,7 @@ internal class KugouListeningReporter(
                 active = session
                 attempt("开始事件") {
                     check(owner)
-                    val song = event.track.track.opaqueData["catalogId"]?.toLongOrNull()?.takeIf { it > 0 } ?: return@attempt
-                    client.playback(owner.cookie, song, true, 0, false, event.occurredAtMs) { check(owner) }
-                    session.csccSong = song
+                    client.playback(owner.cookie, songId(session, event.track), true, 0, false, event.occurredAtMs) { check(owner) }
                 }
                 return@withLock
             }
@@ -63,13 +64,20 @@ internal class KugouListeningReporter(
                 lastEnded = session.id
                 attempt("结束事件") {
                     check(session.owner)
-                    // 之前没成功报过开始事件，就不单独发结束事件
-                    val song = session.csccSong ?: return@attempt
-                    client.playback(session.owner.cookie, song, false, event.playedMs,
+                    // 播放时长在结束事件里，开始事件没发成功也照样上报
+                    client.playback(session.owner.cookie, songId(session, event.track), false, event.playedMs,
                         event.endReason == SourcePlaybackSessionEndReason.COMPLETED, event.occurredAtMs) { check(session.owner) }
                 }
             }
         }
+    }
+
+    private suspend fun songId(session: Session, track: SourceTrackDetails): Long {
+        session.songId?.let { return it }
+        val id = track.track.opaqueData["catalogId"]?.toLongOrNull()?.takeIf { it > 0 }
+            ?: resolveSongId(track, session.owner.cookie)?.takeIf { it > 0 }
+        check(session.owner)
+        return requireNotNull(id) { "歌曲缺少MixSongID，不能上报播放事件" }.also { session.songId = it }
     }
 
     private suspend fun settle(session: Session) {

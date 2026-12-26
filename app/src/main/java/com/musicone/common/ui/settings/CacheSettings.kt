@@ -11,16 +11,20 @@ import androidx.compose.ui.text.style.TextAlign
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
+/** 上次读到的缓存用量，入口重新出现时先显示它，不闪回默认说明。 */
+private var lastCacheUsage: Pair<CacheUsage, Long?>? = null
+
 @Composable
 internal fun CacheManagementEntry(onOpen: () -> Unit) {
     val context = LocalContext.current
-    var usage by remember { mutableStateOf<CacheUsage?>(null) }
-    var maximum by remember { mutableStateOf<Long?>(null) }
+    var usage by remember { mutableStateOf(lastCacheUsage?.first) }
+    var maximum by remember { mutableStateOf(lastCacheUsage?.second) }
     LaunchedEffect(Unit) {
         val disk = withContext(Dispatchers.IO) { MusicDiskCache.get(context) }
         disk.audioRevision.collect {
             usage = withContext(Dispatchers.IO) { disk.usage() }
             maximum = disk.limits.value.maximum
+            lastCacheUsage = usage?.let { it to maximum }
         }
     }
     LibraryActionRow("缓存管理", usage?.let { "已用 ${cacheSizeLabel(it.total)} · ${cacheMaximumLabel(maximum ?: 0)}" }

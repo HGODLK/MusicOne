@@ -4,6 +4,7 @@ import java.time.LocalDate
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -63,10 +64,27 @@ class ListeningStatsTest {
 
     @Test fun recapAutoShowWindow() {
         val jan = LocalDate.of(2027, 1, 3)
-        assertTrue(ListeningRecaps.autoShow(ListeningRecapKind.MONTH, "2026-12", jan))
-        assertFalse(ListeningRecaps.autoShow(ListeningRecapKind.MONTH, "2026-11", jan))
+        assertFalse(ListeningRecaps.autoShow(ListeningRecapKind.MONTH, "2026-12", jan))
+        assertTrue(ListeningRecaps.autoShow(ListeningRecapKind.MONTH, "2026-12", LocalDate.of(2026, 12, 31)))
+        assertFalse(ListeningRecaps.autoShow(ListeningRecapKind.MONTH, "2026-12", LocalDate.of(2026, 12, 30)))
+        assertFalse(ListeningRecaps.autoShow(ListeningRecapKind.MONTH, "2026-11", LocalDate.of(2026, 12, 31)))
+        assertTrue(ListeningRecaps.autoShow(ListeningRecapKind.MONTH, "2028-02", LocalDate.of(2028, 2, 29)))
         assertTrue(ListeningRecaps.autoShow(ListeningRecapKind.YEAR, "2026", jan))
         assertFalse(ListeningRecaps.autoShow(ListeningRecapKind.YEAR, "2026", LocalDate.of(2027, 2, 1)))
+    }
+
+    @Test fun newYearGreetingWindow() {
+        assertEquals(2027, newYearOf(LocalDate.of(2027, 1, 1)))
+        assertEquals(2027, newYearOf(LocalDate.of(2027, 1, 3)))
+        assertNull(newYearOf(LocalDate.of(2027, 1, 4)))
+        assertNull(newYearOf(LocalDate.of(2026, 12, 31)))
+    }
+
+    @Test fun sampledDigitsStayWithinTheDotBudget() {
+        val (points, step) = samplePoints(900, 360, 365) { _, y -> y in 40..320 }
+        assertTrue(points.size in 200..365)
+        assertTrue(step > 13f)
+        assertTrue(samplePoints(900, 360, 365) { _, _ -> false }.first.isEmpty())
     }
 
     private fun entityRow(day: Int, title: String, artists: List<ListeningArtist>, played: Long = 150_000, source: String = "qq",
@@ -125,6 +143,11 @@ class ListeningStatsTest {
             ListeningRecapRecord("year:2026","year","2026",0,false,annual.data)),emptyMap()),chooseNote(true))
         assertEquals(12,year.scenes.size)
         assertEquals(12,year.slide(Scene.TREND,0,0).values.size)
+        val festive = RecapBook(year.recap, chooseNote(true), NewYearStory(2027, "祝福"))
+        assertEquals(listOf(Scene.NEW_YEAR) + year.scenes + Scene.NEXT_YEAR, festive.scenes)
+        assertEquals("2027", festive.slide(Scene.NEXT_YEAR,0,0).stamp)
+        assertEquals("翻开 2026", festive.slide(Scene.NEW_YEAR,0,0).next)
+        assertEquals(festive.scenes.sorted(), festive.scenes)
         val ends = year.slide(Scene.ENDS,0,0).tiles
         val wall = year.slide(Scene.WALL,-1,0).frames()
         assertEquals(ends.first(),wall.first().tile)

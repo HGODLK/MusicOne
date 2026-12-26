@@ -63,6 +63,7 @@ internal fun ImmersiveLyricLine(
     } ?: LocalContentColor.current
     val lyricStyle = LocalLyricStyleOverride.current
     val lyricWeight = lyricStyle?.fontWeight
+    val defaultWeight = LocalLyricDefaultWeight.current
     val activeWeight = lyricStyle?.activeFontWeight
     val unplayed = lyricStyle?.unplayedColor?.takeIf { it != ink }
     val played = lyricStyle?.playedColor?.takeIf { it != ink }
@@ -118,9 +119,9 @@ internal fun ImmersiveLyricLine(
     }
     // 样式在重组间复用，焦点附近的行重组时不重建样式对象。
     val effectiveWeight = if (activeWeight != null && index == current) activeWeight else lyricWeight
-    val activeStyle = remember(activeSize, activeLineHeight, rubyGroups != null, typography, textAlign, originalDirection, effectiveWeight, ownFont) {
+    val activeStyle = remember(activeSize, activeLineHeight, rubyGroups != null, typography, textAlign, originalDirection, effectiveWeight, defaultWeight, ownFont) {
         MusicOneTextStyles.lyricActive.copy(
-            fontWeight = effectiveWeight?.let(::FontWeight) ?: MusicOneTextStyles.lyricActive.fontWeight,
+            fontWeight = effectiveWeight?.let(::FontWeight) ?: defaultWeight,
             fontSize = activeSize.sp,
             lineHeight = activeLineHeight.sp,
             textAlign = textAlign,
@@ -199,7 +200,7 @@ internal fun ImmersiveLyricLine(
                         onTextLayout = updateTextLayout,
                         style = activeStyle,
                         color = ink,
-                        modifier = (effect?.body(Modifier, ink) ?: Modifier).lyricUnplayedTint(unplayed, if (played != null && index < current) played else ink, { row.played.value }, { row.words.drawing })
+                        modifier = (effect?.body(Modifier, ink) ?: Modifier).lyricLineTint(ink, unplayed, played, { row.played.value }, { row.past.value }, { row.words.drawing })
                             .phoneLyricsReadingRow(readingAnchor, readingPane, index, readTextLayout)
                             .lyricTextBoundary(boundary, readTextLayout, readRowCoordinates,
                                 prepare = layoutProof != null, transform = boundaryTransform,
@@ -230,7 +231,8 @@ internal fun ImmersiveLyricLine(
                             style = translationStyle,
                             color = lyricStyle?.translationColor ?: ink.copy(alpha = .72f),
                             modifier = (effect?.translation(Modifier) ?: Modifier).padding(top = 2.dp)
-                                .lyricUnplayedTint(unplayed.takeIf { lyricStyle?.translationColor == null }, ink, { row.played.value })
+                                .lyricLineTint(ink, unplayed.takeIf { lyricStyle?.translationColor == null },
+                                    played.takeIf { lyricStyle?.translationColor == null }, { row.played.value }, { row.past.value })
                                 .lyricTextBoundary(boundary, readTranslationLayout, readRowCoordinates,
                                     prepare = layoutProof != null, transform = boundaryTransform,
                                     contentKey = translationLayout.value to ink)

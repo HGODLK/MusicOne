@@ -66,15 +66,12 @@ internal fun SettingsGroup(title: String, content: @Composable () -> Unit) {
 /** 圆角卡片，子项之间自动画细分隔线；高度为零的子项（未显示的设置）不参与分隔。 */
 @Composable
 internal fun SettingsCard(content: @Composable () -> Unit) {
-    val refresh = rememberLayerRefreshKey()
     val divider = MaterialTheme.colorScheme.outline.copy(alpha = .45f)
     var dividers by remember { mutableStateOf(emptyList<Float>()) }
     Layout(content, Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
         .background(MaterialTheme.colorScheme.surfaceVariant)
         .padding(horizontal = SettingsCardInset, vertical = 4.dp)
         .drawWithContent {
-            // 在圆角裁剪层内订阅前台刷新，避免外层场景重绘后卡片仍然空白。
-            refresh.value
             drawContent()
             val inset = SettingsRowInset.toPx()
             val stroke = .7.dp.toPx().coerceAtLeast(1f)

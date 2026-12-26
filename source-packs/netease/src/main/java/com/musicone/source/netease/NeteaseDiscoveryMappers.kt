@@ -10,6 +10,7 @@ internal data class NeteaseAlbumHit(val id: String, val name: String, val picUrl
     val publishTime: Long = 0, val count: Int = 0, val description: String = "")
 
 internal data class NeteaseFmTrack(val track: NeteaseTrack, val alg: String)
+internal data class NeteaseLikedSongs(val userId: String, val playlistId: Long, val songIds: List<String>)
 
 internal const val NETEASE_ALBUM_ID_PREFIX = "album-"
 
@@ -116,15 +117,26 @@ internal fun JSONObject.parseAlbumDetail(hasVipAccess: Boolean = false): Pair<Ne
     return hit to songs
 }
 
+/** 收藏专辑的列表在 data 字段；albums 只作兼容。 */
 internal fun JSONObject.parseSubscribedAlbums(): List<NeteaseAlbumHit> =
-    optJSONArray("albums")?.objects().orEmpty().mapNotNull { it.toAlbumHit() }
+    (optJSONArray("data") ?: optJSONArray("albums"))?.objects().orEmpty().mapNotNull { it.toAlbumHit() }
 
 internal fun JSONObject.parseSimilarSongs(hasVipAccess: Boolean = false): List<NeteaseTrack> =
     optJSONArray("songs")?.objects().orEmpty().map { it.toMusicTrack(it.optJSONObject("privilege"), hasVipAccess) }
 
 internal fun JSONObject.similarRecommendationTitle(fallback: String): String {
     val reason = optJSONArray("songs")?.optJSONObject(0)?.optString("recommendReason").orEmpty().trim()
-    return reason.takeIf { it.isNotBlank() && it != "相似歌曲" } ?: fallback
+    return reason.takeIf { it.isNotBlank() && it != "相似歌曲" && it != "相似推荐" } ?: fallback
+}
+
+/** 官方没给推荐理由时的标题，与 QQ 音乐叫法一致；歌名过长时省略，中日韩文字按两个字符宽计算。 */
+internal fun neteaseSimilarFallbackTitle(seedTitle: String, maxUnits: Int = 26): String {
+    val title = seedTitle.ifBlank { "这首歌" }
+    fun units(char: Char) = if (char.code in 0x20..0x7E) 1 else 2
+    if (title.sumOf(::units) <= maxUnits) return "听「$title」也会喜欢"
+    var used = 0
+    val kept = title.takeWhile { used += units(it); used <= maxUnits - 2 }
+    return "听「$kept…」也会喜欢"
 }
 
 internal fun JSONObject.parseFmTracks(hasVipAccess: Boolean = false): List<NeteaseFmTrack> {
@@ -133,6 +145,12 @@ internal fun JSONObject.parseFmTracks(hasVipAccess: Boolean = false): List<Netea
         NeteaseFmTrack(song.toMusicTrack(song.optJSONObject("privilege"), hasVipAccess), song.optString("alg"))
     }
 }
+
+internal fun JSONObject.parseHeartTracks(hasVipAccess: Boolean = false): List<NeteaseFmTrack> =
+    optJSONArray("data")?.objects().orEmpty().mapNotNull { item ->
+        item.optJSONObject("songInfo")?.takeIf { it.optLong("id") > 0L }
+            ?.let { song -> NeteaseFmTrack(song.toMusicTrack(song.optJSONObject("privilege"), hasVipAccess), item.optString("alg")) }
+    }
 
 internal fun NeteaseArtistHit.toEntity() = SourceEntity(
     SourceEntityRef(id, name, "artist", SourcePayload("netease.artist", 1,

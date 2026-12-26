@@ -534,8 +534,8 @@ class MusicPlaybackRuntime(private val application: Application) : PlayerPlaybac
         playTrack(track)
     }
 
-    fun refreshLibraryMetadata(tracks: List<MusicTrack>) {
-        _state.update { it.withLibraryMetadata(tracks) }
+    fun refreshLibraryMetadata(saved: Map<String, MusicTrack>) {
+        _state.update { it.withLibraryMetadata(saved) }
         _state.value.currentTrack?.let { playbackSession.refreshMetadata(it, PlaybackRequestKey(it.id, playbackRequestGeneration), ::isCurrentRequest) }
     }
 

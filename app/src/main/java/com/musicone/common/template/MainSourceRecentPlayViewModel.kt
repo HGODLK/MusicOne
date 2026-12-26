@@ -18,6 +18,8 @@ internal data class MainSourceRecentPlayUiState(
     val snapshot: MainSourceRecentSnapshot = MainSourceRecentSnapshot(),
     val loading: Boolean = false,
     val message: String? = null,
+    // 已经有过读取结果；之后刷新时保留空提示，页面高度不跳动。
+    val settled: Boolean = false,
     // 音源没有最近播放服务，“我的”页整块隐藏。
     val unsupported: Boolean = false,
 )
@@ -76,18 +78,18 @@ internal class MainSourceRecentPlayViewModel(application: Application) : Android
         accountKey = key
         loadJob?.cancel()
         loadJob = viewModelScope.launch {
-            _state.update { it.copy(loading = true, message = null) }
+            _state.update { it.copy(loading = true) }
             try {
                 val service = requireNotNull(SourcePackageController.get(getApplication()).running(configuredSource.id)?.entry?.discovery)
                 val remote = service.recentSnapshot()
                 val snapshot = MainSourceRecentSnapshot(remote.tracks.map { it.toMusicTrack() }, remote.totalTracks,
                     (remote.collections + remote.albums + remote.radios).map { it.toMusicPlaylist() }, configuredSource)
-                if (key == accountKey) _state.value = MainSourceRecentPlayUiState(snapshot = snapshot)
+                if (key == accountKey) _state.value = MainSourceRecentPlayUiState(snapshot = snapshot, settled = true)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Throwable) {
                 if (key == accountKey) _state.update {
-                    it.copy(loading = false, message = error.asUserMessage())
+                    it.copy(loading = false, message = error.asUserMessage(), settled = true)
                 }
             }
         }

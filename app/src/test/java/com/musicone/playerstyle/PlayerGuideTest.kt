@@ -7,7 +7,7 @@ import java.io.File
 
 /** 接入规范里的示例会被作者原样复制，直接从文档读取校验，避免与实现脱节。 */
 class PlayerGuideTest {
-    private companion object { const val GUIDE_SNIPPETS = 4 }
+    private companion object { const val GUIDE_SNIPPETS = 5 }
 
     private val guide = generateSequence(File("").absoluteFile) { it.parentFile }
         .map { File(it, "接入文档/播放器接入规范.md") }.first { it.isFile }.readText()

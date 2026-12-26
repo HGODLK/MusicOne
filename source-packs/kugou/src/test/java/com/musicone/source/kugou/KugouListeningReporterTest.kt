@@ -84,17 +84,33 @@ class KugouListeningReporterTest {
         reporter.onPlaybackSession(event(SourcePlaybackSessionEventType.PAUSE, 2, 5_000))
         reporter.onPlaybackSession(event(SourcePlaybackSessionEventType.END, 3, 7_000))
         assertEquals(listOf(5L, 2L), client.seconds)
-        assertEquals(1, client.events.size)
+        // 开始事件失败后，带时长的结束事件照样发出
+        assertEquals(listOf(true, false), client.events.map { it.first })
     }
 
-    @Test fun lateCatalogIdDoesNotCreateAnEndWithoutAConfirmedStart() = runBlocking {
+    private fun SourcePlaybackSessionEvent.withoutId() =
+        copy(track = track.copy(track = track.track.copy(opaqueData = emptyMap())))
+
+    @Test fun missingSongIdIsResolvedOnceForBothEvents() = runBlocking {
         val client = Client()
-        val reporter = KugouListeningReporter({ KugouAccountRequest(cookie, 0) }, {}, client) { _, _ -> }
-        val start = event(SourcePlaybackSessionEventType.START, 1)
-        reporter.onPlaybackSession(start.copy(track = track.copy(track = track.track.copy(opaqueData = emptyMap()))))
-        reporter.onPlaybackSession(event(SourcePlaybackSessionEventType.END, 2, 5_000))
+        var lookups = 0
+        val reporter = KugouListeningReporter({ KugouAccountRequest(cookie, 0) }, {}, client,
+            { _, _ -> lookups++; 77L }) { _, _ -> }
+        reporter.onPlaybackSession(event(SourcePlaybackSessionEventType.START, 1).withoutId())
+        reporter.onPlaybackSession(event(SourcePlaybackSessionEventType.END, 2, 5_000).withoutId())
+        assertEquals(1, lookups)
+        assertEquals(listOf(true, false), client.events.map { it.first })
+    }
+
+    @Test fun unresolvedSongIdSendsNoEventButKeepsDurationAndIsLogged() = runBlocking {
+        val client = Client()
+        val stages = mutableListOf<String>()
+        val reporter = KugouListeningReporter({ KugouAccountRequest(cookie, 0) }, {}, client) { stage, _ -> stages += stage }
+        reporter.onPlaybackSession(event(SourcePlaybackSessionEventType.START, 1).withoutId())
+        reporter.onPlaybackSession(event(SourcePlaybackSessionEventType.END, 2, 5_000).withoutId())
         assertTrue(client.events.isEmpty())
         assertEquals(listOf(5L), client.seconds)
+        assertEquals(listOf("开始事件", "结束事件"), stages)
     }
 
     @Test fun failedReadCanRetryAtEndBecauseNoDurationWriteWasSent() = runBlocking {

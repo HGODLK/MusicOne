@@ -139,6 +139,17 @@ internal class ListeningStore private constructor(helper: SQLiteOpenHelper) {
             c.getInt(4) == 1, runCatching { JSONObject(c.getString(5)) }.getOrDefault(JSONObject()))) }
     }
 
+    /** 取一期在 before 之前生成的回顾；没有就为空。 */
+    @Synchronized fun recapBefore(id: String, before: Long): ListeningRecapRecord? = db.rawQuery(
+        "SELECT id, kind, period, created_at, shown, data FROM recaps WHERE id = ? AND created_at < ?", arrayOf(id, before.toString())).use { c ->
+        if (!c.moveToFirst()) null else ListeningRecapRecord(c.getString(0), c.getString(1), c.getString(2), c.getLong(3),
+            c.getInt(4) == 1, runCatching { JSONObject(c.getString(5)) }.getOrDefault(JSONObject()))
+    }
+
+    internal fun updateRecapIn(db: SQLiteDatabase, id: String, data: JSONObject, createdAt: Long) {
+        db.update("recaps", ContentValues().apply { put("data", data.toString()); put("created_at", createdAt) }, "id = ?", arrayOf(id))
+    }
+
     @Synchronized fun hasRecap(id: String): Boolean =
         db.rawQuery("SELECT 1 FROM recaps WHERE id = ?", arrayOf(id)).use { it.moveToFirst() }
 

@@ -21,14 +21,18 @@ import kotlin.math.*
 internal fun StoryScreen(
     recap: PreparedRecap? = null,
     birthday: BirthdayStory? = null,
+    newYear: Int? = null,
     launchStartMs: Float = 0f,
     onPlayTrack: ((com.musicone.MusicTrack) -> Unit)? = null,
     onClose: () -> Unit,
 ) {
     val year = recap?.data?.kind == ListeningRecapKind.YEAR
     val note = rememberSaveable { if (recap==null) "" else chooseNote(year) }
-    val book = remember(recap) { recap?.let { RecapBook(it,note) } }
-    val scenes = book?.scenes ?: if (birthday!=null) listOf(Scene.CAKE,Scene.WISH) else introScenes
+    val wish = rememberSaveable { if (newYear==null) "" else newYearWishes.random() }
+    val greeting = remember(newYear) { newYear?.let { NewYearStory(it,wish) } }
+    val book = remember(recap,greeting) { recap?.let { RecapBook(it,note,greeting) } }
+    val scenes = book?.scenes ?: if (birthday!=null) listOf(Scene.CAKE,Scene.WISH)
+        else if (greeting!=null) listOf(Scene.NEW_YEAR) else introScenes
     var index by rememberSaveable { mutableIntStateOf(0) }
     var category by rememberSaveable { mutableIntStateOf(0) }
     var birthdayTrackPlaying by remember(birthday) { mutableStateOf(false) }
@@ -42,7 +46,7 @@ internal fun StoryScreen(
     }
     fun page(scene: Scene): Slide {
         val i = choices.value[scene.ordinal]
-        val base = book?.slide(scene,i,category) ?: birthday?.slide(scene) ?: intro(scene,i)
+        val base = book?.slide(scene,i,category) ?: birthday?.slide(scene) ?: greeting?.slide(scene,annual=false) ?: intro(scene,i)
         if (scene == Scene.WISH && birthday?.track != null) {
             val actionLabel = when {
                 onPlayTrack == null -> ""
@@ -53,7 +57,7 @@ internal fun StoryScreen(
         }
         return base
     }
-    val target = remember(index,category,choices.value,book,birthday,birthdayTrackPlaying,onPlayTrack) { page(scenes[index]) }
+    val target = remember(index,category,choices.value,book,birthday,greeting,birthdayTrackPlaying,onPlayTrack) { page(scenes[index]) }
     val motion = remember { StoryMotion(target, launchStartMs).apply {
         if (index>0) { left=target; right=target; t=1f; ms=995f }
     } }
@@ -61,7 +65,8 @@ internal fun StoryScreen(
     val dark = MaterialTheme.colorScheme.background.luminance() < .4f
     val ink = remember(dark,recap,birthday) { StoryInk(dark,recap,birthday?.bitmap) }
     val renderer = remember(ink) {
-        StoryRenderer(ink,Scene.CALENDAR.takeIf { it in scenes }?.let(::page),Scene.SHARE.takeIf { it in scenes }?.let(::page))
+        StoryRenderer(ink,Scene.CALENDAR.takeIf { it in scenes }?.let(::page),Scene.SHARE.takeIf { it in scenes }?.let(::page),
+            Scene.NEW_YEAR.takeIf { it in scenes }?.let(::page))
     }
     LaunchedEffect(target,reduce) {
         ink.beginTransition()
@@ -122,8 +127,8 @@ internal fun StoryScreen(
                 val active = s==target && ready
                 val mod = Modifier.offset(centerX-w/2,centerY-h/2).size(w,h).graphicsLayer {
                     val p = progress()
-                    val delay = if (entering && s.scene==Scene.CALENDAR) .32f else if (entering) .15f else .16f
-                    val f = if (incoming) glide((p-delay)/.6f) else 1-smooth(p/.35f)
+                    val delay = if (entering && s.scene==Scene.NEW_YEAR) .62f else if (entering && s.scene==Scene.CALENDAR) .32f else if (entering) .15f else .16f
+                    val f = if (incoming) glide((p-delay)/(if (delay>.5f) .34f else .6f)) else 1-smooth(p/.35f)
                     alpha = f
                     translationY = (if (incoming) 1 else -1)*16.dp.toPx()*(1-f)
                 }.then(if (active) Modifier else Modifier.clearAndSetSemantics {})
@@ -147,15 +152,18 @@ internal fun StoryScreen(
                     StoryTargets(target, ::choose, onPlayTrack?.takeIf { target.scene == Scene.WISH && birthday?.track != null }?.let { { playBirthdayTrack() } })
                 }
                 TextButton(onClick=onClose,modifier=Modifier.align(Alignment.TopEnd).padding(end=10.dp)) {
-                    Text(if (book==null && birthday==null) "跳过" else "关闭",color=fg.copy(alpha=.65f))
+                    Text(if (book==null && birthday==null && greeting==null) "跳过" else "关闭",color=fg.copy(alpha=.65f))
                 }
                 Row(Modifier.align(Alignment.BottomCenter).widthIn(max=860.dp).fillMaxWidth().padding(horizontal=18.dp,vertical=12.dp)
-                    .graphicsLayer { alpha = if (entering) glide(progress()/.55f) else 1f }, verticalAlignment=Alignment.CenterVertically) {
+                    .graphicsLayer { alpha = if (entering) glide(if (r.scene==Scene.NEW_YEAR) (progress()-.62f)/.34f else progress()/.55f) else 1f }, verticalAlignment=Alignment.CenterVertically) {
+                    // 单独的新年祝福只有一页，不画页码。
+                    if (scenes.size==1) Spacer(Modifier.weight(1f)) else {
                     Text((index+1).toString().padStart(2,'0'),color=fg,fontSize=12.sp)
                     Box(Modifier.padding(horizontal=8.dp).weight(1f).height(2.dp).background(Color(ink.pale))) {
                         Box(Modifier.fillMaxHeight().fillMaxWidth((index+1f)/scenes.size).background(fg))
                     }
                     Text(scenes.size.toString().padStart(2,'0'),color=fg,fontSize=12.sp)
+                    }
                     Spacer(Modifier.width(10.dp))
                     if (index>0) TextButton(onClick=::previous,contentPadding=PaddingValues(0.dp),modifier=Modifier.width(44.dp).semantics { contentDescription="上一页" }) {
                         Text("←",fontSize=20.sp,color=fg)

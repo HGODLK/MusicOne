@@ -2,8 +2,10 @@ package com.musicone.source.kugou
 
 import com.musicone.source.sdk.*
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.runInterruptible
 import java.net.URI
 
 internal class KugouSourcePlayback(private val state: () -> KugouPackageState) : SourceMediaPlayback, SourceLyricProvider, SourcePlaybackBehavior, SourceLyricBehavior, SourcePlaybackSessionProvider {
@@ -11,7 +13,10 @@ internal class KugouSourcePlayback(private val state: () -> KugouPackageState) :
     override val playbackSessions: SourcePlaybackSessionObserver by lazy {
         val owner = state()
         KugouListeningReporter({ owner.capture().also { requireKugouAuthenticatedRequest(it.cookie, owner.account()?.userId) } }, owner::check,
-            KugouListeningClient(KugouListeningCscc({ KugouListeningDevice.read(owner.environment.context) })))
+            KugouListeningClient(KugouListeningCscc({ KugouListeningDevice.read(owner.environment.context) })),
+            resolveSongId = { track, cookie ->
+                runInterruptible(Dispatchers.IO) { owner.api.resolveMixSongId(KugouSourceMapping.track(track), cookie) }
+            })
     }
     override val skipOnPlayerError = false
     override val pauseOnFailure = true

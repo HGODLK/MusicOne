@@ -25,70 +25,61 @@ internal class MusicLibraryStore private constructor(context: Context) {
     private val mutex = Mutex()
     private var lyricRevision = 0L
 
+    private val index = LibrarySnapshotIndex()
+    /** 已提交但还没发布的改动；发布失败或被推迟时留到下一次一起处理。 */
+    private var pending: LibraryChange? = null
+    private var protectedMembers: Pair<MusicDiskCache, List<Pair<String, Long>>>? = null
+
     suspend fun refresh() = withContext(Dispatchers.IO) {
         mutex.withLock {
             helper.writableDatabase.inTransaction { db -> db.ensurePhoneStoragePlaylist() }
+            record(LibraryChange.everything())
             publish()
         }
     }
 
+    /** 首次读取才全量加载；之后只补发还没发布的改动。 */
+    suspend fun ensureCurrent() = withContext(Dispatchers.IO) { mutex.withLock { loadCurrent() } }
+
+    private fun loadCurrent() {
+        if (!index.loaded) helper.writableDatabase.inTransaction { db -> db.ensurePhoneStoragePlaylist() }
+        if (!index.loaded || pending != null) publish()
+    }
+
+    /** 补发连续写入时推迟的改动，没有就什么都不做。 */
+    suspend fun publishPending() = withContext(Dispatchers.IO) { mutex.withLock { if (pending != null) publish() } }
+
+    private fun record(change: LibraryChange) {
+        pending = (pending ?: LibraryChange()).apply { merge(change) }
+    }
+
     private fun publish() {
-        val db = helper.readableDatabase
-        val songs = linkedMapOf<String, MusicTrack>()
-        db.rawQuery("SELECT * FROM songs ORDER BY rowid", null).use { rows ->
-            while (rows.moveToNext()) rows.song()?.let { songs[it.id] = it }
-        }
-        val lists = mutableListOf<MusicPlaylist>()
-        val subscriptions = mutableListOf<LibrarySubscription>()
-        db.rawQuery("SELECT * FROM playlists ORDER BY position,rowid", null).use { rows ->
-            while (rows.moveToNext()) {
-                val id = rows.text("id")
-                val members = mutableListOf<MusicTrack>()
-                val chronological = id != PHONE_STORAGE_PLAYLIST_ID && rows.isNull(rows.getColumnIndexOrThrow("source_id")) && rows.isNull(rows.getColumnIndexOrThrow("remote_folder"))
-                val order = if (chronological) "added_at DESC,position,rowid" else "position,rowid"
-                db.rawQuery("SELECT song_id FROM members WHERE playlist_id=? AND hidden=0 ORDER BY $order", arrayOf(id)).use { items ->
-                    while (items.moveToNext()) songs[items.getString(0)]?.let(members::add)
-                }
-                val tracks = if (id == PHONE_STORAGE_PLAYLIST_ID) songs.values.filter { it.source == MusicSource.LOCAL } else members
-                lists += libraryPlaylist(id, rows.text("title"), tracks)
-                if (!rows.isNull(rows.getColumnIndexOrThrow("source_id")) || !rows.isNull(rows.getColumnIndexOrThrow("remote_folder"))) subscriptions += LibrarySubscription(
-                    id, rows.number("remote_folder"), rows.text("owner"), rows.number("manual_order") != 0L,
-                    rows.text("source_id"), rows.text("source_account"), rows.text("source_collection"), rows.number("source_revision"),
-                )
-            }
-        }
-        val folders = mutableListOf<LibraryFolder>()
-        db.rawQuery("SELECT * FROM folders ORDER BY rowid", null).use { rows ->
-            while (rows.moveToNext()) folders += LibraryFolder(rows.text("id"), rows.text("uri"), rows.text("title"), rows.number("copy_files") != 0L)
-        }
-        changes.value = LibrarySnapshot(songs.values.toList(), lists, folders, subscriptions, lyricRevision)
-        MusicDiskCache.available()?.setLibraryPrimary(primaryCacheMembers())
+        changes.value = index.update(LibraryDatabaseRows(helper.readableDatabase), pending ?: LibraryChange(), lyricRevision)
+        pending = null
+        MusicDiskCache.available()?.let(::syncProtectedMembers)
     }
 
-    internal fun primaryCacheMembers(): List<Pair<String, Long>> = helper.readableDatabase.rawQuery(
-        "SELECT songs.data,members.added_at FROM members JOIN songs ON songs.id=members.song_id " +
-            "WHERE playlist_id=? AND hidden=0 ORDER BY added_at DESC,position,members.rowid",
-        arrayOf(UNIFIED_PLAYLIST_ID),
-    ).use { rows ->
-        buildList {
-            var timestamp = -1L
-            var withinBatch = 0L
-            while (rows.moveToNext()) {
-                val added = rows.getLong(1)
-                if (timestamp != added) { timestamp = added; withinBatch = 0 }
-                val track = runCatching { JSONObject(rows.getString(0)).toStoredTrack() }.getOrNull()
-                if (track != null) add(track.cacheIdentity() to (added * 1_000_000 - withinBatch++))
-            }
-        }
+    private fun syncProtectedMembers(cache: MusicDiskCache) {
+        val members = index.primaryMembers
+        if (protectedMembers?.let { it.first === cache && it.second === members } == true) return
+        cache.setLibraryPrimary(members)
+        protectedMembers = cache to members
     }
 
-    private suspend fun <T> write(onCommitted: () -> Unit = {}, publishChanges: Boolean = true, block: (SQLiteDatabase) -> T): T = withContext(Dispatchers.IO) {
+    /** 磁盘缓存启动时取综合歌单的保护顺序；与发布共用一把锁，旧结果不会盖掉新结果。 */
+    suspend fun attachCache(cache: MusicDiskCache) = withContext(Dispatchers.IO) {
+        mutex.withLock { loadCurrent(); syncProtectedMembers(cache) }
+    }
+
+    /** [change] 登记这次影响的歌曲和歌单；只有不涉及音乐库内容的写入才能传 null。 */
+    private suspend fun <T> write(change: LibraryChange?, onCommitted: () -> Unit = {}, publishChanges: Boolean = true, block: (SQLiteDatabase) -> T): T = withContext(Dispatchers.IO) {
         mutex.withLock {
             currentCoroutineContext().ensureActive()
             val db = helper.writableDatabase
             val result = db.inSourceTransaction(currentCoroutineContext()) { block(db).also { db.ensurePhoneStoragePlaylist() } }
             // 事务一提交立刻执行 onCommitted 移交文件所有权，防止协程取消时误删已经入库的文件。
             onCommitted()
+            change?.let(::record)
             if (publishChanges) publish()
             result
         }
@@ -96,7 +87,7 @@ internal class MusicLibraryStore private constructor(context: Context) {
 
     suspend fun createPlaylist(title: String, onCreated: (String) -> Unit = {}): String {
         var createdId = ""
-        return write(onCommitted = { onCreated(createdId) }) { db ->
+        return write(LibraryChange(), onCommitted = { onCreated(createdId) }) { db ->
             require(title.isNotBlank()) { "请输入歌单名称" }
             val id = "library-${UUID.randomUUID()}"
             db.insertOrThrow("playlists", null, ContentValues().apply {
@@ -105,15 +96,15 @@ internal class MusicLibraryStore private constructor(context: Context) {
             id.also { createdId = it }
         }
     }
-    suspend fun renamePlaylist(id: String, title: String) = write { db ->
+    suspend fun renamePlaylist(id: String, title: String) = write(LibraryChange()) { db ->
         require(id != UNIFIED_PLAYLIST_ID && id != PHONE_STORAGE_PLAYLIST_ID && title.isNotBlank()) { "综合歌单和手机存储不能重命名，歌单名称不能为空" }
         db.update("playlists", ContentValues().apply { put("title", title.trim()) }, "id=?", arrayOf(id))
     }
-    suspend fun deletePlaylist(id: String) = write { db ->
+    suspend fun deletePlaylist(id: String) = write(LibraryChange()) { db ->
         require(id != UNIFIED_PLAYLIST_ID && id != PHONE_STORAGE_PLAYLIST_ID) { "固定歌单不能删除" }
         db.delete("playlists", "id=?", arrayOf(id))
     }
-    suspend fun addTracks(playlistId: String, tracks: List<MusicTrack>) = write { db ->
+    suspend fun addTracks(playlistId: String, tracks: List<MusicTrack>) = write(libraryChange(tracks.map { it.id }, playlistId)) { db ->
         require(playlistId != PHONE_STORAGE_PLAYLIST_ID) { "手机存储自动同步全部本地音乐" }
         db.rawQuery("SELECT remote_folder,source_id FROM playlists WHERE id=?", arrayOf(playlistId)).use {
             require(it.moveToFirst()) { "目标歌单已不存在" }
@@ -134,33 +125,38 @@ internal class MusicLibraryStore private constructor(context: Context) {
             db.execSQL("UPDATE members SET hidden=0,remote_member=0 WHERE playlist_id=? AND song_id=?", arrayOf(playlistId, track.id))
         }
     }
-    suspend fun removeTrack(playlistId: String, songId: String) = write { db ->
+    suspend fun removeTrack(playlistId: String, songId: String) = removeTracks(playlistId, listOf(songId))
+    /** 整批在一次事务里移除，只发布一次；失败时全部保留。 */
+    suspend fun removeTracks(playlistId: String, songIds: Collection<String>) = write(libraryChange(playlistId = playlistId)) { db ->
         require(playlistId != PHONE_STORAGE_PLAYLIST_ID) { "从手机存储移除即不再跟踪，请使用本地音乐移除" }
-        // 保留远端成员的排除记录，下一次订阅刷新不把手动移除的歌曲加回。
-        db.execSQL("UPDATE members SET hidden=1 WHERE playlist_id=? AND song_id=? AND remote_member=1", arrayOf(playlistId, songId))
-        db.delete("members", "playlist_id=? AND song_id=? AND remote_member=0", arrayOf(playlistId, songId))
+        songIds.toSet().forEach { songId ->
+            // 保留远端成员的排除记录，下一次订阅刷新不把手动移除的歌曲加回。
+            db.execSQL("UPDATE members SET hidden=1 WHERE playlist_id=? AND song_id=? AND remote_member=1", arrayOf(playlistId, songId))
+            db.delete("members", "playlist_id=? AND song_id=? AND remote_member=0", arrayOf(playlistId, songId))
+        }
     }
-    suspend fun reorder(playlistId: String, ids: List<String>) = write { db ->
+    suspend fun reorder(playlistId: String, ids: List<String>) = write(libraryChange(playlistId = playlistId)) { db ->
         ids.distinct().forEachIndexed { index, id ->
             db.execSQL("UPDATE members SET position=? WHERE playlist_id=? AND song_id=?", arrayOf<Any>(index, playlistId, id))
         }
         db.execSQL("UPDATE playlists SET manual_order=1 WHERE id=?", arrayOf(playlistId))
     }
-    suspend fun reorderPlaylists(ids: List<String>) = write { db ->
+    suspend fun reorderPlaylists(ids: List<String>) = write(LibraryChange()) { db ->
         ids.filter { it != UNIFIED_PLAYLIST_ID }.distinct().forEachIndexed { i, id ->
             db.execSQL("UPDATE playlists SET position=? WHERE id=?", arrayOf<Any>(i + 1, id))
         }
     }
-    suspend fun saveTrack(track: MusicTrack, uri: String = track.localUri, folderId: String? = null, relativePath: String = "", size: Long = 0L, onCommitted: () -> Unit = {}) = write(onCommitted) { db ->
+    suspend fun saveTrack(track: MusicTrack, uri: String = track.localUri, folderId: String? = null, relativePath: String = "", size: Long = 0L,
+                          publishChanges: Boolean = true, onCommitted: () -> Unit = {}) = write(libraryChange(listOf(track.id)), onCommitted, publishChanges) { db ->
         db.upsertSong(track)
         if (uri.isNotBlank()) db.insertWithOnConflict("locations", null, ContentValues().apply {
             put("song_id", track.id); put("uri", uri); put("folder_id", folderId); put("relative_path", relativePath); put("size", size)
         }, SQLiteDatabase.CONFLICT_REPLACE)
     }
-    suspend fun updateOverrides(songId: String, title: String?, artist: String?, artwork: String?, onCommitted: () -> Unit = {}) = write(onCommitted) { db ->
+    suspend fun updateOverrides(songId: String, title: String?, artist: String?, artwork: String?, onCommitted: () -> Unit = {}) = write(libraryChange(listOf(songId)), onCommitted) { db ->
         db.updateLibraryOverrides(songId, mapOf("title_override" to title, "artist_override" to artist, "artwork_override" to artwork))
     }
-    suspend fun setLyrics(songId: String, path: String?, onCommitted: () -> Unit = {}) = write(onCommitted) { db ->
+    suspend fun setLyrics(songId: String, path: String?, onCommitted: () -> Unit = {}) = write(LibraryChange(), onCommitted) { db ->
         val song = db.song(songId) ?: error("歌曲尚未保存，歌词未写入")
         require(song.source.supportsManualLyrics) { "此音源不支持手动歌词替换" }
         check(db.update("songs", ContentValues().apply { put("lyric_path", path) }, "id=?", arrayOf(songId)) == 1) {
@@ -168,13 +164,13 @@ internal class MusicLibraryStore private constructor(context: Context) {
         }
         lyricRevision++
     }
-    suspend fun setLyricOffset(songId: String, offsetMs: Long) = write { db ->
+    suspend fun setLyricOffset(songId: String, offsetMs: Long) = write(LibraryChange()) { db ->
         val song = db.song(songId) ?: error("歌曲尚未保存，偏移未写入")
         require(song.source.supportsLyricOffset) { "此音源不支持歌词偏移" }
         lyricRevision++
         db.update("songs", ContentValues().apply { put("lyric_offset", offsetMs.coerceIn(-3_600_000L, 3_600_000L)) }, "id=?", arrayOf(songId))
     }
-    suspend fun setDefaultLyrics(songId: String, path: String, onCommitted: () -> Unit = {}) = write(onCommitted) { db ->
+    suspend fun setDefaultLyrics(songId: String, path: String, publishChanges: Boolean = true, onCommitted: () -> Unit = {}) = write(LibraryChange(), onCommitted, publishChanges) { db ->
         lyricRevision++
         db.update("songs", ContentValues().apply { put("default_lyric_path", path) }, "id=?", arrayOf(songId))
     }
@@ -200,12 +196,12 @@ internal class MusicLibraryStore private constructor(context: Context) {
     fun locations(folderId: String): List<Triple<String, String, Long>> = helper.readableDatabase.rawQuery(
         "SELECT song_id,relative_path,size FROM locations WHERE folder_id=?", arrayOf(folderId),
     ).use { rows -> buildList { while (rows.moveToNext()) add(Triple(rows.getString(0), rows.getString(1), rows.getLong(2))) } }
-    suspend fun saveFolder(folder: LibraryFolder) = write { db ->
+    suspend fun saveFolder(folder: LibraryFolder) = write(LibraryChange()) { db ->
         db.insertWithOnConflict("folders", null, ContentValues().apply {
             put("id", folder.id); put("uri", folder.uri); put("title", folder.title); put("copy_files", if (folder.copyFiles) 1 else 0)
         }, SQLiteDatabase.CONFLICT_REPLACE)
     }
-    suspend fun unavailable(songIds: List<String>) = write { db ->
+    suspend fun unavailable(songIds: List<String>) = write(libraryChange(songIds)) { db ->
         songIds.distinct().forEach { id ->
             val raw = db.rawQuery("SELECT data FROM songs WHERE id=?", arrayOf(id)).use { if (it.moveToFirst()) it.getString(0) else null }
             if (raw != null) db.update("songs", ContentValues().apply {
@@ -213,7 +209,7 @@ internal class MusicLibraryStore private constructor(context: Context) {
             }, "id=?", arrayOf(id))
         }
     }
-    suspend fun removeFolder(id: String) = write { db ->
+    suspend fun removeFolder(id: String) = write(LibraryChange()) { db ->
         // 解除目录关联后歌曲改为逐首跟踪，不留下指向已删除目录的引用。
         db.execSQL("UPDATE locations SET folder_id=NULL WHERE folder_id=?", arrayOf(id))
         db.delete("folders", "id=?", arrayOf(id))
@@ -221,10 +217,10 @@ internal class MusicLibraryStore private constructor(context: Context) {
     fun localRemovalPlan(ids: Collection<String>, all: Boolean = false): LocalRemovalPlan =
         helper.readableDatabase.localRemovalPlan(ids, all, assets)
     /** 仅供界面确认流程调用；私有文件与授权在返回后由调用方清理。 */
-    suspend fun untrackLocalSongs(ids: Collection<String>, all: Boolean = false): LocalUntrackResult = write { db ->
+    suspend fun untrackLocalSongs(ids: Collection<String>, all: Boolean = false): LocalUntrackResult = write(LibraryChange.everything()) { db ->
         db.untrackLocalSongs(ids, all, assets)
     }
-    suspend fun updateLocalAvailability(values: List<LibraryFileAvailability>) = write { db ->
+    suspend fun updateLocalAvailability(values: List<LibraryFileAvailability>) = write(libraryChange(values.map { it.id })) { db ->
         values.forEach { value ->
             val raw = db.rawQuery("SELECT data FROM songs WHERE id=? AND source=?", arrayOf(value.id, MusicSource.LOCAL.name))
                 .use { if (it.moveToFirst()) it.getString(0) else null } ?: return@forEach
@@ -237,17 +233,17 @@ internal class MusicLibraryStore private constructor(context: Context) {
         }
     }
 
-    suspend fun subscribe(playlistId: String, folderId: Long, ownerId: String) = write { db ->
+    suspend fun subscribe(playlistId: String, folderId: Long, ownerId: String) = write(libraryChange(playlistId = playlistId)) { db ->
         require(playlistId != UNIFIED_PLAYLIST_ID && playlistId != ALL_LOCAL_PLAYLIST_ID && playlistId != PHONE_STORAGE_PLAYLIST_ID) { "请为订阅创建独立本地歌单" }
         db.execSQL("UPDATE playlists SET remote_folder=?,owner=? WHERE id=?", arrayOf<Any>(folderId, ownerId, playlistId))
     }
-    suspend fun stopSubscription(playlistId: String) = write { db ->
+    suspend fun stopSubscription(playlistId: String) = write(libraryChange(playlistId = playlistId)) { db ->
         db.execSQL("UPDATE playlists SET remote_folder=NULL,owner=NULL,source_id=NULL,source_account=NULL,source_collection=NULL,source_revision=source_revision+1 WHERE id=?", arrayOf(playlistId))
         db.execSQL("DELETE FROM members WHERE playlist_id=? AND hidden=1", arrayOf(playlistId))
         db.execSQL("UPDATE members SET remote_member=0,source_member=NULL WHERE playlist_id=?", arrayOf(playlistId))
     }
     suspend fun mergeSubscription(subscription: LibrarySubscription, tracks: List<MusicTrack>, previous: LibrarySubscription?,
-                                  isCancelled: () -> Boolean, onCommitted: () -> Unit = {}) = write(onCommitted) { db ->
+                                  isCancelled: () -> Boolean, onCommitted: () -> Unit = {}) = write(libraryChange(tracks.map { it.id }, subscription.playlistId), onCommitted) { db ->
         if (isCancelled()) throw kotlinx.coroutines.CancellationException()
         db.rawQuery("SELECT remote_folder,owner FROM playlists WHERE id=?",
             arrayOf(subscription.playlistId)).use {
@@ -286,9 +282,10 @@ internal class MusicLibraryStore private constructor(context: Context) {
     /** AI 在事务内改了手动歌词关联时调用，随快照发布通知歌词刷新。 */
     internal fun noteLyricsChanged() { lyricRevision++ }
     /** AI 计划与实际资料库变更共用串行事务，提交成功后才发布快照。 */
-    internal suspend fun <T> aiTransaction(publishChanges: Boolean = false, block: (SQLiteDatabase) -> T): T =
-        write(publishChanges = publishChanges, block = block)
-    internal suspend fun <T> importTransaction(onCommitted: () -> Unit, block: (SQLiteDatabase) -> T): T = write(onCommitted = {
+    internal suspend fun <T> aiTransaction(publishChanges: Boolean = false,
+        change: LibraryChange? = if (publishChanges) LibraryChange.everything() else null, block: (SQLiteDatabase) -> T): T =
+        write(change, publishChanges = publishChanges, block = block)
+    internal suspend fun <T> importTransaction(onCommitted: () -> Unit, block: (SQLiteDatabase) -> T): T = write(LibraryChange.everything(), onCommitted = {
         lyricRevision++
         onCommitted()
     }, block = block)
@@ -298,6 +295,11 @@ internal class MusicLibraryStore private constructor(context: Context) {
             instance ?: MusicLibraryStore(context.applicationContext).also { instance = it }
         }
     }
+}
+
+private fun libraryChange(songIds: Collection<String> = emptyList(), playlistId: String? = null) = LibraryChange().apply {
+    songs += songIds
+    playlistId?.let(members::add)
 }
 
 internal fun SQLiteDatabase.upsertSong(track: MusicTrack) {

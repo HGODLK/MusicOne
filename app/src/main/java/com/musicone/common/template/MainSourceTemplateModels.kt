@@ -107,6 +107,9 @@ internal const val MAIN_SOURCE_SIMILAR_REQUEST_SIZE = 6
 internal const val MAIN_SOURCE_SIMILAR_PAGE_COUNT = 3
 internal fun MusicTrack.isMainSourceFavorite(ids: Set<String>) = playlistTrackIdentities(this).any(ids::contains)
 internal val MusicPlaylist.isSourceAlbum: Boolean get() = providerData["templateEntityKind"] == "album"
+/** 最近播放里固定在最前的“已播歌曲”，其余都是歌单。 */
+internal val MusicPlaylist.isRecentSongs: Boolean get() = id == "${source.name.lowercase()}-recent:songs"
+
 internal fun MainSourceRecentSnapshot.asRecentPlaylists(): List<MusicPlaylist> {
     val first = songs.firstOrNull()
     val colors = mainSourceArtworkColors("已播歌曲")

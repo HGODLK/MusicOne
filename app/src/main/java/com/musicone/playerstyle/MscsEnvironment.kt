@@ -65,6 +65,7 @@ internal class MscsEnvironment(val context: PlayerPageContext, val playback: Pla
     var live: MscsLiveInputs? = null
     val assets get() = runtime.assets
     val router = MscsDragRouter()
+    val trackShift = MscsTrackShift()
     var active by mutableStateOf(emptySet<String>())
         internal set
     var trackKey by mutableStateOf<String?>(null)
@@ -156,6 +157,7 @@ internal fun rememberMscsEnvironment(scene: MscsScene, context: PlayerPageContex
     }
     if (runtime.program?.logic == true) MscsLogicHost(env, runtime.program)
     MscsTrackKey(env)
+    if (MSCS_TRACK_SHIFT in used) MscsTrackShiftDriver(env)
     return env
 }
 

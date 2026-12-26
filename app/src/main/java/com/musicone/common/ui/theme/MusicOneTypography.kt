@@ -22,9 +22,18 @@ internal object MusicOneUiFontFamilies {
         BundledFontFiles.font(R.font.sarasa_ui_sc_semibold, FontWeight.SemiBold),
         BundledFontFiles.font(R.font.sarasa_ui_sc_bold, FontWeight.Bold),
     )
-    val tc = FontFamily(BundledFontFiles.font(R.font.sarasa_ui_tc_regular, FontWeight.Normal))
-    val ja = FontFamily(BundledFontFiles.font(R.font.sarasa_ui_j_regular, FontWeight.Normal))
-    val ko = FontFamily(BundledFontFiles.font(R.font.sarasa_ui_k_regular, FontWeight.Normal))
+    val tc = FontFamily(
+        BundledFontFiles.font(R.font.sarasa_ui_tc_regular, FontWeight.Normal),
+        BundledFontFiles.font(R.font.sarasa_ui_tc_bold, FontWeight.Bold),
+    )
+    val ja = FontFamily(
+        BundledFontFiles.font(R.font.sarasa_ui_j_regular, FontWeight.Normal),
+        BundledFontFiles.font(R.font.sarasa_ui_j_bold, FontWeight.Bold),
+    )
+    val ko = FontFamily(
+        BundledFontFiles.font(R.font.sarasa_ui_k_regular, FontWeight.Normal),
+        BundledFontFiles.font(R.font.sarasa_ui_k_bold, FontWeight.Bold),
+    )
     val arabic = FontFamily(
         BundledFontFiles.font(R.font.vazirmatn_regular, FontWeight.Normal),
         BundledFontFiles.font(R.font.vazirmatn_semibold, FontWeight.Medium),
@@ -34,7 +43,7 @@ internal object MusicOneUiFontFamilies {
 }
 
 internal object MusicOneTextStyles {
-    val lyricActive = TextStyle(fontSize = 32.sp, lineHeight = 42.sp, fontWeight = FontWeight.Medium)
+    val lyricActive = TextStyle(fontSize = 32.sp, lineHeight = 42.sp, fontWeight = FontWeight.Bold)
     val lyricTranslation = TextStyle(fontSize = 13.sp, lineHeight = 19.sp, fontWeight = FontWeight.Normal)
     val lyricUpcoming = TextStyle(fontSize = 28.sp, lineHeight = 38.sp, fontWeight = FontWeight.Medium)
     val lyricUnavailable = TextStyle(fontSize = 18.sp, lineHeight = 26.sp, fontWeight = FontWeight.Normal)

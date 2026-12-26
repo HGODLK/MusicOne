@@ -34,11 +34,15 @@ internal fun MusicLibraryHost(playback: MusicPlaybackRuntime, content: @Composab
     var exportOptions by remember { mutableStateOf(ArchiveOptions()) }
     val backdrop = rememberGraphicsLayer()
     var bounds by remember { mutableStateOf(Rect.Zero) }
-    LaunchedEffect(ui) { ui.store.refresh() }
+    LaunchedEffect(ui) { ui.store.ensureCurrent() }
     SideEffect { ui.snapshot = snapshot }
     PrepareLibraryArtwork(snapshot)
     ObserveLibraryFileAvailability(snapshot, ui.store)
-    LaunchedEffect(snapshot.tracks) { playback.refreshLibraryMetadata(snapshot.tracks) }
+    LaunchedEffect(snapshot.tracks) {
+        // 对照表在后台建好，主线程只查当前队列。
+        val saved = withContext(Dispatchers.Default) { snapshot.tracks.associateBy { it.id } }
+        playback.refreshLibraryMetadata(saved)
+    }
     LaunchedEffect(snapshot.lyricRevision) { playback.refreshManualLyrics() }
     val aiLyricRevision by AiLyricLayer.revision.collectAsStateWithLifecycle()
     LaunchedEffect(aiLyricRevision) { if (aiLyricRevision > 0) playback.refreshLyrics() }

@@ -86,6 +86,8 @@ internal fun PlayerSyncedLyricsContent(
         turn?.hasVisibleMotion(PhonePlayerPresentation.BodyKeys) == true
     } }
     val latestMoving by rememberUpdatedState(pageMoving || turnMoving)
+    val entering = turn == null && openingAlignment != null
+    val latestEntering by rememberUpdatedState(entering)
     val lyricsDisplayed = LocalPlayerLyricsDisplayed.current
     val latestDisplayed by rememberUpdatedState(active || lyricsDisplayed || heldTrackChange)
     DisposableEffect(held) { onDispose { held.cancel(); held.clearSlides() } }
@@ -342,28 +344,30 @@ internal fun PlayerSyncedLyricsContent(
         // 自然过渡保持中的上一首是有意停留，不当作“停在旧歌”修复。
         if (current?.presentation.isAutoMixHeldFrom(viewModel.autoMixHeldLyricPlan())) return@LaunchedEffect
         repairLyricWindowAfterResume(requested, current, preparing, outgoing.toList(), motion, held, heldScope,
-            drawEpoch, travelPx, viewModel.playbackProgress.value, viewModel.seekPreview.position.value) { window ->
+            drawEpoch, travelPx, viewModel.playbackProgress.value, viewModel.seekPreview.position.value,
+            latestEntering) { window ->
             current = window
             preparing = false
             outgoing.clear()
         }
     }
     // 运行中可见性看门狗：避免偶发并发打断导致歌词停在空白、透明或屏外且不再自愈。
-    LyricAnimationEffect(active, requested, current, preparing, motion.isRunning, held.active, rapid != null) {
+    LyricAnimationEffect(active, requested, current, preparing, motion.isRunning, held.active, rapid != null, entering) {
         val target = requested ?: return@LyricAnimationEffect
         if (!active || preparing || motion.isRunning || held.active || rapid != null || latestMoving) return@LyricAnimationEffect
         val existing = current
         val stuck = existing == null ||
             (existing.presentation.id != target.id || existing.presentation.source != target.source) ||
             !motion.settledAt(existing.slot) ||
-            (!existing.ready.isCompleted && !existing.displayFallback && animateChange)
+            (!entering && !existing.ready.isCompleted && !existing.displayFallback && animateChange)
         if (!stuck) return@LyricAnimationEffect
         kotlinx.coroutines.delay(LyricResumeRepairDelayMs)
         if (!latestActive || preparing || motion.isRunning || held.active || latestMoving ||
             viewModel.rapidTrackSwitch.presentation.value != null) return@LyricAnimationEffect
         if (current?.presentation.isAutoMixHeldFrom(viewModel.autoMixHeldLyricPlan())) return@LyricAnimationEffect
         repairLyricWindowAfterResume(requested, current, preparing, outgoing.toList(), motion, held, heldScope,
-            drawEpoch, travelPx, viewModel.playbackProgress.value, viewModel.seekPreview.position.value) { window ->
+            drawEpoch, travelPx, viewModel.playbackProgress.value, viewModel.seekPreview.position.value,
+            latestEntering) { window ->
             current = window
             preparing = false
             outgoing.clear()
@@ -499,7 +503,8 @@ internal fun PlayerSyncedLyricsContent(
                     layoutReadiness = if (!old && turn != null &&
                         (turn.preparing || phonePreparation?.preparing == true || openingAlignment != null))
                         LocalPhonePlayerPresentation.current?.lyricsLayout
-                        else if (!old && (windowPreparing || fallbackDisplay && !window.ready.isCompleted)) localReadiness else null,
+                        else if (!old && lyricWindowNeedsLayoutProof(entering, windowPreparing, fallbackDisplay,
+                                window.ready.isCompleted)) localReadiness else null,
                     displayRequest = window.ready,
                     displayFallback = fallbackDisplay,
                     readingAnchor = if (!old && turn != null)

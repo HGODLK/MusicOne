@@ -94,7 +94,7 @@ internal class MusicDiskCache private constructor(private val context: Context) 
             }
         }
         worker.launch {
-            setLibraryPrimary(MusicLibraryStore.get(context).primaryCacheMembers())
+            MusicLibraryStore.get(context).attachCache(this@MusicDiskCache)
             clearReleasedAudio()
             removeDuplicateResources()
         }

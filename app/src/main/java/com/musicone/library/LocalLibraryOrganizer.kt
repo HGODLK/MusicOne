@@ -121,7 +121,7 @@ private class AutoPlaylistRecord(private val file: File) {
 }
 
 private suspend fun MusicLibraryStore.applyAutoPlaylists(writes: List<AutoPlaylistWrite>) =
-    aiTransaction(publishChanges = true) { db ->
+    aiTransaction(publishChanges = true, change = LibraryChange().apply { writes.mapTo(members) { it.plan.id } }) { db ->
         val now = System.currentTimeMillis()
         writes.forEachIndexed { index, write ->
             val id = write.plan.id

@@ -267,6 +267,7 @@ private fun validateExtendedStyle(style: JSONObject, label: String, scope: MscsE
     clampMscsLayoutNumber(style, "transitionMs", 0.0, 3000.0, label, null, scope.settings)
     validateMscsFlag(style, "swipe", label, scope.settings)
     validateMscsFlag(style, "automix", label, scope.settings)
+    validateMscsFlag(style, "neighborsAtRest", label, scope.settings)
     clampMscsLayoutNumber(style, "neighborScale", .1, 1.5, label, null, scope.settings)
     clampMscsLayoutNumber(style, "neighborOpacity", 0.0, 1.0, label, null, scope.settings)
     clampMscsLayoutNumber(style, "neighborGap", -500.0, 500.0, label, null, scope.settings)
@@ -367,7 +368,7 @@ internal fun mscsSignalSupported(source: String): Boolean = when {
     source.startsWith("@gesture.") -> source.substringAfter('.') in MSCS_GESTURE_SIGNALS
     source == "@selection" || source in setOf("@nav.index", "@nav.depth", "@nav.count") -> true
     source in MSCS_TIME_SOURCES || source in MSCS_AUTOMIX_SOURCES || source == "@progress" ||
-        source == "@lyric.progress" || source == "@volume" || source == "@tilt.x" || source == "@tilt.y" -> true
+        source == MSCS_TRACK_SHIFT || source == "@lyric.progress" || source == "@volume" || source == "@tilt.x" || source == "@tilt.y" -> true
     source.startsWith("@audio.wave.") -> source.substringAfterLast('.').toIntOrNull()?.let { it in 0..63 } == true
     source.startsWith("@audio.band.") -> source.removePrefix("@audio.band.").toIntOrNull()?.let { it in 0 until MSCS_AUDIO_BANDS } == true
     source == "@audio.rms" -> true

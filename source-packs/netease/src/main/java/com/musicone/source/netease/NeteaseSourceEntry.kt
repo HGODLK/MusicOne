@@ -3,9 +3,9 @@ package com.musicone.source.netease
 import androidx.compose.runtime.Composable
 import com.musicone.source.sdk.*
 
-/** 整行提前 145ms，逐字延后 700ms，两者相对原始进度独立计算。 */
+/** 整行提前 145ms，逐字按原始时间，两者相对播放进度独立计算。 */
 internal const val NETEASE_LINE_LEAD_MS = 145L
-internal const val NETEASE_WORD_LEAD_MS = -700L
+internal const val NETEASE_WORD_LEAD_MS = 0L
 internal val NETEASE_RADIO_PALETTE_LIGHT = listOf(0xFFB3282BL, 0xFFFFF5F4L, 0xFFFFB5B2L, 0xFFFFF8F7L, 0xFF5E1215L)
 internal val NETEASE_RADIO_PALETTE_DARK = listOf(0xFFC9363AL, 0xFFFFF6F4L, 0xFFFFC0BCL, 0xFFFFEDEBL, 0xFF6D2124L)
 
@@ -14,7 +14,7 @@ class NeteaseSourceEntry : SourceEntry, SourceMembershipProvider, SourceArtworkS
     override val descriptor = SourceDescriptor(NETEASE_SOURCE_ID, "网易云音乐", SourceKind.MAIN, 3, "1.0",
         setOf(SourceCapability.HOME, SourceCapability.SEARCH, SourceCapability.ACCOUNT, SourceCapability.PLAYBACK,
             SourceCapability.PLAYLIST, SourceCapability.ARTIST, SourceCapability.ALBUM, SourceCapability.RADIO,
-            SourceCapability.LYRICS),
+            SourceCapability.LYRICS, SourceCapability.SETTINGS),
         useCustomPages = false, requiresLogin = true,
         permissions = SourcePermissions(adjustLineOffset = true),
         presentation = SourcePresentation(pageColorArgb = NETEASE_PAGE_COLOR, radioColorArgb = 0xFFB3282BL,
@@ -26,11 +26,13 @@ class NeteaseSourceEntry : SourceEntry, SourceMembershipProvider, SourceArtworkS
     private lateinit var auth: NeteaseSourceAuthentication
     private lateinit var services: NeteaseServices
     private lateinit var loginPage: NeteaseAuthenticationPage
+    private lateinit var settingsPage: NeteaseSourceSettingsPage
     private val membershipService by lazy { NeteaseMembershipDetection { if (::session.isInitialized) session else null } }
     override val membershipDetector: SourceMembershipDetector get() = membershipService
 
     override val authentication: SourceAuthentication get() = auth
     override val authenticationPage: SourceAuthenticationPage get() = loginPage
+    override val settings: SourceSettings get() = settingsPage
     override val playback: SourcePlayback get() = services
     override val mediaPlayback: SourceMediaPlayback get() = services
     override val catalog: SourceCatalog get() = services
@@ -51,7 +53,9 @@ class NeteaseSourceEntry : SourceEntry, SourceMembershipProvider, SourceArtworkS
         check(!::session.isInitialized)
         session = NeteaseSession(environment.context)
         auth = NeteaseSourceAuthentication(session)
-        services = NeteaseServices(environment.context, session)
+        val radioPreferences = NeteaseRadioPreferences(environment.context)
+        services = NeteaseServices(environment.context, session, radioPreferences)
+        settingsPage = NeteaseSourceSettingsPage(environment, radioPreferences)
         loginPage = NeteaseAuthenticationPage(session, auth) { environment.host.exitSource() }
     }
 

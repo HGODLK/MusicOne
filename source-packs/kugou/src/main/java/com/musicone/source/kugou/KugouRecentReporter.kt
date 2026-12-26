@@ -6,7 +6,7 @@ import kotlinx.coroutines.CancellationException
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** 向酷狗上报单曲播放记录到云端历史（优先使用概念版接口，非鉴权失败时回退通用接口）。 */
+/** 向酷狗上报单曲播放记录到云端历史；概念版和普通版是两份独立的历史，两边都要提交。 */
 internal class KugouRecentReporter(
     private val client: KugouContentClient = KugouContentClient(),
     private val now: () -> Long = { System.currentTimeMillis() / 1000 },
@@ -30,32 +30,29 @@ internal class KugouRecentReporter(
             .put("userid", session.userId.toLongOrNull() ?: session.userId)
             .put("token", session.token)
             .put("type", 1)
-        val youthUploaded = try {
-            val response = client.load(
-                KugouContentRequest("/playhistory/youth/v1/upload_songs", router = null, body = youthBody),
-                cookie,
-                requireData = false,
-            )
-            requireKugouHistoryUploadSuccess(response)
-            true
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (error: Exception) {
-            if (error is PlatformApiException && error.apiCode in KUGOU_AUTH_EXPIRED_CODES) throw error
-            runCatching {
-                Log.w(
-                    "KugouRecent",
-                    "概念版播放历史上报未成功，准备回退通用接口：error=${error.javaClass.simpleName} code=${(error as? PlatformApiException)?.apiCode ?: 0}",
-                )
-            }
-            false
-        }
-        if (youthUploaded) return
-        val fallbackBody = JSONObject().put("userid", session.userId).put("token", session.token)
+        val standardBody = JSONObject().put("userid", session.userId).put("token", session.token)
             .put("songs", JSONArray().put(JSONObject().put("mxid", mxid).put("op", 1).put("ot", timestamp).put("pc", 1)))
-        val response = client.load(KugouContentRequest("/playhistory/v1/upload_songs", router = null,
-            query = mapOf("plat" to "3"), body = fallbackBody), cookie, requireData = false)
-        requireKugouHistoryUploadSuccess(response)
+        val failures = listOfNotNull(
+            upload("概念版", KugouContentRequest("/playhistory/youth/v1/upload_songs", router = null, body = youthBody), cookie),
+            upload("普通版", KugouContentRequest("/playhistory/v1/upload_songs", router = null,
+                query = mapOf("plat" to "3"), body = standardBody), cookie),
+        )
+        // 只要有一边记上就算完成，整次重报会让成功的那边多记一次。
+        if (failures.size == 2) throw failures.first()
+    }
+
+    private suspend fun upload(edition: String, request: KugouContentRequest, cookie: String): Exception? = try {
+        requireKugouHistoryUploadSuccess(client.load(request, cookie, requireData = false))
+        null
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (error: Exception) {
+        if (error is PlatformApiException && error.apiCode in KUGOU_AUTH_EXPIRED_CODES) throw error
+        runCatching {
+            Log.w("KugouRecent", "${edition}播放历史上报未成功：error=${error.javaClass.simpleName} " +
+                "code=${(error as? PlatformApiException)?.apiCode ?: 0}")
+        }
+        error
     }
 }
 

@@ -45,6 +45,9 @@ internal fun MainSourcePlaylistEditorOverlay(editor: MainSourcePlaylistEditorSta
     if (editor.remoteOrderOpen) MainSourceRemoteOrderDialog(editor, onChanged)
     val density = LocalDensity.current
     val backdropBounds = host
+    // 页面铺到屏幕顶端时补上状态栏高度；外层已避让的页面不重复计算。
+    val statusTop = playerStableStatusBarInsets().getTop(density)
+    val minPanelTop = with(density) { (statusTop - host.top).coerceAtLeast(0f).toDp() } + 80.dp
     val target = editor.playlist
     val libraryUi = LocalMusicLibraryUi.current
     BoxWithConstraints(Modifier.fillMaxSize().imePadding()) {
@@ -69,7 +72,7 @@ internal fun MainSourcePlaylistEditorOverlay(editor: MainSourcePlaylistEditorSta
         val panelWidth = sideWidth + (formWidth - sideWidth) * form
         val panelX = sideX + (formX - sideX) * form
         val panelY = (if (target == null) maxHeight * .25f else y)
-            .coerceIn(80.dp, (maxHeight - bottomInset - 240.dp).coerceAtLeast(80.dp))
+            .coerceIn(minPanelTop, (maxHeight - bottomInset - 240.dp).coerceAtLeast(minPanelTop))
         val animatedY by androidx.compose.animation.core.animateDpAsState(panelY, musicMotion(300), label = "编辑窗口位置")
         MusicOneBackdropGlass(backdrop, backdropBounds,
             Modifier.offset(panelX, animatedY).width(panelWidth)

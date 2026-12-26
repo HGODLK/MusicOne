@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.Build
 import android.util.Base64
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runInterruptible
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
@@ -48,9 +49,11 @@ internal class KugouListeningCscc(
     private val send: suspend (KugouCsccRequest, () -> Unit) -> JSONObject = { request, check ->
         runInterruptible(Dispatchers.IO) { check(); kugouSendCscc(request) }.also { check() }
     },
+    private val pause: suspend (Long) -> Unit = { delay(it) },
 ) {
     private var owner: String? = null
     private var active: KugouCsccSession? = null
+    private var lastSentMs = 0L
 
     suspend fun report(cookie: String, songId: Long, started: Boolean, playedMs: Long, completed: Boolean,
         occurredAtMs: Long, check: () -> Unit) {
@@ -66,15 +69,29 @@ internal class KugouListeningCscc(
         if (owner != cookie) { owner = cookie; active = null }
         try {
             val session = active ?: createSession(account, uuid, currentDevice, check).also { active = it }
-            check()
-            val request = kugouCsccPlaybackRequest(session, account, uuid, currentDevice, songId, started,
-                playedMs, completed, occurredAtMs, now())
-            requireKugouCsccSuccess(send(request, check))
+            suspend fun post(): JSONObject {
+                waitForNextSecond()
+                check()
+                return send(kugouCsccPlaybackRequest(session, account, uuid, currentDevice, songId, started,
+                    playedMs, completed, occurredAtMs, now()), check)
+            }
+            var result = post()
+            // 明确被拒说明没有记上，隔一秒补发一次不会重复统计
+            if (result.kugouCsccCode() == KUGOU_CSCC_TOO_FREQUENT) result = post()
+            requireKugouCsccSuccess(result)
         } catch (failure: Exception) {
             active = null
             // 超时可能服务端已经记上了，直接抛错不再重发，避免重复统计
             throw failure
         }
+    }
+
+    /** 酷狗会拒绝同一秒内的第二条事件；切歌时上一首结束和下一首开始紧挨着，要错开到不同的秒。 */
+    private suspend fun waitForNextSecond() {
+        // 系统时间被往回调时不能一直等下去
+        val wait = (lastSentMs + CSCC_MIN_INTERVAL_MS - now()).coerceAtMost(CSCC_MIN_INTERVAL_MS)
+        if (wait > 0) pause(wait)
+        lastSentMs = now()
     }
 
     private suspend fun createSession(account: KugouSession, uuid: String, device: KugouListeningDevice,
@@ -134,10 +151,13 @@ internal fun kugouCsccPlaybackRequest(session: KugouCsccSession, account: KugouS
         csccHeaders(device, "Post") + ("Content-Type" to "application/octet-stream"))
 }
 
+private fun JSONObject.kugouCsccCode() = optInt("error_code", optInt("errcode", 0))
+
 private fun requireKugouCsccSuccess(result: JSONObject) {
-    require((!result.has("status") || result.optInt("status", 0) == 1) &&
-        (result.has("status") || result.has("errcode") || result.has("error_code")) &&
-        result.optInt("error_code", result.optInt("errcode", 0)) == 0) { "酷狗未确认播放事件成功" }
+    val code = result.kugouCsccCode()
+    if ((result.has("status") && result.optInt("status", 0) != 1) || code != 0 ||
+        !(result.has("status") || result.has("errcode") || result.has("error_code")))
+        throw PlatformApiException("酷狗未确认播放事件成功", code)
 }
 
 private fun kugouSendCscc(request: KugouCsccRequest): JSONObject {
@@ -165,6 +185,9 @@ private fun csccAes(mode: Int, bytes: ByteArray, key: String, iv: String): ByteA
     Cipher.getInstance("AES/CBC/PKCS5Padding").apply {
         init(mode, SecretKeySpec(key.toByteArray(), "AES"), IvParameterSpec(iv.toByteArray()))
     }.doFinal(bytes)
+private const val KUGOU_CSCC_TOO_FREQUENT = 1203
+// 本机与服务器的秒边界不对齐，间隔超过一秒才能保证落在不同的秒。
+private const val CSCC_MIN_INTERVAL_MS = 1_100L
 private const val LITE_APP_KEY = "LnT6xpN3khm36zse0QzvmgTZ3waWdRSA"
 private const val LITE_RSA_MODULUS = "c40a2d0da76511f3bb1cc2bbd3afbd8bea83b4d6b05b6c13eb8920c53f1af767" +
     "9b32ba0d0edb843240ef1b836efed3ee240734c14c1399fd6594d16af22f52525" +

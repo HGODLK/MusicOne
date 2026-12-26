@@ -64,6 +64,7 @@ internal fun SettingsPageHost(navigation: SettingsNavigation, state: PlatformSet
         contentReveal = ::contentReveal,
         sourceCorner = 24.dp,
     ) {
+        RebuildAfterBackground(retained.destination.rebuildsAfterBackground) {
         AnimatedContent(retained, Modifier.fillMaxSize(), contentKey = { it.stateKey }, transitionSpec = {
             settingsPageTransform(targetState.forward)
         }, label = "设置层级文字衔接") { page ->
@@ -129,6 +130,7 @@ internal fun SettingsPageHost(navigation: SettingsNavigation, state: PlatformSet
                         SettingsDestination.CLOSED -> Unit
                     }
             }
+        }
         }
     }
     }

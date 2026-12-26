@@ -11,11 +11,7 @@ internal class PlaylistSongWriter(private val preferences: PlatformPreferences, 
     suspend fun change(target: MusicPlaylist, song: MusicTrack, add: Boolean,
         session: PlatformSession = preferences.readSession(target.source)) {
         if (target.isManagedLibrary) {
-            val current = library.state.value.manualAdditionTargets().firstOrNull { it.id == target.id }
-                ?: error("此歌单不支持手动修改")
-            if (add) library.addTracks(current.id, listOf(song))
-            else current.tracks.filter { playlistTrackIdentities(it).intersect(playlistTrackIdentities(song)).isNotEmpty() }
-                .forEach { library.removeTrack(current.id, it.id) }
+            changeLibrary(target, listOf(song), add)
         } else {
             checkSession(target, session)
             withContext(Dispatchers.IO) {
@@ -26,12 +22,23 @@ internal class PlaylistSongWriter(private val preferences: PlatformPreferences, 
     }
 
     suspend fun changeAll(target: MusicPlaylist, songs: List<MusicTrack>, add: Boolean, session: PlatformSession) {
-        if (target.isManagedLibrary && add) library.addTracks(target.id, songs)
+        if (target.isManagedLibrary) changeLibrary(target, songs, add)
         else {
-            require(!target.isManagedLibrary)
             checkSession(target, session)
             withContext(Dispatchers.IO) { online.changeBatch(session, online.target(session, target.id), songs, add) }
             checkSession(target, session)
+        }
+    }
+
+    /** 本地歌单整批一次提交；移除时按歌曲的全部身份匹配，只扫一遍歌单。 */
+    private suspend fun changeLibrary(target: MusicPlaylist, songs: List<MusicTrack>, add: Boolean) {
+        val current = library.state.value.manualAdditionTargets().firstOrNull { it.id == target.id }
+            ?: error("此歌单不支持手动修改")
+        if (add) library.addTracks(current.id, songs)
+        else {
+            val identities = songs.flatMapTo(hashSetOf(), ::playlistTrackIdentities)
+            val removed = current.tracks.filter { playlistTrackIdentities(it).any(identities::contains) }.map { it.id }
+            if (removed.isNotEmpty()) library.removeTracks(current.id, removed)
         }
     }
 

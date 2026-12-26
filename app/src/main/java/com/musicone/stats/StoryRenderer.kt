@@ -2,15 +2,30 @@ package com.musicone.stats
 
 import kotlin.math.*
 
-internal class StoryRenderer(val ink: StoryInk, calendar: Slide?, share: Slide?) {
+internal class StoryRenderer(val ink: StoryInk, calendar: Slide?, share: Slide?, newYear: Slide? = null) {
     private val year = ink.recap?.data?.period?.take(4)?.toIntOrNull() ?: 2001
     private val days = calendar?.let { DotField(it,year) }
+    private val numerals = newYear?.let { NewYearField(it.stamp,calendar?.values?.size ?: 365) }
     private var sources = share?.let { DotField(it,year) }
 
     fun render(a: Slide,b: Slide,t: Float) = with(ink) {
         val tone = blend(tone(a),tone(b),glide(t))
         when {
             b.scene in introScenes -> features(a,b,t)
+            a.scene == Scene.MARK && b.scene == Scene.NEW_YEAR -> numerals?.fireworks(ink,t)
+            b.scene == Scene.NEW_YEAR || a.scene == Scene.NEXT_YEAR -> numerals?.rest(ink)
+            a.scene == Scene.NEW_YEAR -> if (b.scene == Scene.CALENDAR && days != null) numerals?.morph(ink,days.spots(tone(b),pale),t) else {
+                numerals?.leave(ink,t)
+                val grow = glide((t-.3f)/.7f)
+                c.save()
+                c.scale(grow,grow)
+                photos(b,b,1f)
+                c.restore()
+            }
+            b.scene == Scene.NEXT_YEAR -> {
+                chrome(a,1-smooth(t/.3f))
+                numerals?.gather(ink,a.frames(),t)
+            }
             a.scene == Scene.MARK && b.scene == Scene.CALENDAR -> days?.seed(ink,t,tone(b))
             b.scene == Scene.CALENDAR -> days?.seed(ink,1f,tone)
             b.scene == Scene.TREND -> days?.bars(ink,b,if (a.scene==Scene.CALENDAR) t else 1f,tone,old=a.selected,change=glide(t))

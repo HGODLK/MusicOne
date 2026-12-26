@@ -398,6 +398,23 @@ class AiLibraryTransactionTest {
         assertFalse(store.database().aiDeletable(id))
     }
 
+    @Test fun partialPublishMatchesFullRefreshAndBatchRemovalCommitsTogether() = isolated { store, _ ->
+        val songs = (1..600).map { track("batch-$it") }
+        store.addTracks(UNIFIED_PLAYLIST_ID, songs)
+        val other = store.createPlaylist("另一个歌单")
+        store.addTracks(other, songs.take(3))
+        store.updateOverrides(songs[0].id, "改名", null, null)
+        store.saveTrack(track("deferred"), publishChanges = false)
+        assertTrue(store.state.value.tracks.none { it.id == "deferred" })
+        store.removeTracks(UNIFIED_PLAYLIST_ID, songs.drop(1).map { it.id })
+        val partial = store.state.value
+        assertEquals(listOf("改名"), partial.unified.tracks.map { it.title })
+        assertEquals(3, partial.playlists.first { it.id == other }.tracks.size)
+        assertTrue(partial.tracks.any { it.id == "deferred" })
+        store.refresh()
+        assertEquals(partial, store.state.value)
+    }
+
     private suspend fun assertFails(block: suspend () -> Any?) {
         try { block(); fail("预期拒绝不安全操作") } catch (_: IllegalArgumentException) { }
     }

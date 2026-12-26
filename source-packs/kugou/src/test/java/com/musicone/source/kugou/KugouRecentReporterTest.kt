@@ -12,16 +12,14 @@ class KugouRecentReporterTest {
         SourceTrack(TrackIdentity(KUGOU_SOURCE_ID, owner, "HASH"), "歌曲", opaqueData = mapOf("catalogId" to id)), "kugou-HASH")
 
     @Test fun sendsMixsongIdentityAndSecondsThroughTheHistoryEndpoint() = runBlocking {
-        var calls = 0
+        val bodies = mutableMapOf<String, JSONObject>()
         val reporter = KugouRecentReporter(KugouContentClient(KugouContentTransport { request, sent ->
-            calls++
             assertEquals(cookie, sent)
-            assertEquals("/playhistory/youth/v1/upload_songs", request.path)
             assertNull(request.router)
             val body = requireNotNull(request.body)
+            bodies[request.path] = body
             assertEquals(42L, body.getLong("userid"))
             assertEquals("test-token", body.getString("token"))
-            assertEquals(1, body.getInt("type"))
             val song = body.getJSONArray("songs").getJSONObject(0)
             assertEquals(77L, song.getLong("mxid"))
             assertEquals(1, song.getInt("op"))
@@ -30,10 +28,12 @@ class KugouRecentReporterTest {
             JSONObject().put("status", 1).put("error_code", 0)
         }), { 123456L })
         reporter.report(track("77"), cookie)
-        assertEquals(1, calls)
+        // 概念版和普通版的历史互相独立，每次播放两边各记一条
+        assertEquals(setOf("/playhistory/youth/v1/upload_songs", "/playhistory/v1/upload_songs"), bodies.keys)
+        assertEquals(1, bodies.getValue("/playhistory/youth/v1/upload_songs").getInt("type"))
     }
 
-    @Test fun fallsBackToLegacyHistoryEndpointWhenYouthUploadFails() = runBlocking {
+    @Test fun oneEditionFailingDoesNotBlockTheOther() = runBlocking {
         val paths = mutableListOf<String>()
         val reporter = KugouRecentReporter(KugouContentClient(KugouContentTransport { request, _ ->
             paths += request.path

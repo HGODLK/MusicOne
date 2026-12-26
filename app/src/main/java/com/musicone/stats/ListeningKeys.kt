@@ -9,7 +9,7 @@ import java.time.ZoneId
 internal const val LISTENING_COUNT_PERCENT = 65
 internal const val LISTENING_FALLBACK_MS = 180_000L
 
-/** 月度回顾要求上月至少 7 天听过歌，年度回顾要求上年至少 90 天。 */
+/** 月度回顾要求当月至少 7 天听过歌，年度回顾要求上年至少 90 天。 */
 internal const val MONTHLY_RECAP_DAYS = 7
 internal const val YEARLY_RECAP_DAYS = 90
 

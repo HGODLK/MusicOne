@@ -193,7 +193,7 @@ private fun parseMscsCover(style: JSONObject, values: Map<String, Any>): MscsCov
         (number("neighborGap") ?: 16f).coerceIn(-500f, 500f),
         (number("neighborsBefore") ?: 1f).toInt().coerceIn(0, MSCS_MAX_COVER_NEIGHBORS),
         (number("neighborsAfter") ?: 1f).toInt().coerceIn(0, MSCS_MAX_COVER_NEIGHBORS),
-        automix = automix)
+        automix = automix, atRest = number("neighborsAtRest")?.let { it != 0f } ?: true)
     // 普通淡变沿用经典封面组件，包括自然过渡时跟随过渡时钟。
     return spec.takeIf { swipe || automix || transition != MscsTrackTransition.FADE || hasMscsValue(style, "transitionMs") }
 }

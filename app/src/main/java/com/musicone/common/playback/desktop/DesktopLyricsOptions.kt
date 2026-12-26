@@ -7,7 +7,17 @@ import kotlinx.coroutines.flow.asStateFlow
 
 internal enum class DesktopLyricsFont(val storedValue: String, val label: String) {
     FOLLOW_APP("follow", "跟随应用"),
-    SANS_SERIF("sans_serif", "黑体");
+    // 存值沿用旧版“黑体”，字体本身没有变。
+    DEFAULT("sans_serif", "默认"),
+    SYSTEM("system", "跟随系统"),
+    CUSTOM("custom", "自定义");
+
+    fun mode(app: AppFontMode): AppFontMode = when (this) {
+        FOLLOW_APP -> app
+        DEFAULT -> AppFontMode.DEFAULT
+        SYSTEM -> AppFontMode.SYSTEM
+        CUSTOM -> AppFontMode.CUSTOM
+    }
 
     companion object {
         fun fromStored(value: String?): DesktopLyricsFont = entries.firstOrNull { it.storedValue == value } ?: FOLLOW_APP
@@ -46,6 +56,8 @@ internal data class DesktopLyricsConfig(
     val translation: Boolean = true,
     val ruby: Boolean = false,
     val font: DesktopLyricsFont = DesktopLyricsFont.FOLLOW_APP,
+    // 桌面歌词单独选用的已导入字体；为空时“自定义”沿用自定义歌词字体。
+    val customFontId: String? = null,
     val size: DesktopLyricsSize = DesktopLyricsSize.M,
     val align: DesktopLyricsAlign = DesktopLyricsAlign.CENTER,
     // 位置是可用区域内的相对比例，旋转、分屏后按新窗口换算。
@@ -85,6 +97,7 @@ internal object DesktopLyricsOptions {
             translation = preferences.getBoolean("translation", true),
             ruby = preferences.getBoolean("ruby", false),
             font = DesktopLyricsFont.fromStored(preferences.getString("font", null)),
+            customFontId = preferences.getString("custom_font", null),
             size = DesktopLyricsSize.fromStored(preferences.getInt("size", 0)),
             align = DesktopLyricsAlign.fromStored(preferences.getString("align", null)),
             fractionX = preferences.getFloat("fraction_x", .5f).coerceIn(0f, 1f),
@@ -103,6 +116,7 @@ internal object DesktopLyricsOptions {
             ?.putBoolean("translation", value.translation)
             ?.putBoolean("ruby", value.ruby)
             ?.putString("font", value.font.storedValue)
+            ?.putString("custom_font", value.customFontId)
             ?.putInt("size", value.size.dp)
             ?.putString("align", value.align.storedValue)
             ?.putFloat("fraction_x", value.fractionX)

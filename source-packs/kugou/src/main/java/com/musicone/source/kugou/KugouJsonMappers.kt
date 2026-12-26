@@ -53,7 +53,8 @@ internal fun JSONObject.toKugouTrack(hasVipAccess: Boolean): MusicTrack {
     val access = kugouTrackAccess(rawAccess?.purchased == true, rawAccess?.paidOnly == true,
         rawAccess?.needsVip == true, hasVipAccess, rawAccess?.trialAvailable == true)
     // 云歌单里的 ID/fileid 是收藏记录 ID，不能当成歌曲 ID 传给播放接口
-    val albumAudioId = firstKugouString("MixSongID", "mixsongid", "album_audio_id", "audio_id", "audioid")
+    // audio_id 是录音编号，与 MixSongID 不是一套；缺编号时留空，由播放和上报按需补查，避免记到别的歌上
+    val albumAudioId = firstKugouString("MixSongID", "mixsongid", "album_audio_id")
     val albumId = firstKugouString("AlbumID", "album_id", "albumid")
         .ifBlank { optJSONObject("albuminfo")?.opt("id")?.toString().orEmpty() }
     val artwork = firstKugouString("Image", "image", "cover", "imgurl")

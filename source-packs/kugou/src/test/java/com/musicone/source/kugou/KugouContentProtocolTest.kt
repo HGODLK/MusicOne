@@ -68,7 +68,8 @@ class KugouContentProtocolTest {
         assertFalse(raw.has("album_audio_id"))
         val audioOnly = JSONObject(raw.toString())
         audioOnly.getJSONObject("base").remove("album_audio_id")
-        assertEquals("22532888", audioOnly.toKugouContentTrack(false).catalogId)
+        // audio_id 是录音编号，不能顶替歌曲编号
+        assertEquals("", audioOnly.toKugouContentTrack(false).catalogId)
     }
 
     @Test fun existingTopLevelResourceIdAliasesWinOverAlbumBase() {
@@ -82,7 +83,7 @@ class KugouContentProtocolTest {
         assertEquals("222", track.albumReference?.id)
         raw.remove("MixSongID")
         raw.put("audio_id", 333)
-        assertEquals("333", raw.toKugouContentTrack(false).catalogId)
+        assertEquals("39886699", raw.toKugouContentTrack(false).catalogId)
     }
 
     @Test fun albumRequestsUseDocumentedIdsBodiesRouterAndPaging() {

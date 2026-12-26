@@ -9,7 +9,8 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 
 /** 网易云公开服务：业务页面全部由宿主公共模板渲染，这里只提供数据和规则。 */
-internal class NeteaseServices(private val context: Context, private val session: NeteaseSession) :
+internal class NeteaseServices(private val context: Context, private val session: NeteaseSession,
+    radioPreferences: NeteaseRadioPreferences) :
     SourceCatalog, SourceDiscovery, SourceDailyRecommendations, SourceHomeSectionPresentation, SourceSearch,
     SourceCollections, SourceFavorites, SourceCollectionFavoritePolicy, SourceCollectionEditing,
     SourceCollectionMembership, SourceRadio, SourceLyricProvider, SourceTrackTheme, SourceMediaPlayback,
@@ -22,14 +23,15 @@ internal class NeteaseServices(private val context: Context, private val session
     override val missingArtworkHoldMs = 12_000L
 
     private val recent = NeteaseRecentStore(context)
+    private val recentPlaylists = NeteaseRecentPlaylistStore(context)
     private val homes = NeteaseHomeSections(session)
     private val searchRepository = NeteaseSearchRepository(session)
     private val library = NeteaseLibraryRepository(session)
     private val entityRepository = NeteaseEntityRepository(session)
     private val editor = NeteasePlaylistEditor(context, session)
-    private val radioRepository = NeteaseRadioRepository(session)
+    private val radioRepository = NeteaseRadioRepository(session, radioPreferences)
     private val playbackResolver = NeteasePlaybackResolver(session, context)
-    override val playbackSessions: SourcePlaybackSessionObserver = NeteaseListenReporter(session, recent)
+    override val playbackSessions: SourcePlaybackSessionObserver = NeteaseListenReporter(session, recent, recentPlaylists)
 
     private suspend fun <T> io(work: suspend () -> T): T = try {
         val value = work()
@@ -73,7 +75,7 @@ internal class NeteaseServices(private val context: Context, private val session
             val songs = response.parseSimilarSongs(account?.hasVipAccess == true)
             SourceHomeSection(
                 id = "similar:${track.stableId}",
-                title = response.similarRecommendationTitle("相似推荐"),
+                title = response.similarRecommendationTitle(neteaseSimilarFallbackTitle(track.track.title)),
                 tracks = songs.map { it.toDetails(account?.userId) },
             )
         }
@@ -90,16 +92,27 @@ internal class NeteaseServices(private val context: Context, private val session
         }
     }
 
-    // 宿主把 tracks 生成「已播歌曲」入口；collections／albums 会被拼成歌单卡片，历史只放真实播过的歌曲。
+    // 宿主把 tracks 生成「已播歌曲」入口，collections 拼成歌单卡片；albums 留空，不由歌曲合成假专辑。
     override suspend fun recentSnapshot(): SourceRecentSnapshot = io {
         withContext(Dispatchers.IO) {
             val account = session.account
             val values = loadedRecent()
+            val playlists = loadedRecentPlaylists()
             SourceRecentSnapshot(
                 tracks = values.map { it.toDetails(account?.userId) },
                 totalTracks = values.size,
+                collections = playlists.map { it.toCollection(account?.userId) },
             )
         }
+    }
+
+    /** 官方最近播放的歌单加上本机播放过的歌单；官方读取失败时只用本机记录。 */
+    private fun loadedRecentPlaylists(): List<NeteasePlaylist> {
+        val owner = session.account?.userId?.takeIf(String::isNotBlank) ?: return emptyList()
+        val cookie = session.credential()
+        val remote = if (cookie.isBlank()) emptyList()
+            else runCatchingCancellable { session.api.recentPlaylists(cookie, owner) }.getOrNull().orEmpty()
+        return mergeRecentPlaylists(remote, recentPlaylists.load(owner))
     }
 
     /** 合并网易云服务端「最近播放」歌曲与本机播放记录；只返回歌曲，不读也不合成歌单、专辑记录。 */
@@ -168,7 +181,10 @@ internal class NeteaseServices(private val context: Context, private val session
         io { library.library(section, request) }
     override suspend fun detail(collection: SourceCollection): SourceCollection = io { library.detail(collection) }
     override suspend fun tracks(collection: SourceCollection, request: SourceCursorRequest): SourcePage<SourceTrackDetails> =
-        io { library.tracks(collection, request) }
+        io {
+            val page = library.tracks(collection, request)
+            page.copy(items = page.items.map { it.withPlaylistOrigin(collection) })
+        }
 
     // ===== 收藏 =====
     override val supportsCollections = true

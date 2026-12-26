@@ -22,7 +22,7 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 internal fun DesktopLyricsSettings() {
     if (Build.VERSION.SDK_INT < 31) return
     val context = LocalContext.current
-    remember(context) { DesktopLyricsOptions.initialize(context); true }
+    remember(context) { CustomFontStore.initialize(context); DesktopLyricsOptions.initialize(context); true }
     val config by DesktopLyricsOptions.config.collectAsState()
     val revision by DesktopLyricsOptions.accessRevision.collectAsState()
     val granted = remember(context, revision) { Settings.canDrawOverlays(context) }
@@ -61,10 +61,11 @@ internal fun DesktopLyricsSettings() {
         SettingsSwitchRow("显示注音", null, config.ruby) { value -> DesktopLyricsOptions.update { it.copy(ruby = value) } }
     }
     SettingsReveal(active) {
-        SettingsMenuRow("桌面歌词字体", config.font.label, DesktopLyricsFont.entries.map { font ->
+        SettingsMenuRow("桌面歌词字体", config.font.label, config.fontChoices(CustomFontStore.config).map { font ->
             PlaybackSettingsMenuOption(font.label, font == config.font) { DesktopLyricsOptions.update { it.copy(font = font) } }
         })
     }
+    SettingsReveal(active && config.font == DesktopLyricsFont.CUSTOM) { DesktopLyricsCustomFontRow(config) }
     SettingsReveal(active) {
         SettingsMenuRow("桌面歌词大小", config.size.label, DesktopLyricsSize.entries.map { size ->
             PlaybackSettingsMenuOption(size.label, size == config.size) { DesktopLyricsOptions.update { it.copy(size = size) } }
@@ -75,6 +76,24 @@ internal fun DesktopLyricsSettings() {
             PlaybackSettingsMenuOption(align.label, align == config.align) { DesktopLyricsOptions.update { it.copy(align = align) } }
         })
     }
+}
+
+/** 只改桌面歌词，不影响播放页；之后再改自定义歌词字体会重新覆盖这里。 */
+@Composable
+private fun DesktopLyricsCustomFontRow(config: DesktopLyricsConfig) {
+    val fonts = CustomFontStore.config
+    val own = config.ownFont(fonts)
+    val shared = "与自定义歌词字体相同"
+    SettingsMenuRow("修改自定义字体", own?.displayName ?: shared, buildList {
+        if (fonts.hasLyricFonts()) add(PlaybackSettingsMenuOption(shared, own == null) {
+            DesktopLyricsOptions.update { it.copy(customFontId = null) }
+        })
+        fonts.records.forEach { record ->
+            add(PlaybackSettingsMenuOption(record.displayName, own?.id == record.id) {
+                DesktopLyricsOptions.update { it.copy(customFontId = record.id) }
+            })
+        }
+    }, subtitle = "只影响桌面歌词")
 }
 
 private fun openOverlayPermission(context: Context): Boolean = try {

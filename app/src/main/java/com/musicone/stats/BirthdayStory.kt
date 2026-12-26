@@ -89,9 +89,11 @@ internal fun BirthdayObserver(primary: MusicSource, revision: Any, cached: Music
                     }
                     if (verified && story == null) checked = today
                     if (story != null && LocalDate.now()==today) {
-                        if (ListeningOverlays.recaps.isNotEmpty()) {
+                        // 新年和回顾会等生日查完再出现；只有用户自己先点开了往期回顾时，才等它关掉。
+                        if (ListeningOverlays.storyShowing) {
                             HomeLaunchGate.process.markBirthdayReady()
-                            snapshotFlow { ListeningOverlays.recaps.isEmpty() }.first { it }
+                            ListeningOverlays.finishBirthdayCheck(today)
+                            snapshotFlow { ListeningOverlays.storyShowing }.first { !it }
                         }
                         if (LocalDate.now()==today) ListeningOverlays.showBirthday(story)
                     } else {
@@ -100,6 +102,7 @@ internal fun BirthdayObserver(primary: MusicSource, revision: Any, cached: Music
                 } else {
                     HomeLaunchGate.process.markBirthdayReady()
                 }
+                ListeningOverlays.finishBirthdayCheck(today)
                 val now = ZonedDateTime.now()
                 delay(java.time.Duration.between(now,today.plusDays(1).atStartOfDay(now.zone)).toMillis().coerceAtLeast(1000))
             }

@@ -61,6 +61,9 @@ internal class DotField(val slide: Slide, year: Int) {
         }
     }
 
+    /** 日历铺好后的各个圆点，按列排序；新年数字散开时逐点对应。 */
+    fun spots(tone: Int, pale: Int) = order.map { Spot(it.x, it.y, cellRadius, if (slide.values[it.idx] == 0L) pale else tone) }
+
     // 每层继承父节点仍在进行的位移，分裂时不重新起步。
     fun seed(ink: StoryInk, q: Float, tone: Int) = with(ink) {
         val ms = q*times.last()

@@ -1,6 +1,7 @@
 package com.musicone.stats
 
 import android.content.Context
+import java.time.LocalDate
 
 /** 统计相关的小开关：暂停记录、首次启动介绍是否已看过。 */
 internal object ListeningPreferences {
@@ -22,6 +23,11 @@ internal object ListeningPreferences {
         prefs.edit().putBoolean("onboarding_done", !fresh).apply()
         return fresh
     }
+
+    /** 今年的新年祝福是否还没看过；不在元旦假期内时为空。 */
+    fun pendingNewYear(context: Context, today: LocalDate = LocalDate.now()): Int? =
+        newYearOf(today)?.takeIf { prefs(context).getInt("new_year_shown", 0) != it }
+    fun finishNewYear(context: Context, year: Int) = prefs(context).edit().putInt("new_year_shown", year).apply()
 
     fun finishOnboarding(context: Context) = prefs(context).edit().putBoolean("onboarding_done", true).apply()
 }

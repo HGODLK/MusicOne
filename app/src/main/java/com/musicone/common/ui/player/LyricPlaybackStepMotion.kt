@@ -449,13 +449,15 @@ internal class LyricPlaybackRowMotion(val index: Int, current: Int, initialPosit
     val position = LyricMotionValue(initialPosition)
     val focus = LyricMotionValue(if (index == current) 1f else 0f)
     val played = LyricMotionValue(if (index <= current) 1f else 0f)
+    /** 离开这句的进度，唱过的颜色随它换上。 */
+    val past = LyricMotionValue(if (index < current) 1f else 0f)
     val opacity = LyricMotionValue(lyricRowOpacity(index, current))
     val blur = LyricMotionValue(lyricBlurDp(index, current))
     private var opacityTarget = lyricRowOpacity(index, current)
     private var opacitySpec: FiniteAnimationSpec<Float> = snap()
     private var pending: PendingFollow? = null
     val positionRunning get() = position.running || pending != null
-    val running get() = positionRunning || focus.running || played.running || opacity.running || blur.running || words.running
+    val running get() = positionRunning || focus.running || played.running || past.running || opacity.running || blur.running || words.running
 
     /**
      * 等一会儿再跟上新的位置；等待期间继续走完手上的动画。
@@ -494,13 +496,15 @@ internal class LyricPlaybackRowMotion(val index: Int, current: Int, initialPosit
     private class PendingFollow(var target: Float, val spec: FiniteAnimationSpec<Float>, var remaining: Long)
 
     fun running(positionHeld: Boolean) = (!positionHeld && positionRunning) ||
-        focus.running || played.running || opacity.running || blur.running || words.running
+        focus.running || played.running || past.running || opacity.running || blur.running || words.running
 
     fun emphasize(current: Int, animate: Boolean, playback: Boolean) {
         focus.retarget(if (index == current) 1f else 0f,
             if (!animate) snap() else if (playback) musicSpring(200f, .001f) else musicMotion(240))
         // 已播放状态单独保留，焦点移往下一句时上一句不会再次缩小。
         played.retarget(if (index <= current) 1f else 0f,
+            if (!animate) snap() else if (playback) musicSpring(200f, .001f) else musicMotion(240))
+        past.retarget(if (index < current) 1f else 0f,
             if (!animate) snap() else if (playback) musicSpring(200f, .001f) else musicMotion(240))
         opacityTarget = lyricRowOpacity(index, current)
         opacitySpec = if (!animate) snap() else if (playback) musicSpring(200f, .001f) else musicMotion(320)
@@ -514,6 +518,7 @@ internal class LyricPlaybackRowMotion(val index: Int, current: Int, initialPosit
         if (!positionHeld) advancePosition(elapsed, finish)
         focus.advance(elapsed, finish)
         played.advance(elapsed, finish)
+        past.advance(elapsed, finish)
         if (words.running || words.finishingTail) words.advance(elapsed / 1_000_000_000f, finish)
         opacity.retarget(if (words.finishingTail) maxOf(.72f, opacityTarget) else opacityTarget, opacitySpec)
         opacity.advance(elapsed, finish)

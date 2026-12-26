@@ -10,6 +10,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 
 internal enum class LyricRowAlign(val text: TextAlign, val horizontal: Alignment.Horizontal) {
@@ -86,6 +87,9 @@ internal data class LyricStyleOverride(
     fun shows(distance: Int): Boolean = lines <= 0 || distance in -((lines - 1) / 2)..lines / 2
 }
 
+/** 没写字重时用的默认值：默认播放页为 Bold，播放器主题保持 Medium，不跟着默认页变。 */
+internal val LocalLyricDefaultWeight = staticCompositionLocalOf { MusicOneTextStyles.lyricActive.fontWeight ?: FontWeight.Bold }
+
 internal val LocalLyricStyleOverride = staticCompositionLocalOf<LyricStyleOverride?> { null }
 
 /** 歌词默认行距。 */
@@ -133,10 +137,23 @@ internal fun lyricRowAlign(rightToLeft: Boolean, requested: LyricRowAlign?): Lyr
 internal fun lyricRaisedOpacity(opacity: Float, floor: Float?): Float = if (floor == null) opacity
     else floor + (1f - floor) * ((opacity - LYRIC_FAR_OPACITY) / (1f - LYRIC_FAR_OPACITY)).coerceIn(0f, 1f)
 
-/** 未唱与已唱颜色在图层属性上过渡，不重录文字；words 正在逐字着色时整行不再着色。 */
-internal fun Modifier.lyricUnplayedTint(unplayed: Color?, played: Color, progress: () -> Float,
-    suspended: () -> Boolean = { false }): Modifier = if (unplayed == null) this else graphicsLayer {
-    transformOrigin = TransformOrigin.Center
-    val fraction = progress().coerceIn(0f, 1f)
-    colorFilter = if (fraction >= 1f || suspended()) null else ColorFilter.tint(lerp(unplayed, played, fraction))
+/**
+ * 整行此刻的颜色：未唱 → 当前高亮 → 唱过。progress 是唱到这句的进度，past 是离开这句的进度。
+ * 返回空表示与文字底色一致，不需要着色；停稳后颜色仍与底色不同时必须一直着色。
+ */
+internal fun lyricLineTint(ink: Color, unplayed: Color?, played: Color?, progress: Float, past: Float): Color? {
+    val leaving = if (played == null) 0f else past.coerceIn(0f, 1f)
+    if (leaving >= 1f) return played?.takeIf { it != ink }
+    val sung = progress.coerceIn(0f, 1f)
+    val color = if (unplayed == null || sung >= 1f) ink else lerp(unplayed, ink, sung)
+    return (if (played != null && leaving > 0f) lerp(color, played, leaving) else color).takeIf { it != ink }
 }
+
+/** 整行颜色在图层属性上过渡，不重录文字；words 正在逐字着色时整行不再着色。 */
+internal fun Modifier.lyricLineTint(ink: Color, unplayed: Color?, played: Color?, progress: () -> Float,
+    past: () -> Float, suspended: () -> Boolean = { false }): Modifier =
+    if (unplayed == null && played == null) this else graphicsLayer {
+        transformOrigin = TransformOrigin.Center
+        colorFilter = if (suspended()) null
+            else lyricLineTint(ink, unplayed, played, progress(), past())?.let { ColorFilter.tint(it) }
+    }

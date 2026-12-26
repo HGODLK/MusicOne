@@ -15,7 +15,7 @@ internal class SourceLibraryService(private val context: Context) : SourceLibrar
     private val subscriptions = SourceSubscriptionPersistence(store)
     override suspend fun createCollection(title: String) = SourceLocalCollection(store.createPlaylist(title), title.trim(), true)
     override suspend fun destinations(): List<SourceLocalCollection> {
-        store.refresh()
+        store.ensureCurrent()
         val subscribed = store.state.value.subscriptions.mapTo(hashSetOf()) { it.playlistId }
         return store.state.value.playlists.filter { !it.isLocalLibraryMirror }.map {
             SourceLocalCollection(it.id, it.title, it.id !in subscribed)

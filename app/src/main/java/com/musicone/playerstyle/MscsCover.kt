@@ -311,6 +311,12 @@ internal fun MscsCover(spec: MscsCoverSpec, look: MscsCoverLook, env: MscsEnviro
     val latestMotion by rememberUpdatedState(motion)
     val pager = remember(env.playback) { MscsCoverPager(coverTarget, scope, env.playback) { latestMotion } }
     val latestSpec by rememberUpdatedState(spec)
+    // 其他元素绑定的切歌过渡进度直接读封面的位置，同一帧取同一个数。
+    DisposableEffect(env, pager) {
+        val source = { 0f - pager.offset }
+        env.trackShift.attach(source)
+        onDispose { env.trackShift.detach(source) }
+    }
     val latestLook by rememberUpdatedState(look)
     val turnScale = LocalMscsTurnScale.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -419,7 +425,7 @@ internal fun MscsCover(spec: MscsCoverSpec, look: MscsCoverLook, env: MscsEnviro
                     // 停稳时只露出约定的张数，再往外的一张随滑动渐渐出现。
                     val reach = if (slides) (limit + 1f - away).coerceIn(0f, 1f) else 1f
                     val beside = look.opacity.value.coerceIn(0f, 1f)
-                    if (slot != 0 && (reach <= 0f || near >= 1f && beside <= MSCS_COVER_HIDDEN)) { alpha = 0f; return@graphicsLayer }
+                    if (slot != 0 && (!spec.atRest && !pager.moving || reach <= 0f || near >= 1f && beside <= MSCS_COVER_HIDDEN)) { alpha = 0f; return@graphicsLayer }
                     var shown = 1f
                     when (transition) {
                         MscsTrackTransition.SLIDE -> {

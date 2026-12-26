@@ -202,10 +202,9 @@ private fun ZipPickerOverlayBody(context: Context, picker: CustomFontZipPicker) 
 
 @Composable
 private fun DeleteConfirmOverlayBody(context: Context, records: List<CustomFontRecord>) {
-    val cfg = CustomFontStore.config
     if (records.size == 1) {
         val record = records[0]
-        val bound = cfg.boundLabels(record.id)
+        val bound = customFontBindings(record.id)
         Text("移除字体「${record.displayName}」？", style = MaterialTheme.typography.titleLarge)
         Text(
             "当前已绑定到：${bound.joinToString("、")}。移除后这些槽位会自动恢复回退风格。",
@@ -214,7 +213,7 @@ private fun DeleteConfirmOverlayBody(context: Context, records: List<CustomFontR
         )
         LibraryActionRow("确认移除") { CustomFontImportSession.confirmDeletePending(context) }
     } else {
-        val boundSlots = records.flatMap { cfg.boundLabels(it.id) }.distinct()
+        val boundSlots = records.flatMap { customFontBindings(it.id) }.distinct()
         val message = if (boundSlots.isNotEmpty()) {
             "其中包含已绑定槽位（${boundSlots.joinToString("、")}）。移除后这些槽位会自动恢复回退风格，本地字体文件也会一并删除。"
         } else {

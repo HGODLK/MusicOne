@@ -176,6 +176,7 @@ internal class MscsControls {
     }
     fun resolve(key: String, env: MscsEnvironment): Any = when {
         key.startsWith("@var.") -> vars[key.substringAfter('.')] ?: 0
+        key == MSCS_TRACK_SHIFT -> env.trackShift.value
         key == "@line.singer" -> env.signals.stage?.singer().orEmpty()
         key.startsWith("@state.") -> {
             val name = key.substringAfter('.')

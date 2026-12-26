@@ -3,7 +3,7 @@ package com.musicone.source.netease
 import kotlinx.coroutines.CancellationException
 import org.json.JSONObject
 
-internal const val CURRENT_NETEASE_LYRIC_PARSER_VERSION = 2
+internal const val CURRENT_NETEASE_LYRIC_PARSER_VERSION = 5
 
 private val neteaseYrcLine = Regex("^\\[(\\d+),(\\d+)](.*)$")
 private val neteaseYrcWord = Regex("\\((\\d+),(\\d+),(\\d+)\\)")
@@ -56,7 +56,9 @@ internal fun parseNeteaseLyrics(response: JSONObject, confirmed: Boolean = true)
     val richTranslation = lyric("ytlrc")
     val translated = parseNeteaseYrc(richTranslation).ifEmpty { parseLrc(richTranslation) }
         .ifEmpty { parseLrc(lyric("tlyric")) }
-    return alignNeteaseTranslation(original, translated).map {
+    // 逐字歌词优先用时间一致的配套罗马音，没有时退回普通歌词那份。
+    val romaji = (if (verbatim.isEmpty()) emptyList() else parseLrc(lyric("yromalrc"))).ifEmpty { parseLrc(lyric("romalrc")) }
+    return alignNeteaseTranslation(original, translated).withNeteaseRomaji(romaji).map {
         // code=200 且只有 LRC 并不能证明该曲永久没有逐字歌词。
         it.copy(parserVersion = if (confirmed && verbatim.isNotEmpty()) CURRENT_NETEASE_LYRIC_PARSER_VERSION else 0)
     }

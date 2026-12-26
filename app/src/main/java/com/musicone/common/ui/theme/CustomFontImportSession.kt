@@ -120,7 +120,7 @@ internal object CustomFontImportSession {
         val currentIds = CustomFontStore.config.records.mapTo(HashSet()) { it.id }
         val valid = records.distinctBy { it.id }.filter { it.id in currentIds }
         if (valid.isEmpty()) return
-        if (valid.size == 1 && CustomFontStore.config.boundLabels(valid[0].id).isEmpty()) {
+        if (valid.size == 1 && customFontBindings(valid[0].id).isEmpty()) {
             CustomFontStore.deleteFonts(context, listOf(valid[0].id))
             postNotice("已移除「${valid[0].displayName}」")
         } else {

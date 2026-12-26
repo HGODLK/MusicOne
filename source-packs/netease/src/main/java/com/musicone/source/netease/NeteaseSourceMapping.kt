@@ -48,5 +48,5 @@ internal fun SourceCollection.toNetease() = NeteasePlaylist(stableId, NeteaseOri
 
 internal fun List<NeteaseLyricLine>.toSourceLyrics() = SourceLyrics(map { line ->
     SourceLyricLine(line.timeMs, line.text, line.words.map { SourceLyricWord(it.startMs, (it.endMs - it.startMs).coerceAtLeast(0), it.text) },
-        line.translation, parserVersion = line.parserVersion)
+        line.translation, line.transliteration, line.parserVersion)
 })

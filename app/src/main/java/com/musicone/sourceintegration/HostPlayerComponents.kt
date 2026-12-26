@@ -457,6 +457,7 @@ internal class HostPlayerComponents(
                 pivotForSize = { hostLyricsPivot(it, density, mode, style.lyrics) }) {
                 CompositionLocalProvider(LocalPhonePlayerTurn provides null,
                     LocalLyricStyleOverride provides style.lyrics,
+                    LocalLyricDefaultWeight provides FontWeight.Medium,
                     LocalContentColor provides (style.color ?: LocalContentColor.current)) {
                     HostLyricsTurnFrame(pivot = { hostLyricsPivot(it, density, mode, style.lyrics) }, motion) {
                         context.Lyrics(Modifier.fillMaxSize())

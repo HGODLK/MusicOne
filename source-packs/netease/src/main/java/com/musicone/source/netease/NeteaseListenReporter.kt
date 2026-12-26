@@ -19,6 +19,7 @@ import org.json.JSONObject
 internal class NeteaseListenReporter(
     private val session: NeteaseSession,
     private val recent: NeteaseRecentStore,
+    private val recentPlaylists: NeteaseRecentPlaylistStore,
 ) : SourcePlaybackSessionObserver {
 
     /** 单个播放会话：sequence 去重，playedMs 始终取已处理过的最大累计值。 */
@@ -26,8 +27,10 @@ internal class NeteaseListenReporter(
         val sessionId: String,
         val trackId: String,
         val accountId: String,
+        val playlist: JSONObject?,
         var sequence: Long,
         var playedMs: Long,
+        var playlistRecorded: Boolean = false,
     )
 
     @Volatile private var active: Active? = null
@@ -42,7 +45,16 @@ internal class NeteaseListenReporter(
         if (event.sequence <= current.sequence) return@withContext
         current.sequence = event.sequence
         if (event.playedMs > current.playedMs) current.playedMs = event.playedMs
+        recordPlaylist(current)
         if (event.type == SourcePlaybackSessionEventType.END) finish(event, current)
+    }
+
+    /** 真正播出声音后才记歌单，每个会话只记一次；写入失败不影响播放。 */
+    private fun recordPlaylist(current: Active) {
+        val playlist = current.playlist ?: return
+        if (current.playlistRecorded || current.playedMs <= 0) return
+        current.playlistRecorded = true
+        runCatching { recentPlaylists.record(current.accountId, playlist, System.currentTimeMillis()) }
     }
 
     private suspend fun begin(event: SourcePlaybackSessionEvent) {
@@ -56,9 +68,10 @@ internal class NeteaseListenReporter(
         if (!owner.isNullOrBlank() && owner != account.userId) return
         val trackId = event.track.track.identity.remoteId
         if (trackId.isBlank() || trackId.any { !it.isDigit() }) return
-        active = Active(event.sessionId, trackId, account.userId, event.sequence, event.playedMs)
+        val playlist = event.track.playlistOrigin()
+        active = Active(event.sessionId, trackId, account.userId, playlist, event.sequence, event.playedMs)
         try {
-            session.api.scrobbleStart(credential, trackId)
+            session.api.scrobbleStart(credential, trackId, playlist?.optLong("id") ?: 0L)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
@@ -72,7 +85,8 @@ internal class NeteaseListenReporter(
             val credential = session.credential()
             val seconds = current.playedMs / 1000
             if (seconds <= 0 || credential.isBlank() || session.account?.userId != current.accountId) return
-            session.api.scrobblePlay(credential, current.trackId, seconds, neteaseScrobbleEnd(event.endReason))
+            session.api.scrobblePlay(credential, current.trackId, seconds, neteaseScrobbleEnd(event.endReason),
+                current.playlist?.optLong("id") ?: 0L)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
@@ -91,21 +105,20 @@ internal fun neteaseScrobbleEnd(reason: SourcePlaybackSessionEndReason?): String
     SourcePlaybackSessionEndReason.RELEASED, null -> "interrupt"
 }
 
-/** startplay 日志体；官方客户端会把来源容器 id 写进 content，这里没有来源上下文，固定 id=0。 */
-internal fun neteaseStartPlayBody(trackId: Long): JSONObject = JSONObject()
+/** startplay 日志体；content 写来源歌单 id，不是从歌单播放时为 0。 */
+internal fun neteaseStartPlayBody(trackId: Long, playlistId: Long = 0L): JSONObject = JSONObject()
     .put("id", trackId).put("type", "song").put("mainsite", "1").put("mainsiteWeb", "1")
-    .put("content", NETEASE_SCROBBLE_SOURCE)
+    .put("content", "id=$playlistId")
 
-/** play 日志体；time 是本会话实际收听秒数，source/sourceId 是播放来源。 */
-internal fun neteasePlayBody(trackId: Long, seconds: Long, end: String): JSONObject = JSONObject()
-    .put("download", 0).put("end", end).put("id", trackId).put("sourceId", 0)
+/** play 日志体；time 是本会话实际收听秒数，source/sourceId 是来源歌单。 */
+internal fun neteasePlayBody(trackId: Long, seconds: Long, end: String, playlistId: Long = 0L): JSONObject = JSONObject()
+    .put("download", 0).put("end", end).put("id", trackId).put("sourceId", playlistId)
     .put("time", seconds.coerceAtLeast(0)).put("type", "song").put("wifi", 0)
     .put("source", "list").put("mainsite", "1").put("mainsiteWeb", "1")
-    .put("content", NETEASE_SCROBBLE_SOURCE)
+    .put("content", "id=$playlistId")
 
 /** 把单条日志包成 feedback/weblog 认识的 logs 数组字符串。 */
 internal fun neteaseScrobblePayload(action: String, body: JSONObject): String = JSONObject()
     .put("logs", JSONArray().put(JSONObject().put("action", action).put("json", body)).toString())
     .toString()
 
-private const val NETEASE_SCROBBLE_SOURCE = "id=0"
